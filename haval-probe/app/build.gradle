@@ -1,0 +1,25 @@
+plugins { id 'com.android.application' }
+
+android {
+    namespace 'com.haval.probe'
+    compileSdk 34
+
+    defaultConfig {
+        applicationId "com.haval.probe"
+        minSdk 28
+        targetSdk 28
+        versionCode 1
+        versionName "0.1-step1"
+    }
+
+    // No release signingConfig: we sign the APK with the AOSP platform
+    // test-key in deploy.sh (apksigner), the way platform apps are signed.
+    buildTypes {
+        release { minifyEnabled false }
+    }
+    compileOptions {
+        sourceCompatibility JavaVersion.VERSION_1_8
+        targetCompatibility JavaVersion.VERSION_1_8
+    }
+    // No dependencies on purpose — plain android.* only, for build reliability.
+}

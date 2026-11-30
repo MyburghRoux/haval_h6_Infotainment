@@ -1,0 +1,8 @@
+.gradle/
+build/
+local.properties
+*.apk
+*.idsig
+keys/platform.pk8
+keys/platform.x509.pem
+.idea/
