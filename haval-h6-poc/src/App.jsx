@@ -13,6 +13,9 @@ import OffroadScreen from './components/OffroadScreen'
 import EngineerScreen from './components/EngineerScreen'
 import VoiceScreen from './components/VoiceScreen'
 import ClimateScreen from './components/ClimateScreen'
+import SoundScreen from './components/SoundScreen'
+import PlatformScreen from './components/PlatformScreen'
+import NetworkScreen from './components/NetworkScreen'
 import Controls from './components/Controls'
 import Toast from './components/Toast'
 
@@ -65,6 +68,9 @@ export default function App() {
       case 'engineer': return <EngineerScreen />
       case 'voice': return <VoiceScreen />
       case 'climate': return <ClimateScreen />
+      case 'sound': return <SoundScreen />
+      case 'platform': return <PlatformScreen />
+      case 'network': return <NetworkScreen />
       case 'home':
       default: return <HomeScreen onOpen={setScreen} />
     }

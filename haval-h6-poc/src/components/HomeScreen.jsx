@@ -1,18 +1,21 @@
 import { motion } from 'framer-motion'
 import {
   IconNav, IconMedia, IconPhone, IconGauge, IconSettings, IconOffroad,
-  IconChip, IconMic, IconClimate,
+  IconChip, IconMic, IconClimate, IconSound, IconNetwork, IconShield,
 } from './icons'
 import { useCar, MAX_RPM } from '../car'
 
 const TILES = [
-  { id: 'obd', label: 'OBD · Vehicle', sub: 'live diagnostics', Icon: IconGauge, screen: 'obd', span: 2, accent: true },
-  { id: 'engineer', label: 'Engineering', sub: 'config · DTC · build', Icon: IconChip, screen: 'engineer', span: 2, accent: true },
-  { id: 'climate', label: 'Climate', sub: 'dual-zone · seats', Icon: IconClimate, screen: 'climate', span: 2, accent: true },
+  { id: 'obd', label: 'Telemetry', sub: 'CarPropertyManager', Icon: IconGauge, screen: 'obd', accent: true },
+  { id: 'engineer', label: 'Engineering', sub: 'config · DTC · build', Icon: IconChip, screen: 'engineer', accent: true },
+  { id: 'climate', label: 'Climate', sub: 'dual-zone · seats', Icon: IconClimate, screen: 'climate', accent: true },
+  { id: 'platform', label: 'Platform', sub: 'mods · capabilities', Icon: IconShield, screen: 'platform', accent: true },
   { id: 'offroad', label: 'Terrain', sub: 'AWD torque split', Icon: IconOffroad, screen: 'offroad' },
+  { id: 'sound', label: 'Sound', sub: 'DSP · EQ · field', Icon: IconSound, screen: 'sound' },
+  { id: 'network', label: 'Network', sub: 'SOME/IP bus', Icon: IconNetwork, screen: 'network' },
+  { id: 'voice', label: 'Voice', sub: 'custom wake word', Icon: IconMic, screen: 'voice' },
   { id: 'nav', label: 'Navigation', sub: 'cluster-ready', Icon: IconNav, screen: 'nav' },
   { id: 'media', label: 'Media', sub: 'HW decode', Icon: IconMedia, screen: 'media' },
-  { id: 'voice', label: 'Voice', sub: 'custom wake word', Icon: IconMic, screen: 'voice' },
   { id: 'phone', label: 'Phone', sub: 'BT hands-free', Icon: IconPhone, screen: 'phone' },
   { id: 'settings', label: 'Settings', sub: 'system', Icon: IconSettings, screen: 'settings' },
 ]
