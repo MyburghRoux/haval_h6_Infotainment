@@ -106,6 +106,39 @@ keytool -printcert -jarfile recon/apks/GwmEngineerMode.apk    # or apksigner ver
 | 29 | **Persistent wireless ADB** | 🟡 | `setprop persist.adb.tcp.port 5555` (keeps root ADB open across reboots — security tradeoff) | `init.rc.txt` trigger |
 | 30 | **Factory diagnostic binaries** | 🟡 | Run `UpperTester` (UDS/DoIP), `SensorsExtTest`, `memtool`, `ramoops_logger` as root | `/vendor/bin` (`hardware_vendor.txt`) |
 
+## G. Engineering-Mode / AptivConfiguration API (decompiled from `GwmEngineerMode.apk`)
+
+Reverse-engineered from the Engineer Mode app. **Two access classes:**
+- **Root-only** — plain `settings put system <key> <value>` (no signing needed).
+- **Platform-signed (Tier 0)** — `aptiv.car.configuration.AptivConfigurationManager` / `aptiv.support.car.AptivCarSetting(Function)` calls; need system perms.
+
+> ⚠️ **Value encoding warning:** the `def_vehicle_*`/`def_expert_*` keys are **composite integers** (observed defaults 1000 / 500 / 300 / 760 / 3000), **not** simple 0/1. Only `def_offroad_*` and `def_custom_tai_enable` are boolean (0/1). **Always read the current value first** (`settings get system <key>`) and decode before writing — these drive real ADAS/drivetrain behavior.
+
+| # | Hack | Risk | Access | Key / API |
+|---|------|------|--------|-----------|
+| G1 | **Wireless CarPlay enable** (defeats "wired-only") | 🟡 | Tier 0 | `AptivConfigurationManager.setConfigCarplayWirelessEnable(true)` |
+| G2 | **Wireless/any Android Auto enable** | 🟡 | Tier 0 | `setConfigAndroidAutoEnable(true)` / `setConfigCarplayEnable` |
+| G3 | **Switch theme by package name** | 🟢 | root | `settings put system def_aptiv_config_current_theme_package_name <pkg>` |
+| G4 | **HUD on/off + height** | ⚠️ | root | `def_vehicle_hud_onoff`, `def_vehicle_hud_hight` (composite) |
+| G5 | **Lane-keep / blind-spot / forward-collision / traffic-sign** | ⚠️ | root | `def_vehicle_lane_support`, `def_vehicle_side_assist`, `def_vehicle_forward_assist_support`, `def_vehicle_traffic_sign_onoff` (composite) |
+| G6 | **Auto start/stop, heated wheel, Qi charger toggles** | 🟡 | root | `def_vehicle_smart_start_stop_onoff`, `def_vehicle_steer_wheel_heat_onoff`, `def_vehicle_wireless_power_charger_onoff` |
+| G7 | **Steering weight (EPS mode) / ESP / driver mode** | ⚠️ | root | `def_vehicle_eps_steering_mode`, `def_expert_esp_mode`, `def_expert_driver_mode` |
+| G8 | **Off-road info screen + axle-torque display** | 🟢 | root | `def_offroad_information_enable` (0/1), `def_offroad_drive_axle_torque_enable` (0/1) |
+| G9 | **Off-road torque-curve tuning (full map)** | ⚠️ | Tier 0 | `AptivCarSettingFunction.setTorqueK/T/X/Y`; `SETTING_OFFROAD_TORQUE_K1..K7`, `T1..T3` |
+| G10 | **Steering-wheel / hard-key remap** | 🟡 | Tier 0 | `setUserDefinedHardKeyType()` |
+| G11 | **Voice recognition enable** | 🟢 | Tier 0 | `setConfigVoiceRecognitionEnable(true)` |
+| G12 | **HVAC: fan speed set, cabin temp read** | 🟡 | Tier 0 | `setFanSpeed()`, `getTemperature()`, `getFanSpeedSetStatus()` |
+| G13 | **DTC read / clear** (built-in, no dongle) | 🟢 | app | Engineer Mode `dtc` screen; or `CarDiagnosticManager` (T0.1) |
+| G14 | **Diagnostic reads** (board/project code, SW/HW/GP/VIP versions, part#, VIN, prod date, AUX-tank fuel resistance) | 🟢 | Tier 0 | `AptivConfigurationManager.get*`, `getAUXTankFuelResistance()` |
+| G15 | **E2E protection / SecOC (CAN auth) state** | 🔴 | Tier 0 | `get/setE2EState`, `get/setSecOCState` — read OK, write dangerous |
+| G16 | **Factory USB mode** | 🟡 | Tier 0 | `get/setFactoryUSBMode()` |
+| G17 | **Reset NVM (factory-reset vehicle config)** | 🔴 | Tier 0 | `AptivCarSetting.resetNVM()` — nukes config, last resort only |
+| G18 | **Log-level control (per APTIV module) + purge logs** | 🟢 | Tier 0 | `vendor.aptiv.system.AptivLogControl` setApModuleLevel/removeAllLogs/restart |
+
+> The wireless-ADB switch itself lives in Engineer Mode's `swinfo` screen behind a **password dialog** (`EnableAdbFragment`); on match it flips `service.adb.tcp.port`. (Password not recovered — out of scope.)
+
+---
+
 ## F. Research tier
 
 | # | Hack | Risk | How | Evidence |
