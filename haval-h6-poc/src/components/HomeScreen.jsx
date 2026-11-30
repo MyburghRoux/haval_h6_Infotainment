@@ -17,13 +17,16 @@ function HudStrip() {
   return (
     <div className="hud">
       <div className="hud-cell"><span className="hud-v">{speed}</span><span className="hud-u">km/h</span></div>
-      <div className="hud-cell"><span className="hud-v">{s.gear}</span><span className="hud-u">gear</span></div>
+      <div className="hud-cell"><span className="hud-v">{s.gear === 'D' ? `${s.currentGear}/${s.gearCount}` : s.gear}</span><span className="hud-u">gear</span></div>
       <div className="hud-cell"><span className="hud-v">{Math.round(s.rpm)}</span><span className="hud-u">rpm</span></div>
       <div className="hud-cell"><span className="hud-v">{s.boost.toFixed(1)}</span><span className="hud-u">bar</span></div>
       <div className="hud-cell"><span className="hud-v">{Math.round(s.coolant)}</span><span className="hud-u">C coolant</span></div>
       <div className="hud-cell"><span className="hud-v">{s.driveMode}</span><span className="hud-u">mode</span></div>
       <div className={`hud-cell ${s.awdEngaged ? 'awd' : ''}`}><span className="hud-v">{s.awdEngaged ? 'AWD' : '2WD'}</span><span className="hud-u">drive</span></div>
-      <div className={`hud-cell ${s.ignition ? 'on' : ''}`}><span className="hud-v">{s.ignition ? 'ON' : 'OFF'}</span><span className="hud-u">ignition</span></div>
+      <div className={`hud-cell ${s.launchActive ? 'launch' : s.launchArmed ? 'armed' : s.launchControl ? 'on' : ''}`}>
+        <span className="hud-v">{s.launchActive ? 'GO' : s.launchArmed ? s.launchRpm : s.launchControl ? 'ON' : 'OFF'}</span>
+        <span className="hud-u">2-step</span>
+      </div>
     </div>
   )
 }

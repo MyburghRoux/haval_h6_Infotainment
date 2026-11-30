@@ -105,6 +105,7 @@ export default function OffroadScreen() {
         </div>
         <div className="off-status">
           <span className={`awd-chip ${s.awdEngaged ? 'on' : ''}`}>{s.awdEngaged ? 'AWD ENGAGED' : '2WD'}</span>
+          <span className="off-chip">Gear: {s.gear === 'D' ? `${s.currentGear}/${s.gearCount}` : s.gear}</span>
           <span className="off-chip">Mode: {s.driveMode}</span>
           <span className="off-chip">Surface: {s.surface}</span>
         </div>
