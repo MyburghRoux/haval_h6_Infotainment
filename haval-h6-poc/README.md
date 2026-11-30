@@ -1,7 +1,28 @@
-# Haval H6 — OBD App POC
+# Haval H6 — Infotainment POC
 
 A React + Vite + Framer Motion prototype that mimics the Haval H6 12.3" infotainment
-screen (**8:3 / 1920x720**) and simulates the custom OBD-II app planned in `COMMANDS.md` §23.
+screen (**8:3 / 1920x720**), themed in **burgundy/garnet** to match the car. It simulates the
+custom OBD-II app from `COMMANDS.md` §23 **and** surfaces the reverse-engineering findings from
+[`../HACKS.md`](../HACKS.md) as interactive screens.
+
+## What's new in this build
+
+- **Burgundy/garnet redesign** — new **command hub** home: a live circular hero cluster
+  (speed arc + RPM ring, gear, drive mode, boost/coolant/fuel/AWD), an asymmetric **bento**
+  app grid, and a **mod-status ribbon** (ADB root · whitelist bypass · Tier-0 signing ·
+  wireless ADB · verity-locked) built from the recon.
+- **Engineering screen** (`com.gwmv3.engineermode`) — four tabs decoded from the pulled firmware:
+  - **Provisioning** — the real `AptivConfigurationManager` enums as segmented pickers:
+    360/Omniview, reversing camera (none → camera → static → **dynamic guide lines**), seats
+    (heat/vent/massage combos), speakers (6/8/10/ext-amp), **wireless CarPlay**, Android Auto,
+    drive side — each labelled with its actual `setConfig*()` method.
+  - **Driver Assist** — the `def_vehicle_*` keys shown read-only, correctly framed as raw
+    **technician timing/calibration** values (not on/off switches), with a safety warning.
+  - **System** — build fingerprint, the confirmed **AOSP platform test-key** signing, SoC, VIN,
+    plus a root/SELinux/verity/bootloader posture panel.
+  - **DTC** — `CarDiagnosticManager` live read + clear (no dongle).
+- **Voice screen** (from `GwmSetting`) — custom wake word (`def_vr_custom_wake_up_word`),
+  owner name, one-shot, mic keep-awake, and the `def_vr_broadcast_*` announcement toggles.
 
 ## Run it
 

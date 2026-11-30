@@ -85,3 +85,33 @@ export const IconBluetooth = (p) => (
     <path d="M6.5 6.5l11 11L12 23V1l5.5 5.5-11 11" />
   </svg>
 )
+
+export const IconChip = (p) => (
+  <svg viewBox="0 0 24 24" {...base} {...p}>
+    <rect x="7" y="7" width="10" height="10" rx="1.5" />
+    <path d="M9.5 10.5h5v3h-5z" />
+    <path d="M10 7V4M14 7V4M10 20v-3M14 20v-3M7 10H4M7 14H4M20 10h-3M20 14h-3" />
+  </svg>
+)
+
+export const IconMic = (p) => (
+  <svg viewBox="0 0 24 24" {...base} {...p}>
+    <rect x="9" y="3" width="6" height="11" rx="3" />
+    <path d="M5 11a7 7 0 0 0 14 0M12 18v3" />
+  </svg>
+)
+
+export const IconShield = (p) => (
+  <svg viewBox="0 0 24 24" {...base} {...p}>
+    <path d="M12 3l7 3v5c0 4.5-3 8-7 10-4-2-7-5.5-7-10V6z" />
+    <path d="M9 12l2 2 4-4" />
+  </svg>
+)
+
+export const IconCast = (p) => (
+  <svg viewBox="0 0 24 24" {...base} {...p}>
+    <path d="M3 17a4 4 0 0 1 4 4M3 13a8 8 0 0 1 8 8" />
+    <rect x="3" y="4" width="18" height="12" rx="2" />
+    <circle cx="4" cy="20" r="0.6" fill="currentColor" stroke="none" />
+  </svg>
+)
