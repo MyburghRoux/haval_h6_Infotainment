@@ -31,6 +31,7 @@ export default function App() {
       const { act } = sim
       if (e.key === 'i' || e.key === 'I') act.toggleIgnition()
       else if (e.key === 'b' || e.key === 'B') act.setBrake(e.type === 'keydown')
+      else if (e.key === 'l' || e.key === 'L') act.launch()
       else if (e.key === 'g' || e.key === 'G') {
         const order = ['P', 'R', 'N', 'D']
         act.setGear(order[(order.indexOf(sim.s.gear) + 1) % order.length])
