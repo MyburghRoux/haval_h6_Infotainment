@@ -130,3 +130,19 @@ export const IconSeat = (p) => (
     <path d="M9 14l-1-2" />
   </svg>
 )
+
+export const IconSound = (p) => (
+  <svg viewBox="0 0 24 24" {...base} {...p}>
+    <path d="M4 9v6h4l5 4V5L8 9z" />
+    <path d="M17 8a5 5 0 0 1 0 8" />
+  </svg>
+)
+
+export const IconNetwork = (p) => (
+  <svg viewBox="0 0 24 24" {...base} {...p}>
+    <rect x="9" y="3" width="6" height="5" rx="1" />
+    <rect x="3" y="16" width="6" height="5" rx="1" />
+    <rect x="15" y="16" width="6" height="5" rx="1" />
+    <path d="M12 8v4M6 16v-2h12v2" />
+  </svg>
+)
