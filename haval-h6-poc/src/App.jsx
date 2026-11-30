@@ -12,6 +12,7 @@ import ObdScreen from './components/ObdScreen'
 import OffroadScreen from './components/OffroadScreen'
 import EngineerScreen from './components/EngineerScreen'
 import VoiceScreen from './components/VoiceScreen'
+import ClimateScreen from './components/ClimateScreen'
 import Controls from './components/Controls'
 import Toast from './components/Toast'
 
@@ -63,6 +64,7 @@ export default function App() {
       case 'offroad': return <OffroadScreen />
       case 'engineer': return <EngineerScreen />
       case 'voice': return <VoiceScreen />
+      case 'climate': return <ClimateScreen />
       case 'home':
       default: return <HomeScreen onOpen={setScreen} />
     }
