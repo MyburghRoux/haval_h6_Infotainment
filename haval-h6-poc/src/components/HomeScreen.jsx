@@ -1,13 +1,14 @@
 import { motion } from 'framer-motion'
 import {
   IconNav, IconMedia, IconPhone, IconGauge, IconSettings, IconOffroad,
-  IconChip, IconMic,
+  IconChip, IconMic, IconClimate,
 } from './icons'
 import { useCar, MAX_RPM } from '../car'
 
 const TILES = [
   { id: 'obd', label: 'OBD · Vehicle', sub: 'live diagnostics', Icon: IconGauge, screen: 'obd', span: 2, accent: true },
   { id: 'engineer', label: 'Engineering', sub: 'config · DTC · build', Icon: IconChip, screen: 'engineer', span: 2, accent: true },
+  { id: 'climate', label: 'Climate', sub: 'dual-zone · seats', Icon: IconClimate, screen: 'climate', span: 2, accent: true },
   { id: 'offroad', label: 'Terrain', sub: 'AWD torque split', Icon: IconOffroad, screen: 'offroad' },
   { id: 'nav', label: 'Navigation', sub: 'cluster-ready', Icon: IconNav, screen: 'nav' },
   { id: 'media', label: 'Media', sub: 'HW decode', Icon: IconMedia, screen: 'media' },

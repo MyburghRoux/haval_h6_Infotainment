@@ -115,3 +115,18 @@ export const IconCast = (p) => (
     <circle cx="4" cy="20" r="0.6" fill="currentColor" stroke="none" />
   </svg>
 )
+
+export const IconClimate = (p) => (
+  <svg viewBox="0 0 24 24" {...base} {...p}>
+    <circle cx="12" cy="12" r="2.4" />
+    <path d="M12 9.6c1.6-3 .8-5.2-0-6.6-1 1.6-1.9 3.6 0 6.6M12 14.4c-1.6 3-.8 5.2 0 6.6 1-1.6 1.9-3.6 0-6.6M9.6 12c-3-1.6-5.2-.8-6.6 0 1.6 1 3.6 1.9 6.6 0M14.4 12c3 1.6 5.2.8 6.6 0-1.6-1-3.6-1.9-6.6 0" />
+  </svg>
+)
+
+export const IconSeat = (p) => (
+  <svg viewBox="0 0 24 24" {...base} {...p}>
+    <path d="M7 4v8a2 2 0 0 0 2 2h5" />
+    <path d="M7 20v-4M16 14l1 6" />
+    <path d="M9 14l-1-2" />
+  </svg>
+)
