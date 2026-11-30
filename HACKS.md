@@ -15,11 +15,13 @@
 
 **Consequence:** build your own APK, sign it with that same public platform key, declare `android:sharedUserId="android.uid.system"`, and it is accepted as a **platform app** — inheriting signature-level permissions normally reserved for GWM/APTIV. With root to place it in priv-app space / the whitelist, this promotes a dozen "needs Frida / impossible" items into "write a normal app that calls the official `android.car` API" (`android.car.jar` is on-device).
 
-**Verify first:** compare a stock APK's signer to the AOSP test-key —
-```bash
-keytool -printcert -jarfile recon/apks/GwmEngineerMode.apk    # or apksigner verify --print-certs
-# match SHA-256 against AOSP build/target/product/security/testkey (platform.x509.pem)
+**✅ VERIFIED (confirmed):** all three stock system APKs are signed with the public **AOSP platform test-key** —
 ```
+Owner/Issuer: EMAILADDRESS=android@android.com, CN=Android, O=Android, Mountain View, CA, US
+Serial: b3998086d056cffa
+SHA-256: C8:A2:E9:BC:CF:59:7C:2F:B6:DC:66:BE:E2:93:FC:13:F2:FC:47:EC:77:BC:6B:2B:0D:52:C1:1F:51:19:2A:B8
+```
+This is the well-known AOSP `testkey`/`platform` cert (`build/target/product/security/platform.{pk8,x509.pem}`), whose **private key is public**. → Signing your own APK with it + `sharedUserId=android.uid.system` yields a real platform app. **Tier 0 is confirmed buildable.** (Re-check any pulled APK: `keytool -printcert -file <extracted CERT.RSA>`.)
 
 ### Car-control surface (via a platform-signed app + `android.car` API)
 
@@ -112,17 +114,17 @@ Reverse-engineered from the Engineer Mode app. **Two access classes:**
 - **Root-only** — plain `settings put system <key> <value>` (no signing needed).
 - **Platform-signed (Tier 0)** — `aptiv.car.configuration.AptivConfigurationManager` / `aptiv.support.car.AptivCarSetting(Function)` calls; need system perms.
 
-> ⚠️ **Value encoding warning:** the `def_vehicle_*`/`def_expert_*` keys are **composite integers** (observed defaults 1000 / 500 / 300 / 760 / 3000), **not** simple 0/1. Only `def_offroad_*` and `def_custom_tai_enable` are boolean (0/1). **Always read the current value first** (`settings get system <key>`) and decode before writing — these drive real ADAS/drivetrain behavior.
+> ⚠️ **DECODED — these are timing/calibration values, NOT on/off enables.** The screen is `VehicleDelayFragment` (array `vehicle_delay_setting`); its adapter shows each as a **free-text integer** a technician types. There is **no enable/disable decode in the app** — the meaning lives in the ESP/vehicle firmware. Defaults: eps_steering=3000, smart_start_stop=1000, wireless_charger=1000, hud_onoff=500, hud_hight=500, steer_wheel_heat=1000, forward_assist=1000, side_assist=1000, lane_support=1000, traffic_sign=1000, expert_esp=760, expert_driver=300. **Blind writes change timing/behavior of real ADAS/drivetrain functions — unsafe.** `def_offroad_*` and `def_custom_tai_enable` ARE boolean (0/1). To actually enable/disable a feature, use the provisioning configs in §G-prov below, not these.
 
 | # | Hack | Risk | Access | Key / API |
 |---|------|------|--------|-----------|
 | G1 | **Wireless CarPlay enable** (defeats "wired-only") | 🟡 | Tier 0 | `AptivConfigurationManager.setConfigCarplayWirelessEnable(true)` |
 | G2 | **Wireless/any Android Auto enable** | 🟡 | Tier 0 | `setConfigAndroidAutoEnable(true)` / `setConfigCarplayEnable` |
 | G3 | **Switch theme by package name** | 🟢 | root | `settings put system def_aptiv_config_current_theme_package_name <pkg>` |
-| G4 | **HUD on/off + height** | ⚠️ | root | `def_vehicle_hud_onoff`, `def_vehicle_hud_hight` (composite) |
-| G5 | **Lane-keep / blind-spot / forward-collision / traffic-sign** | ⚠️ | root | `def_vehicle_lane_support`, `def_vehicle_side_assist`, `def_vehicle_forward_assist_support`, `def_vehicle_traffic_sign_onoff` (composite) |
-| G6 | **Auto start/stop, heated wheel, Qi charger toggles** | 🟡 | root | `def_vehicle_smart_start_stop_onoff`, `def_vehicle_steer_wheel_heat_onoff`, `def_vehicle_wireless_power_charger_onoff` |
-| G7 | **Steering weight (EPS mode) / ESP / driver mode** | ⚠️ | root | `def_vehicle_eps_steering_mode`, `def_expert_esp_mode`, `def_expert_driver_mode` |
+| G4 | **HUD timing/height calibration** (NOT an enable) | ⚠️ | root | `def_vehicle_hud_onoff`, `def_vehicle_hud_hight` (raw ms/code) |
+| G5 | **Lane/blind-spot/forward/traffic-sign *delay* calibration** (NOT enables) | ⚠️ | root | `def_vehicle_lane_support`, `def_vehicle_side_assist`, `def_vehicle_forward_assist_support`, `def_vehicle_traffic_sign_onoff` (raw) |
+| G6 | **Start-stop / heated-wheel / Qi charger *timing*** | ⚠️ | root | `def_vehicle_smart_start_stop_onoff`, `def_vehicle_steer_wheel_heat_onoff`, `def_vehicle_wireless_power_charger_onoff` (raw) |
+| G7 | **EPS steering / ESP / driver-mode *calibration*** | ⚠️ | root | `def_vehicle_eps_steering_mode`, `def_expert_esp_mode`, `def_expert_driver_mode` (raw) |
 | G8 | **Off-road info screen + axle-torque display** | 🟢 | root | `def_offroad_information_enable` (0/1), `def_offroad_drive_axle_torque_enable` (0/1) |
 | G9 | **Off-road torque-curve tuning (full map)** | ⚠️ | Tier 0 | `AptivCarSettingFunction.setTorqueK/T/X/Y`; `SETTING_OFFROAD_TORQUE_K1..K7`, `T1..T3` |
 | G10 | **Steering-wheel / hard-key remap** | 🟡 | Tier 0 | `setUserDefinedHardKeyType()` |
@@ -136,6 +138,42 @@ Reverse-engineered from the Engineer Mode app. **Two access classes:**
 | G18 | **Log-level control (per APTIV module) + purge logs** | 🟢 | Tier 0 | `vendor.aptiv.system.AptivLogControl` setApModuleLevel/removeAllLogs/restart |
 
 > The wireless-ADB switch itself lives in Engineer Mode's `swinfo` screen behind a **password dialog** (`EnableAdbFragment`); on match it flips `service.adb.tcp.port`. (Password not recovered — out of scope.)
+
+### §G-prov — Hardware provisioning configs (fully decoded, `AptivConfigurationManager`, Tier 0)
+
+Clean enums (unlike the raw delay keys above). These are what the car *thinks* it has — they map to the `CUSTOMER_CONFIG_*` settings. Only meaningful where the hardware is physically fitted.
+
+| Config | API (`get`/`set`) | Valid values (decoded) | This car |
+|--------|-------------------|------------------------|----------|
+| 360 surround (AVM) | `…ConfigOmniviewSystem` | 0=none, 1=360 | 1 |
+| Reversing camera | `…ConfigReverseVideo` | 0=none, 1=cam, 2=+static lines, **3=+dynamic guide lines** | — |
+| Seats | `…ConfigSeatHeatingCoolingMassage` | 1=heat, 2=vent, 3=massage, 4=heat+vent, 5=heat+vent+massage | — |
+| Speakers / amp | `…ConfigSpeakerAmplifier` | 2=6spk, 4=8spk, 6=10spk, 7=ext-amp+brand | 4 |
+| Drive side | `…ConfigDriveHandleType` | LHD / RHD | RHD |
+| Wireless CarPlay | `…ConfigCarplayWirelessEnable` | bool (see G1) | — |
+| Android Auto / CarPlay / Voice | `…ConfigAndroidAutoEnable` / `…ConfigCarplayEnable` / `…ConfigVoiceRecognitionEnable` | bool | — |
+| Project code (read) | `getConfigProjectCode` | int | 51 |
+
+### §G-vr — Voice-assistant customization (root-only, `settings put system`, from `GwmSetting`)
+
+| # | Hack | Risk | Key |
+|---|------|------|-----|
+| G19 | **Custom wake word** | 🟢 | `def_vr_custom_wake_up_word` (+ `def_vr_hello_wakeup_enable`, `def_vr_one_shot_enable`) |
+| G20 | **Car calls you by name** | 🟢 | `def_vr_owner_name_customize` + `def_vr_owner_name_customize_enable` |
+| G21 | **Mic keep-awake duration / wake persistence** | 🟢 | `def_vr_keep_awake_duration`, `def_wake_up_saved` |
+| G22 | **Announcement toggles** (low fuel/battery, weather, commute, congestion, parking, maintenance, HVAC) | 🟢 | `def_vr_broadcast_*` (11 keys) + `def_vr_broadcast_overall_enable` |
+| G23 | **VR info on cluster / speaker-position focus / voice persona** | 🟢 | `def_vr_cluster_info_enable`, `def_vr_speaker_position_mode`, `def_vr_pronunciation_type`/`_image_type` |
+
+### §G-misc — Other decoded capabilities
+
+| # | Hack | Risk | Access | How |
+|---|------|------|--------|-----|
+| G24 | **Hidden audio capture** (BT call / media-out / mic-in dump) | 🟡 | app (AudioManager) | `audioManager.setParameters("Dump_BT_CALL=true" / "MediaOUT_Dump=true" / "MicIn_Dump=true")` — privacy-sensitive, own device |
+| G25 | **Cluster & info-display brightness** | 🟢 | Tier 0 | `AptivCarSetting.setClusterBrightness()`, `setInfoBrightness()` |
+| G26 | **Chime volume / max-volume cap / sound-field position** | 🟢 | Tier 0 | `setChimeVolume()`, `setDefaultVolumeMax()`, `setSoundFieldValue()` |
+| G27 | **SMS notification sound toggle** | 🟢 | root | `settings put system def_sms_sound_switch <0/1>` |
+
+> **Install whitelist is framework-level** (PackageManagerService `sInstallPackageArray`), not in the PackageInstaller app — confirmed no app-side bypass. Root `adb install` / rish `pm install` remains the only path.
 
 ---
 
