@@ -117,9 +117,7 @@ public class MainActivity extends Activity {
     private Button tabLive, tabControl, tabAll, tabInfo;
     private int tab = 0; // 0 live, 1 control, 2 all, 3 info
 
-    private final List<int[]> liveReads = new ArrayList<>();      // {id, area}
-    private final List<TextView> liveVals = new ArrayList<>();
-    private final List<ControlEntry> liveAptiv = new ArrayList<>(); // Aptiv telemetry
+    private final List<Runnable> liveUpdaters = new ArrayList<>(); // LIVE tab refreshers
     private final List<ControlEntry> controls = new ArrayList<>();
     private final List<AllRow> allRows = new ArrayList<>();
     private EditText filter;
@@ -238,7 +236,7 @@ public class MainActivity extends Activity {
 
     private void buildCurrentTab() {
         body.removeAllViews();
-        liveReads.clear(); liveVals.clear(); liveAptiv.clear(); allRows.clear(); controls.clear();
+        liveUpdaters.clear(); allRows.clear(); controls.clear();
         if (tab == 0) buildLive();
         else if (tab == 1) buildControl();
         else if (tab == 2) buildAll();
@@ -250,92 +248,177 @@ public class MainActivity extends Activity {
     private void buildLive() {
         if (!bridge.isConnected()) { body.addView(note("Car service not connected yet…")); return; }
 
-        // --- Aptiv live telemetry (the informative core) ---
         if (aptiv.isReady()) {
-            body.addView(sectionTitle("Drivetrain · 4WD"));
-            for (Object[] t : TELE_DRIVETRAIN) body.addView(aptivTeleCard((Integer) t[0], (String) t[1]));
+            // HERO — live power split
+            LinearLayout hero = roundedCard(18);
+            final PowerSplitView psv = new PowerSplitView(this);
+            psv.setLayoutParams(new LinearLayout.LayoutParams(
+                    ViewGroup.LayoutParams.MATCH_PARENT, dp(210)));
+            hero.addView(psv);
+            body.addView(hero);
+            liveUpdaters.add(new Runnable() { public void run() {
+                final Integer f = aptiv.getVehicleFunctionValue(193);
+                final Integer r = aptiv.getVehicleFunctionValue(194);
+                ui.post(new Runnable() { public void run() {
+                    psv.setTorque(f == null ? 0 : f, r == null ? 0 : r);
+                }});
+            }});
+
+            // TYRES — 2×2 corner tiles (pressure + temp)
             body.addView(sectionTitle("Tyres"));
-            for (Object[] t : TELE_TYRES) body.addView(aptivTeleCard((Integer) t[0], (String) t[1]));
-            body.addView(sectionTitle("Battery"));
-            for (Object[] t : TELE_BATTERY) body.addView(aptivTeleCard((Integer) t[0], (String) t[1]));
+            LinearLayout tr1 = tileRow();
+            tr1.addView(tyreTile("Front left", 160, 164)); tr1.addView(tileGap());
+            tr1.addView(tyreTile("Front right", 161, 165)); body.addView(tr1);
+            LinearLayout tr2 = tileRow();
+            tr2.addView(tyreTile("Rear left", 162, 166)); tr2.addView(tileGap());
+            tr2.addView(tyreTile("Rear right", 163, 167)); body.addView(tr2);
+
+            // DIFFS + BATTERY
+            body.addView(sectionTitle("Drivetrain & battery"));
+            LinearLayout dr1 = tileRow();
+            dr1.addView(tile("Front diff", new Reader() { public String read() { return diffStr(191); }}, null));
+            dr1.addView(tileGap());
+            dr1.addView(tile("Centre diff", new Reader() { public String read() { return diffStr(188); }}, null));
+            dr1.addView(tileGap());
+            dr1.addView(tile("Rear diff", new Reader() { public String read() { return diffStr(190); }}, null));
+            body.addView(dr1);
+            LinearLayout dr2 = tileRow();
+            dr2.addView(tile("Barometer", new Reader() { public String read() { return aInt(186); }}, null));
+            dr2.addView(tileGap());
+            dr2.addView(tile("Battery SOC", new Reader() { public String read() { return aInt(225); }}, null));
+            body.addView(dr2);
         } else {
-            body.addView(note("Aptiv telemetry not ready yet (torque split, tyres, battery). "
-                    + "See the status line."));
+            body.addView(note("Live telemetry loading… (power split, tyres, battery)"));
         }
 
-        // --- CarProperty powertrain reads ---
-        body.addView(sectionTitle("Powertrain (CarProperty)"));
+        // POWERTRAIN — CarProperty tiles, 2 per row
         java.util.Set<Integer> have = new java.util.HashSet<>();
         for (CarBridge.Prop p : props) have.add(p.id);
+        final List<View> ptiles = new ArrayList<>();
         for (Object[] row : LIVE) {
-            int id = (Integer) row[0];
+            final int id = (Integer) row[0];
             if (!have.contains(id)) continue;
-            int area = areaOf(id);
-            body.addView(liveCard((String) row[1], (String) row[2], id, area));
-            liveReads.add(new int[]{id, area});
+            final int area = areaOf(id);
+            final String unit = (String) row[2];
+            ptiles.add(tile((String) row[1], new Reader() { public String read() {
+                String v = bridge.read(id, area);
+                if (v.startsWith("ERR") || v.equals("null")) return "—";
+                return v + (unit.isEmpty() ? "" : " " + unit);
+            }}, null));
+        }
+        if (!ptiles.isEmpty()) {
+            body.addView(sectionTitle("Powertrain"));
+            for (int i = 0; i < ptiles.size(); i += 2) {
+                LinearLayout r = tileRow();
+                r.addView(ptiles.get(i));
+                r.addView(tileGap());
+                if (i + 1 < ptiles.size()) r.addView(ptiles.get(i + 1));
+                else { View sp = new View(this); sp.setLayoutParams(new LinearLayout.LayoutParams(0, 1, 1f)); r.addView(sp); }
+                body.addView(r);
+            }
         }
         updateLive();
     }
 
-    private View aptivTeleCard(final int fnId, String label) {
-        LinearLayout card = ctlCardTop(label, "aptiv fn " + fnId);
-        final TextView cur = (TextView) card.getTag();
-        liveAptiv.add(new ControlEntry(cur, new Reader() { public String read() {
-            Integer v = aptiv.getVehicleFunctionValue(fnId);
-            return v == null ? "—" : String.valueOf(v);
-        }}));
-        return card;
+    private View tyreTile(String corner, final int pFn, final int tFn) {
+        return tile(corner,
+                new Reader() { public String read() {
+                    Integer v = aptiv.getVehicleFunctionValue(pFn);
+                    return v == null ? "—" : String.format(java.util.Locale.US, "%.2f bar", v / 100000f);
+                }},
+                new Reader() { public String read() {
+                    Integer v = aptiv.getVehicleFunctionValue(tFn);
+                    return v == null ? "" : ("tread " + v + "°");
+                }});
     }
 
-    private View liveCard(String label, String unit, int id, int area) {
-        LinearLayout card = card();
-        card.setOrientation(LinearLayout.HORIZONTAL);
-        card.setGravity(Gravity.CENTER_VERTICAL);
-
-        LinearLayout left = new LinearLayout(this);
-        left.setOrientation(LinearLayout.VERTICAL);
-        left.setLayoutParams(new LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f));
-        TextView l = new TextView(this);
-        l.setText(label); l.setTextColor(TEXT); l.setTextSize(16);
-        TextView meta = new TextView(this);
-        meta.setText(CarBridge.nameFor(id) + "  ·  area " + area);
-        meta.setTextColor(DIM); meta.setTextSize(11); meta.setTypeface(Typeface.MONOSPACE);
-        left.addView(l); left.addView(meta);
-
-        TextView val = new TextView(this);
-        val.setText("…"); val.setTextColor(ROSE); val.setTextSize(26);
-        val.setTypeface(Typeface.create(Typeface.MONOSPACE, Typeface.BOLD));
-        val.setGravity(Gravity.END);
-        TextView u = new TextView(this);
-        u.setText(" " + unit); u.setTextColor(DIM); u.setTextSize(13);
-
-        card.addView(left); card.addView(val); card.addView(u);
-        liveVals.add(val);
-        return card;
+    private String diffStr(int fn) {
+        Integer v = aptiv.getVehicleFunctionValue(fn);
+        return v == null ? "—" : (v == 0 ? "OPEN" : "LOCKED");
+    }
+    private String aInt(int fn) {
+        Integer v = aptiv.getVehicleFunctionValue(fn);
+        return v == null ? "—" : String.valueOf(v);
     }
 
     private void updateLive() {
-        final List<int[]> reads = new ArrayList<>(liveReads);
-        final List<TextView> vals = new ArrayList<>(liveVals);
-        final List<ControlEntry> aptivEntries = new ArrayList<>(liveAptiv);
+        final List<Runnable> us = new ArrayList<>(liveUpdaters);
         new Thread(new Runnable() { public void run() {
-            for (int i = 0; i < reads.size() && i < vals.size(); i++) {
-                int[] r = reads.get(i);
-                final String v = bridge.read(r[0], r[1]);
-                final TextView tv = vals.get(i);
-                ui.post(new Runnable() { public void run() {
-                    tv.setText(v);
-                    tv.setTextColor(v.startsWith("ERR") || v.equals("null") ? DIM : ROSE);
-                }});
-            }
-            for (final ControlEntry e : aptivEntries) {
-                final String v = e.reader.read();
-                ui.post(new Runnable() { public void run() {
-                    e.cur.setText(v);
-                    e.cur.setTextColor(v.equals("—") ? DIM : ROSE);
-                }});
-            }
+            for (Runnable r : us) { try { r.run(); } catch (Throwable ignore) {} }
         }}).start();
+    }
+
+    // ---- modern tile / card helpers ----
+    private float density() { return getResources().getDisplayMetrics().density; }
+
+    private android.graphics.drawable.GradientDrawable panel(int top, int bottom, float radiusDp) {
+        android.graphics.drawable.GradientDrawable g = new android.graphics.drawable.GradientDrawable(
+                android.graphics.drawable.GradientDrawable.Orientation.TL_BR, new int[]{top, bottom});
+        g.setCornerRadius(radiusDp * density());
+        g.setStroke(Math.max(1, (int) density()), LINE);
+        return g;
+    }
+
+    private LinearLayout roundedCard(int radiusDp) {
+        LinearLayout l = new LinearLayout(this);
+        l.setOrientation(LinearLayout.VERTICAL);
+        l.setBackground(panel(0xFF1B0D12, 0xFF120A0E, radiusDp));
+        LinearLayout.LayoutParams lp = new LinearLayout.LayoutParams(
+                ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT);
+        lp.setMargins(0, dp(5), 0, dp(5));
+        l.setLayoutParams(lp);
+        l.setPadding(dp(14), dp(12), dp(14), dp(12));
+        return l;
+    }
+
+    private LinearLayout tileRow() {
+        LinearLayout r = new LinearLayout(this);
+        r.setOrientation(LinearLayout.HORIZONTAL);
+        LinearLayout.LayoutParams lp = new LinearLayout.LayoutParams(
+                ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT);
+        lp.setMargins(0, dp(4), 0, dp(4));
+        r.setLayoutParams(lp);
+        return r;
+    }
+
+    private View tileGap() {
+        View v = new View(this);
+        v.setLayoutParams(new LinearLayout.LayoutParams(dp(10), 1));
+        return v;
+    }
+
+    /** A rounded stat tile (weight 1) with a title, big value, optional sub. */
+    private View tile(String title, final Reader valueR, final Reader subR) {
+        LinearLayout t = new LinearLayout(this);
+        t.setOrientation(LinearLayout.VERTICAL);
+        t.setBackground(panel(0xFF1E0F14, 0xFF150B0F, 16));
+        LinearLayout.LayoutParams lp = new LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f);
+        t.setLayoutParams(lp);
+        t.setPadding(dp(14), dp(11), dp(14), dp(12));
+        TextView tt = new TextView(this);
+        tt.setText(title.toUpperCase()); tt.setTextColor(DIM); tt.setTextSize(10.5f);
+        tt.setLetterSpacing(0.07f);
+        final TextView val = new TextView(this);
+        val.setText("…"); val.setTextColor(TEXT); val.setTextSize(23);
+        val.setTypeface(Typeface.create("sans-serif", Typeface.BOLD));
+        val.setPadding(0, dp(3), 0, 0);
+        t.addView(tt); t.addView(val);
+        final TextView sub;
+        if (subR != null) {
+            sub = new TextView(this);
+            sub.setTextColor(ROSE); sub.setTextSize(11.5f); sub.setTypeface(Typeface.MONOSPACE);
+            t.addView(sub);
+        } else sub = null;
+        liveUpdaters.add(new Runnable() { public void run() {
+            final String v = valueR.read();
+            final String s = subR == null ? null : subR.read();
+            ui.post(new Runnable() { public void run() {
+                val.setText(v);
+                val.setTextColor(v.equals("—") ? DIM : TEXT);
+                if (sub != null) sub.setText(s);
+            }});
+        }});
+        return t;
     }
 
     private int areaOf(int id) {
