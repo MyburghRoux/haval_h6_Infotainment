@@ -82,7 +82,16 @@ public final class CarBridge {
                         int[] areas = (int[]) c.getClass().getMethod("getAreaIds").invoke(c);
                         String tn = (type instanceof Class) ? ((Class<?>) type).getSimpleName()
                                 : String.valueOf(type);
-                        out.add(new Prop(id, tn, areas, nameFor(id)));
+                        int access = 1;
+                        try { access = (int) c.getClass().getMethod("getAccess").invoke(c); }
+                        catch (Throwable ignore) {}
+                        int firstArea = areas != null && areas.length > 0 ? areas[0] : 0;
+                        Object min = null, max = null;
+                        try { min = c.getClass().getMethod("getMinValue", int.class).invoke(c, firstArea); }
+                        catch (Throwable ignore) {}
+                        try { max = c.getClass().getMethod("getMaxValue", int.class).invoke(c, firstArea); }
+                        catch (Throwable ignore) {}
+                        out.add(new Prop(id, tn, areas, nameFor(id), access, min, max));
                     } catch (Throwable ignore) { /* skip bad config */ }
                 }
             }
@@ -114,6 +123,52 @@ public final class CarBridge {
             Throwable c = t.getCause() != null ? t.getCause() : t;
             return "ERR " + c.getClass().getSimpleName();
         }
+    }
+
+    /**
+     * Write a value to a property, parsing `raw` according to the property type.
+     * Returns a status string; on success it re-reads and echoes the live value.
+     * Writes nothing unless the property is writable.
+     */
+    public String write(Prop p, int area, String raw) {
+        if (prop == null) return "not connected";
+        if (!p.writable()) return "property is read-only";
+        try {
+            String t = p.type;
+            if ("Boolean".equals(t)) {
+                boolean v = parseBool(raw);
+                prop.getClass().getMethod("setBooleanProperty", int.class, int.class, boolean.class)
+                        .invoke(prop, p.id, area, v);
+            } else if ("Integer".equals(t)) {
+                int v = Integer.parseInt(raw.trim());
+                prop.getClass().getMethod("setIntProperty", int.class, int.class, int.class)
+                        .invoke(prop, p.id, area, v);
+            } else if ("Float".equals(t)) {
+                float v = Float.parseFloat(raw.trim());
+                prop.getClass().getMethod("setFloatProperty", int.class, int.class, float.class)
+                        .invoke(prop, p.id, area, v);
+            } else {
+                return "write unsupported for type " + t;
+            }
+        } catch (NumberFormatException nfe) {
+            return "bad value: " + raw;
+        } catch (IllegalArgumentException iae) {
+            return "rejected: " + iae.getMessage();
+        } catch (Throwable th) {
+            Throwable c = th.getCause() != null ? th.getCause() : th;
+            return "ERR " + c.getClass().getSimpleName()
+                    + (c.getMessage() != null ? " (" + c.getMessage() + ")" : "");
+        }
+        // read back
+        String back = read(p.id, area);
+        return "ok → " + back;
+    }
+
+    private static boolean parseBool(String raw) {
+        String s = raw.trim().toLowerCase();
+        if (s.equals("true") || s.equals("1") || s.equals("on") || s.equals("yes")) return true;
+        if (s.equals("false") || s.equals("0") || s.equals("off") || s.equals("no")) return false;
+        throw new NumberFormatException("expected true/false");
     }
 
     /** SystemProperties identity (VIN, build, aptiv.*). */
@@ -198,10 +253,18 @@ public final class CarBridge {
         public final String type;
         public final int[] areas;
         public final String name;
-        Prop(int id, String type, int[] areas, String name) {
+        public final int access;      // 1=READ 2=WRITE 3=READ_WRITE
+        public final Object min, max; // for first area, may be null
+        Prop(int id, String type, int[] areas, String name, int access, Object min, Object max) {
             this.id = id; this.type = type; this.areas = areas; this.name = name;
+            this.access = access; this.min = min; this.max = max;
         }
         public int firstArea() { return areas != null && areas.length > 0 ? areas[0] : 0; }
+        public boolean writable() { return access == 2 || access == 3; }
+        public boolean readable() { return access == 1 || access == 3; }
+        public String accessStr() {
+            switch (access) { case 3: return "RW"; case 2: return "W"; case 1: return "R"; default: return "?"; }
+        }
         public String label() {
             boolean known = !name.startsWith("0x");
             return known ? name : ("UNKNOWN " + name);
