@@ -56,27 +56,41 @@ public class MainActivity extends Activity {
     };
 
     private CarBridge bridge;
+    private AptivBridge aptiv;
     private final Handler ui = new Handler(Looper.getMainLooper());
     private List<CarBridge.Prop> props = new ArrayList<>();
 
     private TextView status;
     private ScrollView scroll;
     private LinearLayout body;
-    // curated writable comfort controls: {id, "label", "bool"|"num", step}
-    static final Object[][] CONTROLS = {
-            {358614274, "HVAC temperature", "num", 0.5f},
-            {356517135, "Fan speed", "num", 1f},
-            {356517136, "Fan direction", "num", 1f},
-            {354419984, "HVAC power", "bool", 0f},
-            {354419973, "A/C", "bool", 0f},
-            {354419978, "Auto", "bool", 0f},
-            {354419976, "Recirculate", "bool", 0f},
-            {354419977, "Dual zone", "bool", 0f},
-            {354419974, "Max A/C", "bool", 0f},
-            {354419975, "Max defrost", "bool", 0f},
-            {356517131, "Seat heat/cool", "num", 1f},
-            {289408269, "Steering-wheel heat", "num", 1f},
-            {289408068, "Display brightness", "num", 10f},
+    // REAL control via the APTIV vendor APIs (AptivCarHvacFunction /
+    // AptivCarSettingFunction) — the path the car's own app uses. The standard
+    // android.car HVAC props are a decoupled layer; writes there do nothing.
+
+    // HVAC toggles: {actionCode, label, mirrorPropId, mirrorArea}  (mirror = a
+    // standard prop that reflects the real state for read-back; 0 = none)
+    static final Object[][] HVAC_TOGGLES = {
+            {7, "HVAC power", 354419984, 117},
+            {2, "A/C", 354419973, 117},
+            {3, "Auto", 354419978, 117},
+            {4, "Recirculate", 354419976, 117},
+            {5, "Dual zone", 354419977, 117},
+            {10, "Front defrost", 320865540, 1},
+            {11, "Rear defrost", 0, 0},
+    };
+    // HVAC steppers: {fn, label, mirrorPropId, mirrorArea, minIdx, maxIdx}
+    static final Object[][] HVAC_STEPPERS = {
+            {38, "Driver temperature", 624959549, 49, 0, 32},    // idx; °C = 16 + 0.5*idx
+            {39, "Passenger temperature", 624959550, 68, 0, 32},
+            {40, "Fan speed", 356517120, 117, 0, 7},
+    };
+    // AptivCarSettingFunction: {functionId, label, min, max}
+    static final Object[][] SETTING_CONTROLS = {
+            {64, "Seat heat — driver", 0, 3},
+            {65, "Seat heat — passenger", 0, 3},
+            {66, "Seat vent — driver", 0, 3},
+            {67, "Seat vent — passenger", 0, 3},
+            {149, "Steering-wheel heat", 0, 1},
     };
 
     private Button tabLive, tabControl, tabAll, tabInfo;
@@ -102,6 +116,7 @@ public class MainActivity extends Activity {
     @Override protected void onCreate(Bundle b) {
         super.onCreate(b);
         bridge = new CarBridge(getApplicationContext());
+        aptiv = new AptivBridge(getApplicationContext());
 
         LinearLayout root = new LinearLayout(this);
         root.setOrientation(LinearLayout.VERTICAL);
@@ -154,9 +169,10 @@ public class MainActivity extends Activity {
         new Thread(new Runnable() { public void run() {
             final String st = bridge.connect();
             final List<CarBridge.Prop> list = bridge.listProps();
+            final String ast = aptiv.connect();
             ui.post(new Runnable() { public void run() {
                 props = list;
-                status.setText(st + " · " + list.size() + " props");
+                status.setText(st + " · " + list.size() + " props · " + ast);
                 status.setTextColor(bridge.isConnected() ? GREEN : GARNET);
                 buildCurrentTab();
             }});
@@ -268,10 +284,12 @@ public class MainActivity extends Activity {
         return 0;
     }
 
-    // ---- CONTROL (real writes, reversible comfort set) ----
+    // ---- CONTROL (REAL writes via the APTIV vendor APIs) ----
+    private interface Reader { String read(); }      // returns display string
+    private interface Writer { String write(); }      // performs write, returns status
     private final class ControlEntry {
-        final CarBridge.Prop p; final int area; final TextView cur;
-        ControlEntry(CarBridge.Prop p, int area, TextView cur) { this.p = p; this.area = area; this.cur = cur; }
+        final TextView cur; final Reader reader;
+        ControlEntry(TextView cur, Reader reader) { this.cur = cur; this.reader = reader; }
     }
 
     private CarBridge.Prop byId(int id) {
@@ -281,70 +299,151 @@ public class MainActivity extends Activity {
 
     private void buildControl() {
         if (!bridge.isConnected()) { body.addView(note("Car service not connected yet…")); return; }
-        body.addView(note("Writes go to the real vehicle. Do these parked, engine off. Each change reads back."));
-        boolean any = false;
-        for (Object[] spec : CONTROLS) {
-            int id = (Integer) spec[0];
-            CarBridge.Prop p = byId(id);
-            if (p == null || !p.writable()) continue;
-            any = true;
-            int[] areas = (p.areas != null && p.areas.length > 0) ? p.areas : new int[]{0};
-            for (int area : areas) {
-                body.addView(controlCard(p, area, (String) spec[1], (String) spec[2], (Float) spec[3]));
-            }
-        }
-        if (!any) body.addView(note("No writable comfort properties present on this bus. "
-                + "Use ALL PROPS — any row tagged W/RW can be written there."));
+        body.addView(note("Writes go to the REAL vehicle via the Aptiv API. Do these parked, "
+                + "engine off. Each change reads back from the car."));
+        if (!aptiv.isReady()) body.addView(note("⚠ Aptiv API not ready — see the status line. "
+                + "Controls will error until it connects."));
+
+        body.addView(sectionTitle("Climate"));
+        for (Object[] t : HVAC_TOGGLES)
+            body.addView(hvacToggleCard((Integer) t[0], (String) t[1], (Integer) t[2], (Integer) t[3]));
+        for (Object[] s : HVAC_STEPPERS)
+            body.addView(hvacStepperCard((Integer) s[0], (String) s[1], (Integer) s[2], (Integer) s[3],
+                    (Integer) s[4], (Integer) s[5]));
+
+        body.addView(sectionTitle("Seats & comfort"));
+        for (Object[] c : SETTING_CONTROLS)
+            body.addView(settingCard((Integer) c[0], (String) c[1], (Integer) c[2], (Integer) c[3]));
+
         updateControl();
     }
 
-    private View controlCard(final CarBridge.Prop p, final int area, String label, String kind, final float step) {
+    // --- HVAC toggle: Aptiv setHvacFunctionAction(action,on); read-back via mirror prop ---
+    private View hvacToggleCard(final int action, String label, final int mirrorProp, final int mirrorArea) {
+        final Reader reader = new Reader() { public String read() {
+            return mirrorProp == 0 ? "—" : bridge.read(mirrorProp, mirrorArea);
+        }};
+        LinearLayout card = ctlCardTop(label, "aptiv action " + action
+                + (mirrorProp != 0 ? " · mirror " + CarBridge.nameFor(mirrorProp) : ""));
+        final TextView cur = (TextView) card.getTag();
+        LinearLayout ctl = row(); ctl.setPadding(0, dp(10), 0, 0);
+        ctl.addView(ctlButton("OFF", new View.OnClickListener() { public void onClick(View v) {
+            send(cur, reader, new Writer() { public String write() { return aptiv.hvacAction(action, false); }});
+        }}));
+        ctl.addView(spacer());
+        ctl.addView(ctlButton("ON", new View.OnClickListener() { public void onClick(View v) {
+            send(cur, reader, new Writer() { public String write() { return aptiv.hvacAction(action, true); }});
+        }}));
+        card.addView(ctl);
+        controls.add(new ControlEntry(cur, reader));
+        return card;
+    }
+
+    // --- HVAC stepper: Aptiv setHvacFunctionValue(fn, idx); temp shown in °C ---
+    private View hvacStepperCard(final int fn, String label, final int mirrorProp, final int mirrorArea,
+                                 final int minIdx, final int maxIdx) {
+        final boolean isTemp = (fn == 38 || fn == 39);
+        final Reader reader = new Reader() { public String read() {
+            String raw = bridge.read(mirrorProp, mirrorArea);
+            try {
+                int idx = Integer.parseInt(raw.replaceAll("[^0-9\\-]", ""));
+                return isTemp ? (16f + 0.5f * idx) + "°C" : ("level " + idx);
+            } catch (Exception e) { return raw; }
+        }};
+        LinearLayout card = ctlCardTop(label, "aptiv value fn " + fn + " · idx " + minIdx + "–" + maxIdx
+                + " · mirror " + CarBridge.nameFor(mirrorProp));
+        final TextView cur = (TextView) card.getTag();
+        LinearLayout ctl = row(); ctl.setPadding(0, dp(10), 0, 0);
+        ctl.addView(ctlButton("−", new View.OnClickListener() { public void onClick(View v) {
+            stepHvac(fn, mirrorProp, mirrorArea, -1, minIdx, maxIdx, cur, reader);
+        }}));
+        ctl.addView(spacer());
+        ctl.addView(ctlButton("+", new View.OnClickListener() { public void onClick(View v) {
+            stepHvac(fn, mirrorProp, mirrorArea, +1, minIdx, maxIdx, cur, reader);
+        }}));
+        card.addView(ctl);
+        controls.add(new ControlEntry(cur, reader));
+        return card;
+    }
+
+    private void stepHvac(final int fn, final int mirrorProp, final int mirrorArea, final int delta,
+                          final int minIdx, final int maxIdx, final TextView cur, final Reader reader) {
+        new Thread(new Runnable() { public void run() {
+            int idx;
+            try { idx = Integer.parseInt(bridge.read(mirrorProp, mirrorArea).replaceAll("[^0-9\\-]", "")); }
+            catch (Exception e) { idx = minIdx; }
+            int nv = Math.max(minIdx, Math.min(maxIdx, idx + delta));
+            final String res = aptiv.hvacValue(fn, nv);
+            postBack(cur, reader, res);
+        }}).start();
+    }
+
+    // --- AptivCarSettingFunction stepper: setVehicleFunctionValue(id,val) ---
+    private View settingCard(final int id, String label, final int min, final int max) {
+        final Reader reader = new Reader() { public String read() {
+            Integer v = aptiv.getVehicleFunctionValue(id);
+            return v == null ? "—" : String.valueOf(v);
+        }};
+        LinearLayout card = ctlCardTop(label, "aptiv fn " + id + " · " + min + "–" + max);
+        final TextView cur = (TextView) card.getTag();
+        LinearLayout ctl = row(); ctl.setPadding(0, dp(10), 0, 0);
+        ctl.addView(ctlButton("−", new View.OnClickListener() { public void onClick(View v) {
+            stepSetting(id, min, max, -1, cur, reader);
+        }}));
+        ctl.addView(spacer());
+        ctl.addView(ctlButton("+", new View.OnClickListener() { public void onClick(View v) {
+            stepSetting(id, min, max, +1, cur, reader);
+        }}));
+        card.addView(ctl);
+        controls.add(new ControlEntry(cur, reader));
+        return card;
+    }
+
+    private void stepSetting(final int id, final int min, final int max, final int delta,
+                             final TextView cur, final Reader reader) {
+        new Thread(new Runnable() { public void run() {
+            Integer c = aptiv.getVehicleFunctionValue(id);
+            int base = c == null ? min : c;
+            int nv = Math.max(min, Math.min(max, base + delta));
+            final String res = aptiv.setVehicleFunctionValue(id, nv);
+            postBack(cur, reader, res);
+        }}).start();
+    }
+
+    /** Run a write on a bg thread, then read back and toast. */
+    private void send(final TextView cur, final Reader reader, final Writer writer) {
+        new Thread(new Runnable() { public void run() {
+            final String res = writer.write();
+            postBack(cur, reader, res);
+        }}).start();
+    }
+
+    private void postBack(final TextView cur, final Reader reader, final String res) {
+        try { Thread.sleep(250); } catch (InterruptedException ignore) {}   // let the car propagate
+        final String back = reader.read();
+        ui.post(new Runnable() { public void run() { cur.setText(back); toast(res); }});
+    }
+
+    private LinearLayout ctlCardTop(String label, String metaText) {
         LinearLayout card = card();
         card.setOrientation(LinearLayout.VERTICAL);
-
-        LinearLayout top = row();
-        top.setGravity(Gravity.CENTER_VERTICAL);
+        LinearLayout top = row(); top.setGravity(Gravity.CENTER_VERTICAL);
         LinearLayout left = new LinearLayout(this);
         left.setOrientation(LinearLayout.VERTICAL);
         left.setLayoutParams(new LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f));
         TextView l = new TextView(this);
-        String areaTag = (p.areas != null && p.areas.length > 1) ? ("  · area " + area) : "";
-        l.setText(label + areaTag);
-        l.setTextColor(TEXT); l.setTextSize(16);
+        l.setText(label); l.setTextColor(TEXT); l.setTextSize(16);
         TextView meta = new TextView(this);
-        String range = (p.min != null && p.max != null) ? ("  " + p.min + "–" + p.max) : "";
-        meta.setText(CarBridge.nameFor(p.id) + " · " + p.accessStr() + range);
-        meta.setTextColor(DIM); meta.setTextSize(11); meta.setTypeface(Typeface.MONOSPACE);
+        meta.setText(metaText); meta.setTextColor(DIM); meta.setTextSize(11);
+        meta.setTypeface(Typeface.MONOSPACE);
         left.addView(l); left.addView(meta);
-        final TextView cur = new TextView(this);
-        cur.setText("…"); cur.setTextColor(ROSE); cur.setTextSize(24);
+        TextView cur = new TextView(this);
+        cur.setText("…"); cur.setTextColor(ROSE); cur.setTextSize(22);
         cur.setTypeface(Typeface.create(Typeface.MONOSPACE, Typeface.BOLD));
         cur.setGravity(Gravity.END);
         top.addView(left); top.addView(cur);
         card.addView(top);
-
-        LinearLayout ctl = row();
-        ctl.setPadding(0, dp(10), 0, 0);
-        if ("bool".equals(kind)) {
-            ctl.addView(ctlButton("OFF", new View.OnClickListener() {
-                public void onClick(View v) { writeBool(p, area, false, cur); }
-            }));
-            ctl.addView(spacer());
-            ctl.addView(ctlButton("ON", new View.OnClickListener() {
-                public void onClick(View v) { writeBool(p, area, true, cur); }
-            }));
-        } else {
-            ctl.addView(ctlButton("−", new View.OnClickListener() {
-                public void onClick(View v) { writeNum(p, area, -step, cur); }
-            }));
-            ctl.addView(spacer());
-            ctl.addView(ctlButton("+", new View.OnClickListener() {
-                public void onClick(View v) { writeNum(p, area, step, cur); }
-            }));
-        }
-        card.addView(ctl);
-
-        controls.add(new ControlEntry(p, area, cur));
+        card.setTag(cur);   // expose the value view to the caller
         return card;
     }
 
@@ -364,35 +463,17 @@ public class MainActivity extends Activity {
         return v;
     }
 
-    private void writeBool(final CarBridge.Prop p, final int area, final boolean val, final TextView cur) {
-        new Thread(new Runnable() { public void run() {
-            final String res = bridge.write(p, area, val ? "true" : "false");
-            final String back = bridge.read(p.id, area);
-            ui.post(new Runnable() { public void run() { cur.setText(back); toast(res); }});
-        }}).start();
-    }
-
-    private void writeNum(final CarBridge.Prop p, final int area, final float delta, final TextView cur) {
-        new Thread(new Runnable() { public void run() {
-            float base;
-            try { base = Float.parseFloat(bridge.read(p.id, area).replaceAll("[^0-9.\\-]", "")); }
-            catch (Exception e) { base = 0f; }
-            float nv = base + delta;
-            if (p.min instanceof Number) nv = Math.max(nv, ((Number) p.min).floatValue());
-            if (p.max instanceof Number) nv = Math.min(nv, ((Number) p.max).floatValue());
-            String raw = "Integer".equals(p.type) ? String.valueOf(Math.round(nv)) : String.valueOf(nv);
-            final String res = bridge.write(p, area, raw);
-            final String back = bridge.read(p.id, area);
-            ui.post(new Runnable() { public void run() { cur.setText(back); toast(res); }});
-        }}).start();
-    }
-
     private void updateControl() {
-        for (ControlEntry e : controls) {
-            String v = bridge.read(e.p.id, e.area);
-            e.cur.setText(v);
-            e.cur.setTextColor(v.startsWith("ERR") || v.equals("null") ? DIM : ROSE);
-        }
+        final List<ControlEntry> es = new ArrayList<>(controls);
+        new Thread(new Runnable() { public void run() {
+            for (final ControlEntry e : es) {
+                final String v = e.reader.read();
+                ui.post(new Runnable() { public void run() {
+                    e.cur.setText(v);
+                    e.cur.setTextColor(v.startsWith("ERR") || v.equals("null") || v.equals("—") ? DIM : ROSE);
+                }});
+            }
+        }}).start();
     }
 
     private void toast(String s) {
