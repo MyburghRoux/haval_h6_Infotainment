@@ -198,3 +198,20 @@ Clean enums (unlike the raw delay keys above). These are what the car *thinks* i
 3. 🟡 Flash: #2 RRO theme, #21 casting, #1 cluster push
 4. 🟡 The showpiece: #8 + #1 — live telemetry gauge **on the instrument cluster**
 5. 🔴 Only with full backup + OTA loss accepted: #31 Frida, permanent system mods
+
+---
+
+## ✅ Step-1 result — on-head-unit probe (2026-12-01)
+
+First real on-device test (`haval-probe`, read-only, platform-signed). **The Tier-0 premise is confirmed on hardware.**
+
+- **`uid=1000` — platform test-key signing works.** The APK runs as `android.uid.system`. `sharedUserId` accepted; signature matched the framework cert (`c8a2e9bc…51192ab8`).
+- **CarPropertyManager fully reachable: 984 configs, reads succeed, ZERO `SecurityException`.** Running as system grants the `signature|privileged` car perms without priv-app placement → **Step 4 (priv-app/verity fork) is likely unnecessary** for read *and* write.
+- **HVAC live:** `358614274` area 49 = **16.0°C**, area 68 = **20.0°C**; `358614275` area 49 = 16.0. These are the exact props the Climate screen targets → Step 3 (controlled write) de-risked.
+- **`def_vehicle_*` confirmed NOT toggles** — `hud_onoff=500`, `lane_support=1000`, `eps_steering_mode=3000` are calibration/timing values. Only real boolean seen: `def_offroad_information_enable=1`. `android.car.*` audio keys `<not set>`.
+- **Tier D `aptiv.car.configuration.AptivConfigurationManager` → `ClassNotFoundException`** — not on the default app classpath. Vendor config API needs a different path (vendor `<uses-library>`, or in-process from a vendor/system app). Exploratory; not blocking.
+- Misc: `INFO_MAKE` (286261505) returns AOSP default `"Toy Vehicle"` — APTIV never set a real make string.
+
+**Baseline captured** (record before any write step): driver/passenger HVAC setpoints 16.0 / 20.0 °C.
+
+**Next:** Step 2 (WebView UI on glass) or Step 3 (one controlled, reversible HVAC write) — both now unblocked without the priv-app fork.
