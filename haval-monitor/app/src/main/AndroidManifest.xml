@@ -40,6 +40,12 @@
         android:theme="@android:style/Theme.Material.NoActionBar">
 
         <uses-library android:name="android.car" android:required="false" />
+        <!-- APTIV vendor control libraries (registered shared libs). Needed to
+             load aptiv.support.car.* (AndroidCarClient / AptivCarClient /
+             AptivCarHvacFunction / AptivCarSettingFunction) and aptiv.car.* —
+             these are NOT on the bootclasspath, unlike android.car. -->
+        <uses-library android:name="aptiv.support.car" android:required="false" />
+        <uses-library android:name="aptiv.core" android:required="false" />
 
         <activity
             android:name=".MainActivity"
