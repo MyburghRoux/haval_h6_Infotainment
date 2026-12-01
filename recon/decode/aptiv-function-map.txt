@@ -1,4 +1,4 @@
-# AptivCarSettingFunction id -> name (decoded from com.gwmv3.vehicle)
+# AptivCarSettingFunction writable functions (authoritative; from setVehicleFunctionValue + UILog names)
 16	FUNCTION_LIGHT_BATTERY_SAVE_DELAY_TIME
 17	FUNCTION_LIGHT_DOME_LAMP_DELAY_TIME
 19	FUNCTION_LIGHT_FOLLOW_ME_HOME_DELAY_TIME

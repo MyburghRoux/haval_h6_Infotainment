@@ -54,9 +54,11 @@ AptivCarSettingFunction setting = app.getAptivCarSettingFunction(); // everythin
 HVAC usage registers callbacks then `hvac.registerFunction(0)`.
 
 ### 2b. Climate — `AptivCarHvacFunction`
-Two call shapes:
-- `setHvacFunctionAction(int action, boolean on)` — toggles
+Call shapes (real signatures, verified on-car):
+- `setHvacFunctionAction(int action, int onoff)` — toggles (onoff = 1/0, **not** boolean)
 - `setHvacFunctionValue(int function, int value)` — levels/values
+- `getHvacFunctionValue(int fn)` / `getHvacFunctionState(int fn)` — read back
+- registration: `registerFunction(0)` + register value/state callbacks
 
 | call | action/fn | meaning |
 |---|---|---|
@@ -268,3 +270,55 @@ the APK's own debug strings already name every function it calls.
 - Validate one real write (A/C on, or driver temp) parked/engine-off, read back.
 - Extend the function map with the remaining presenters (energy, parking,
   expert-mode, offroad) using the same grep.
+
+---
+
+## 7. Live telemetry for an informative app (read-only)
+
+Goal: surface everything the CAN bus exposes. These are **read** via
+`AptivCarSettingFunction.getVehicleFunctionValue(id)` / `getVehicleFunctionState(id)`
+(the same handle the control tab uses) — so our app can show them live now.
+
+### Drivetrain / 4WD (off-road fragment, fn ids)
+| id | signal |
+|---|---|
+| **193** | **FRONT_AXLE_TORQUE** (front/rear split, front share) |
+| **194** | **REAR_AXLE_TORQUE** (rear share) |
+| 191 | FRONT_DIFFERENTIAL_LOCK_STATE |
+| 188 | MIDDLE_DIFFERENTIAL_LOCK_STATE |
+| 189 | MIDDLE_DIFFERENTIAL_LOCK_STATE_CITY |
+| 190 | REAR_DIFFERENTIAL_LOCK_STATE |
+| 186 | BAROMETER_PRESSURE |
+
+### Tyres (fn ids)
+| id | signal |
+|---|---|
+| 160–163 | TIRE_PRESSURE FL / FR / RL / RR |
+| 164–167 | TIRE_TEMPERATURE FL / FR / RL / RR |
+| 184 / 185 | pressure / temperature unit |
+| 168–183 | per-corner value/threshold colour codes (UI hints) |
+
+### Battery / energy
+| id | signal |
+|---|---|
+| 225 | INFORMATION_SOC (state of charge) |
+| 227 | INFORMATION_SOC_SOH_SUL |
+| (dialog) | INFORMATION_SOC_U_BATT (12V/HV voltage) |
+| 288–299, 309 | NewEnergy flow group (`getVehicleFunctionValueArray(309)` for flow) |
+
+Full lists: `recon/decode/offroad-telemetry-map.txt`,
+`recon/decode/aptiv-function-map.txt` (writable),
+`recon/decode/aptiv-function-map-superset.txt` (superset, verify names).
+
+**Coolant / engine temps, turbo boost, gearbox/diff oil temps** are not named in
+this app; they live in raw **vendor CarProperties** (`0x21…`/`0x25…`) and the
+standard `android.car` mirrors — identify each with the `haval-monitor` DIFF
+reverse-mapper, then label it here.
+
+### Project direction
+This is being built as a **full informative Haval app** (self-launched for now).
+Priority is live read-out (coolant, torque split, tyres, battery, everything on
+the bus); comfort **controls are secondary**. A later phase targets
+**Haval-gatekept features** via `AptivConfigurationManager` provisioning
+(`getConfigOmniviewSystem`, `getConfigReverseVideo`, `getConfigVoiceRecognition`,
+`getConfigDriverSeat`, … — read now; provisioning-write is the unlock to explore).
