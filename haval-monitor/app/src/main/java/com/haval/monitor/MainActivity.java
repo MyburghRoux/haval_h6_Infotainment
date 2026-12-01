@@ -93,11 +93,33 @@ public class MainActivity extends Activity {
             {149, "Steering-wheel heat", 0, 1},
     };
 
+    // Live telemetry read via AptivCarSettingFunction.getVehicleFunctionValue(id).
+    // {fnId, "label"}
+    static final Object[][] TELE_DRIVETRAIN = {
+            {193, "Front axle torque"},
+            {194, "Rear axle torque"},
+            {191, "Front diff lock"},
+            {188, "Centre diff lock"},
+            {190, "Rear diff lock"},
+            {186, "Barometer"},
+    };
+    static final Object[][] TELE_TYRES = {
+            {160, "Tyre FL pressure"}, {161, "Tyre FR pressure"},
+            {162, "Tyre RL pressure"}, {163, "Tyre RR pressure"},
+            {164, "Tyre FL temp"}, {165, "Tyre FR temp"},
+            {166, "Tyre RL temp"}, {167, "Tyre RR temp"},
+    };
+    static final Object[][] TELE_BATTERY = {
+            {225, "Battery SOC"},
+            {227, "SOC / SOH / SUL"},
+    };
+
     private Button tabLive, tabControl, tabAll, tabInfo;
     private int tab = 0; // 0 live, 1 control, 2 all, 3 info
 
     private final List<int[]> liveReads = new ArrayList<>();      // {id, area}
     private final List<TextView> liveVals = new ArrayList<>();
+    private final List<ControlEntry> liveAptiv = new ArrayList<>(); // Aptiv telemetry
     private final List<ControlEntry> controls = new ArrayList<>();
     private final List<AllRow> allRows = new ArrayList<>();
     private EditText filter;
@@ -216,7 +238,7 @@ public class MainActivity extends Activity {
 
     private void buildCurrentTab() {
         body.removeAllViews();
-        liveReads.clear(); liveVals.clear(); allRows.clear(); controls.clear();
+        liveReads.clear(); liveVals.clear(); liveAptiv.clear(); allRows.clear(); controls.clear();
         if (tab == 0) buildLive();
         else if (tab == 1) buildControl();
         else if (tab == 2) buildAll();
@@ -227,19 +249,42 @@ public class MainActivity extends Activity {
     // ---- LIVE ----
     private void buildLive() {
         if (!bridge.isConnected()) { body.addView(note("Car service not connected yet…")); return; }
+
+        // --- Aptiv live telemetry (the informative core) ---
+        if (aptiv.isReady()) {
+            body.addView(sectionTitle("Drivetrain · 4WD"));
+            for (Object[] t : TELE_DRIVETRAIN) body.addView(aptivTeleCard((Integer) t[0], (String) t[1]));
+            body.addView(sectionTitle("Tyres"));
+            for (Object[] t : TELE_TYRES) body.addView(aptivTeleCard((Integer) t[0], (String) t[1]));
+            body.addView(sectionTitle("Battery"));
+            for (Object[] t : TELE_BATTERY) body.addView(aptivTeleCard((Integer) t[0], (String) t[1]));
+        } else {
+            body.addView(note("Aptiv telemetry not ready yet (torque split, tyres, battery). "
+                    + "See the status line."));
+        }
+
+        // --- CarProperty powertrain reads ---
+        body.addView(sectionTitle("Powertrain (CarProperty)"));
         java.util.Set<Integer> have = new java.util.HashSet<>();
         for (CarBridge.Prop p : props) have.add(p.id);
-        boolean any = false;
         for (Object[] row : LIVE) {
             int id = (Integer) row[0];
             if (!have.contains(id)) continue;
-            any = true;
             int area = areaOf(id);
             body.addView(liveCard((String) row[1], (String) row[2], id, area));
             liveReads.add(new int[]{id, area});
         }
-        if (!any) body.addView(note("None of the curated telemetry props are present on this bus. See ALL PROPS."));
         updateLive();
+    }
+
+    private View aptivTeleCard(final int fnId, String label) {
+        LinearLayout card = ctlCardTop(label, "aptiv fn " + fnId);
+        final TextView cur = (TextView) card.getTag();
+        liveAptiv.add(new ControlEntry(cur, new Reader() { public String read() {
+            Integer v = aptiv.getVehicleFunctionValue(fnId);
+            return v == null ? "—" : String.valueOf(v);
+        }}));
+        return card;
     }
 
     private View liveCard(String label, String unit, int id, int area) {
@@ -270,13 +315,27 @@ public class MainActivity extends Activity {
     }
 
     private void updateLive() {
-        for (int i = 0; i < liveReads.size() && i < liveVals.size(); i++) {
-            int[] r = liveReads.get(i);
-            String v = bridge.read(r[0], r[1]);
-            TextView tv = liveVals.get(i);
-            tv.setText(v);
-            tv.setTextColor(v.startsWith("ERR") || v.equals("null") ? DIM : ROSE);
-        }
+        final List<int[]> reads = new ArrayList<>(liveReads);
+        final List<TextView> vals = new ArrayList<>(liveVals);
+        final List<ControlEntry> aptivEntries = new ArrayList<>(liveAptiv);
+        new Thread(new Runnable() { public void run() {
+            for (int i = 0; i < reads.size() && i < vals.size(); i++) {
+                int[] r = reads.get(i);
+                final String v = bridge.read(r[0], r[1]);
+                final TextView tv = vals.get(i);
+                ui.post(new Runnable() { public void run() {
+                    tv.setText(v);
+                    tv.setTextColor(v.startsWith("ERR") || v.equals("null") ? DIM : ROSE);
+                }});
+            }
+            for (final ControlEntry e : aptivEntries) {
+                final String v = e.reader.read();
+                ui.post(new Runnable() { public void run() {
+                    e.cur.setText(v);
+                    e.cur.setTextColor(v.equals("—") ? DIM : ROSE);
+                }});
+            }
+        }}).start();
     }
 
     private int areaOf(int id) {

@@ -44,25 +44,34 @@ public final class AptivBridge {
             aptivClient = pc.newInstance(ctx, null);
 
             // clients connect asynchronously; give them a moment, then build the
-            // function objects (retry a few times if the car isn't up yet).
-            Constructor<?> sc = settingCls.getConstructor(androidClientCls, aptivClientCls);
-            Constructor<?> hc = hvacCls.getConstructor(androidClientCls, aptivClientCls);
+            // SETTING function (telemetry + most controls). This inits in ~1s.
+            final Constructor<?> sc = settingCls.getConstructor(androidClientCls, aptivClientCls);
+            final Constructor<?> hc = hvacCls.getConstructor(androidClientCls, aptivClientCls);
             Throwable last = null;
-            for (int attempt = 0; attempt < 10; attempt++) {
+            for (int attempt = 0; attempt < 12; attempt++) {
                 try { Thread.sleep(400); } catch (InterruptedException ignore) {}
                 try {
                     setting = sc.newInstance(androidClient, aptivClient);
                     settingCls.getMethod("initFunction").invoke(setting);
-                    hvac = hc.newInstance(androidClient, aptivClient);
-                    hvacCls.getMethod("initFunction").invoke(hvac);
                     ready = true;
-                    return "aptiv ready · hvac+setting initialised";
+                    break;
                 } catch (Throwable t) {
                     last = t.getCause() != null ? t.getCause() : t;
-                    setting = null; hvac = null;
+                    setting = null;
                 }
             }
-            return "aptiv not ready: " + (last != null ? last.getClass().getSimpleName() : "timeout");
+            if (!ready) return "aptiv not ready: "
+                    + (last != null ? last.getClass().getSimpleName() : "timeout");
+            // HVAC initFunction can block until the first CAN frame — do it in the
+            // background so telemetry/controls are usable immediately.
+            new Thread(new Runnable() { public void run() {
+                try {
+                    Object h = hc.newInstance(androidClient, aptivClient);
+                    hvacCls.getMethod("initFunction").invoke(h);
+                    hvac = h;
+                } catch (Throwable ignore) {}
+            }}).start();
+            return "aptiv ready (setting; hvac loading)";
         } catch (ClassNotFoundException cnf) {
             return "aptiv classes not found: " + cnf.getMessage();
         } catch (Throwable t) {
@@ -74,14 +83,33 @@ public final class AptivBridge {
 
     // ---- HVAC (AptivCarHvacFunction) ----
 
-    /** Toggle: A/C=2, Auto=3, Recirc=4, Dual=5, Power=7, FrontDefrost=10, RearDefrost=11. */
+    /** Toggle: A/C=2, Auto=3, Recirc=4, Dual=5, Power=7, FrontDefrost=10, RearDefrost=11.
+     *  Real signature is setHvacFunctionAction(int action, int onoff). */
     public String hvacAction(int action, boolean on) {
         if (hvac == null) return "aptiv hvac not ready";
         try {
-            hvacCls.getMethod("setHvacFunctionAction", int.class, boolean.class)
-                    .invoke(hvac, action, on);
+            hvacCls.getMethod("setHvacFunctionAction", int.class, int.class)
+                    .invoke(hvac, action, on ? 1 : 0);
             return "ok";
         } catch (Throwable t) { return err(t); }
+    }
+
+    /** Read an HVAC function value directly (getHvacFunctionValue(id)). */
+    public Integer hvacGetValue(int fn) {
+        if (hvac == null) return null;
+        try {
+            Object v = hvacCls.getMethod("getHvacFunctionValue", int.class).invoke(hvac, fn);
+            return (v instanceof Integer) ? (Integer) v : null;
+        } catch (Throwable t) { return null; }
+    }
+
+    /** Read an HVAC function state word (getHvacFunctionState(id)). */
+    public Integer hvacGetState(int fn) {
+        if (hvac == null) return null;
+        try {
+            Object v = hvacCls.getMethod("getHvacFunctionState", int.class).invoke(hvac, fn);
+            return (v instanceof Integer) ? (Integer) v : null;
+        } catch (Throwable t) { return null; }
     }
 
     /** Value: DriverTemp=38, PassTemp=39, FanSpeed=40, FanDir=19 (value is a step index). */
