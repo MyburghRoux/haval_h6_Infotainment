@@ -322,3 +322,29 @@ the bus); comfort **controls are secondary**. A later phase targets
 **Haval-gatekept features** via `AptivConfigurationManager` provisioning
 (`getConfigOmniviewSystem`, `getConfigReverseVideo`, `getConfigVoiceRecognition`,
 `getConfigDriverSeat`, … — read now; provisioning-write is the unlock to explore).
+
+---
+
+## 8. Engine / powertrain signals — where they are (and aren't)
+
+Checked against the live `dumpsys car_service` config list and the GwmVehicle
+function vocabulary (143 names):
+
+- **Coolant temperature: NOT a named signal.** Standard `ENGINE_COOLANT_TEMP`
+  (291504897) is **absent** from this unit's property list, and no Aptiv
+  `FUNCTION_*` names it. It lives among the **927 vendor CAN properties**
+  (`0x2x…`). → find it by running the **DIFF reverse-mapper with the engine
+  running**: snapshot cold, let it warm up, DIFF — the prop that climbs is coolant.
+- **Present as standard CarProperties** (should read real, already surfaced in
+  LIVE → Powertrain): `ENGINE_OIL_TEMP` (291504900), `ENGINE_RPM` (291504901),
+  `PERF_VEHICLE_SPEED` (291504647), `FUEL_LEVEL` (291504903),
+  `ENV_OUTSIDE_TEMPERATURE` (291505923), `PERF_ODOMETER` (291504644),
+  `GEAR_SELECTION` (289408000), `IGNITION_STATE` (289408009).
+- **Turbo boost, gearbox/diff oil temps**: same story as coolant — vendor CAN
+  props, reverse-map with the engine running / car moving.
+- **4WD torque split confirmed live** (Aptiv fn 193/194) but reads `0` parked —
+  needs the car moving to show a split (verified the read path works via logcat).
+
+**Method to complete the engine telemetry:** one engine-running session with the
+DIFF tool. Snapshot → change the condition (start engine / drive) → DIFF labels
+each vendor prop. Then add the discovered ids to the LIVE dashboard with units.
