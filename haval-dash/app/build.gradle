@@ -1,0 +1,33 @@
+plugins { id 'com.android.application' }
+
+android {
+    namespace 'com.haval.dash'
+    compileSdk 34
+
+    defaultConfig {
+        applicationId "com.haval.dash"
+        minSdk 28
+        targetSdk 28
+        versionCode 1
+        versionName "0.1-step2"
+    }
+
+    // No release signingConfig: we sign with the AOSP platform test-key in
+    // deploy.sh (apksigner), the way platform apps are signed.
+    buildTypes {
+        release { minifyEnabled false }
+    }
+    compileOptions {
+        sourceCompatibility JavaVersion.VERSION_1_8
+        targetCompatibility JavaVersion.VERSION_1_8
+    }
+    // targetSdk 28 is deliberate (head unit is Android 9 / API 28) and we
+    // sideload, not ship to Play — silence the ExpiredTargetSdkVersion gate.
+    lint {
+        disable 'ExpiredTargetSdkVersion'
+        checkReleaseBuilds false
+        abortOnError false
+    }
+    // No dependencies on purpose — plain android.webkit WebView only, for
+    // build reliability on an unknown toolchain.
+}

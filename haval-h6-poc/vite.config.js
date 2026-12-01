@@ -6,5 +6,8 @@ export default defineConfig({
   base: './',
   build: {
     outDir: 'dist',
+    // Head unit is Android 9 (WebView ~Chrome 66). Lower modern syntax
+    // (optional chaining, nullish, etc.) so the bundled app parses there.
+    target: 'es2015',
   },
 })
