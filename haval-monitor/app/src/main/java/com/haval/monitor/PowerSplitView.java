@@ -19,6 +19,7 @@ import android.view.View;
 public class PowerSplitView extends View {
 
     private int frontNm = 0, rearNm = 0;
+    private int tick = 0;   // increments each update -> blinking LIVE dot
     private final Paint p = new Paint(Paint.ANTI_ALIAS_FLAG);
     private final float d;
 
@@ -29,6 +30,7 @@ public class PowerSplitView extends View {
 
     public void setTorque(int front, int rear) {
         this.frontNm = front; this.rearNm = rear;
+        this.tick++;
         invalidate();
     }
 
@@ -80,6 +82,10 @@ public class PowerSplitView extends View {
         p.setTypeface(Typeface.create("sans-serif-medium", Typeface.NORMAL));
         p.setColor(0xFF9A8A8E); p.setTextSize(11 * d);
         cv.drawText("POWER DISTRIBUTION", cx, 16 * d, p);
+        // blinking LIVE dot (proves the view is refreshing)
+        float tw = p.measureText("POWER DISTRIBUTION");
+        p.setColor(((tick & 1) == 0) ? 0xFF35C08A : 0x5535C08A);
+        cv.drawCircle(cx + tw / 2 + 10 * d, 12 * d, 3.5f * d, p);
 
         // front block (left), rear block (right)
         drawReadout(cv, W * 0.16f, cy, "FRONT", frontNm, pct(fFrac, idle), idle);
@@ -116,7 +122,7 @@ public class PowerSplitView extends View {
         p.setColor(idle ? 0xFF6B5B60 : 0xFFFF7D94);
         p.setTypeface(Typeface.create("sans-serif", Typeface.BOLD));
         p.setTextSize(34 * d);
-        cv.drawText(idle ? "—" : (pct + "%"), x, cy + 8 * d, p);
+        cv.drawText(pct + "%", x, cy + 8 * d, p);
         p.setColor(0xFF9A8A8E); p.setTextSize(12 * d);
         p.setTypeface(Typeface.MONOSPACE);
         cv.drawText(nm + " Nm", x, cy + 30 * d, p);
