@@ -87,6 +87,7 @@ public class MainActivity extends Activity {
     private final List<ControlEntry> controls = new ArrayList<>();
     private final List<AllRow> allRows = new ArrayList<>();
     private EditText filter;
+    private final java.util.HashMap<Integer, String> baseline = new java.util.HashMap<>();
 
     private final Runnable poller = new Runnable() {
         public void run() {
@@ -439,17 +440,26 @@ public class MainActivity extends Activity {
             public void onTextChanged(CharSequence s, int a, int b, int c) { applyFilter(s.toString()); }
             public void afterTextChanged(Editable s) {}
         });
-        Button refresh = new Button(this);
-        refresh.setText("REFRESH"); refresh.setTextSize(12);
-        refresh.setTextColor(ROSE); refresh.setBackgroundColor(CARD2);
-        refresh.setOnClickListener(new View.OnClickListener() {
+        bar.addView(filter);
+        bar.addView(allBtn("REFRESH", new View.OnClickListener() {
             public void onClick(View v) { refreshAll(); }
-        });
-        bar.addView(filter); bar.addView(refresh);
+        }));
         body.addView(bar);
 
+        // snapshot/diff reverse-mapper: find which property a real change moves
+        LinearLayout diffbar = row();
+        diffbar.setPadding(0, dp(6), 0, 0);
+        diffbar.addView(allBtn("① SNAPSHOT", new View.OnClickListener() {
+            public void onClick(View v) { snapshot(); }
+        }));
+        diffbar.addView(spacer());
+        diffbar.addView(allBtn("② DIFF (what moved)", new View.OnClickListener() {
+            public void onClick(View v) { diff(); }
+        }));
+        body.addView(diffbar);
+
         TextView count = new TextView(this);
-        count.setText(props.size() + " properties · tap a ✎ (W/RW) row to write");
+        count.setText(props.size() + " props · tap a ✎ row to write · SNAPSHOT, change it on the car, DIFF");
         count.setTextColor(DIM); count.setTextSize(12); count.setPadding(dp(4), dp(6), 0, dp(8));
         body.addView(count);
 
@@ -483,6 +493,55 @@ public class MainActivity extends Activity {
                     r.val.setTextColor(v.startsWith("ERR") || v.equals("null") ? DIM : TEXT);
                 }});
             }
+        }}).start();
+    }
+
+    private Button allBtn(String text, View.OnClickListener onClick) {
+        Button b = new Button(this);
+        b.setText(text); b.setTextSize(12);
+        b.setTextColor(ROSE); b.setBackgroundColor(CARD2);
+        b.setOnClickListener(onClick);
+        return b;
+    }
+
+    /** Capture every property's current value as a baseline for diffing. */
+    private void snapshot() {
+        final List<AllRow> rows = new ArrayList<>(allRows);
+        new Thread(new Runnable() { public void run() {
+            final java.util.HashMap<Integer, String> snap = new java.util.HashMap<>();
+            for (AllRow r : rows) snap.put(r.p.id, bridge.read(r.p.id, r.p.firstArea()));
+            ui.post(new Runnable() { public void run() {
+                baseline.clear(); baseline.putAll(snap);
+                toast("baseline captured: " + baseline.size() + " values. Now change it on the car, then DIFF.");
+            }});
+        }}).start();
+    }
+
+    /** Re-read all; show only properties whose value changed since snapshot. */
+    private void diff() {
+        if (baseline.isEmpty()) { toast("SNAPSHOT first, then change the control on the car, then DIFF."); return; }
+        final List<AllRow> rows = new ArrayList<>(allRows);
+        new Thread(new Runnable() { public void run() {
+            final int[] changed = {0};
+            for (final AllRow r : rows) {
+                final String now = bridge.read(r.p.id, r.p.firstArea());
+                final String was = baseline.get(r.p.id);
+                final boolean diff = was != null && !was.equals(now);
+                if (diff) changed[0]++;
+                ui.post(new Runnable() { public void run() {
+                    if (diff) {
+                        r.val.setText(was + " → " + now);
+                        r.val.setTextColor(GARNET);
+                        r.view.setVisibility(View.VISIBLE);
+                    } else {
+                        r.view.setVisibility(View.GONE);
+                    }
+                }});
+            }
+            ui.post(new Runnable() { public void run() {
+                toast(changed[0] + " propert" + (changed[0] == 1 ? "y" : "ies") + " changed. "
+                        + "Clear the filter box to show all again.");
+            }});
         }}).start();
     }
 
