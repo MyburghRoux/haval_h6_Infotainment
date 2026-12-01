@@ -87,7 +87,9 @@ public class MainActivity extends Activity {
     private final List<ControlEntry> controls = new ArrayList<>();
     private final List<AllRow> allRows = new ArrayList<>();
     private EditText filter;
-    private final java.util.HashMap<Integer, String> baseline = new java.util.HashMap<>();
+    // static so the snapshot survives the activity being recreated when the
+    // car's A/C app comes to the foreground and back.
+    private static final java.util.HashMap<Integer, String> baseline = new java.util.HashMap<>();
 
     private final Runnable poller = new Runnable() {
         public void run() {
