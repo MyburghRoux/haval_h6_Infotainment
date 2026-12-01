@@ -4,6 +4,19 @@
 set -euo pipefail
 cd "$(dirname "$0")"
 
+# --- env autodetect (so this runs in a fresh terminal with nothing exported) ---
+# Android SDK: honour an existing ANDROID_HOME, else the brew cmdline-tools path.
+if [ -z "${ANDROID_HOME:-}" ] && [ -z "${ANDROID_SDK_ROOT:-}" ]; then
+  for c in /opt/homebrew/share/android-commandlinetools "$HOME/Library/Android/sdk"; do
+    [ -d "$c/build-tools" ] && { export ANDROID_HOME="$c"; break; }
+  done
+fi
+# JDK 17: AGP 8.2.2 needs it. Honour an existing JAVA_HOME, else the brew openjdk@17.
+if [ -z "${JAVA_HOME:-}" ]; then
+  J17=/opt/homebrew/opt/openjdk@17/libexec/openjdk.jdk/Contents/Home
+  [ -d "$J17" ] && export JAVA_HOME="$J17"
+fi
+
 CAR_IP="${1:-${CAR_IP:-192.168.40.193}}"
 PORT=5555
 PKG=com.haval.probe
