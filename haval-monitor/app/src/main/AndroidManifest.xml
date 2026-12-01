@@ -19,6 +19,21 @@
     <uses-permission android:name="android.car.permission.CAR_DIAGNOSTICS" />
     <uses-permission android:name="android.car.permission.CAR_VENDOR_EXTENSION" />
 
+    <!-- WRITE/CONTROL permissions (the app can set these property groups).
+         Running as android.uid.system grants the signature-level ones; a write
+         to a property whose CONTROL perm isn't held just returns an error,
+         which the UI shows. -->
+    <uses-permission android:name="android.car.permission.CONTROL_CAR_CLIMATE" />
+    <uses-permission android:name="android.car.permission.CONTROL_CAR_DISPLAY_UNITS" />
+    <uses-permission android:name="android.car.permission.CONTROL_CAR_DOORS" />
+    <uses-permission android:name="android.car.permission.CONTROL_CAR_WINDOWS" />
+    <uses-permission android:name="android.car.permission.CONTROL_CAR_SEATS" />
+    <uses-permission android:name="android.car.permission.CONTROL_CAR_MIRRORS" />
+    <uses-permission android:name="android.car.permission.CONTROL_CAR_ENERGY_PORTS" />
+    <uses-permission android:name="android.car.permission.CONTROL_CAR_ENERGY" />
+    <uses-permission android:name="android.car.permission.CONTROL_INTERIOR_LIGHTS" />
+    <uses-permission android:name="android.car.permission.CONTROL_CAR_EXTERIOR_LIGHTS" />
+
     <application
         android:label="Haval Monitor"
         android:allowBackup="false"

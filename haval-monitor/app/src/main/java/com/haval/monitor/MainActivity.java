@@ -62,17 +62,36 @@ public class MainActivity extends Activity {
     private TextView status;
     private ScrollView scroll;
     private LinearLayout body;
-    private Button tabLive, tabAll, tabInfo;
-    private int tab = 0; // 0 live, 1 all, 2 info
+    // curated writable comfort controls: {id, "label", "bool"|"num", step}
+    static final Object[][] CONTROLS = {
+            {358614274, "HVAC temperature", "num", 0.5f},
+            {356517135, "Fan speed", "num", 1f},
+            {356517136, "Fan direction", "num", 1f},
+            {354419984, "HVAC power", "bool", 0f},
+            {354419973, "A/C", "bool", 0f},
+            {354419978, "Auto", "bool", 0f},
+            {354419976, "Recirculate", "bool", 0f},
+            {354419977, "Dual zone", "bool", 0f},
+            {354419974, "Max A/C", "bool", 0f},
+            {354419975, "Max defrost", "bool", 0f},
+            {356517131, "Seat heat/cool", "num", 1f},
+            {289408269, "Steering-wheel heat", "num", 1f},
+            {289408068, "Display brightness", "num", 10f},
+    };
+
+    private Button tabLive, tabControl, tabAll, tabInfo;
+    private int tab = 0; // 0 live, 1 control, 2 all, 3 info
 
     private final List<int[]> liveReads = new ArrayList<>();      // {id, area}
     private final List<TextView> liveVals = new ArrayList<>();
+    private final List<ControlEntry> controls = new ArrayList<>();
     private final List<AllRow> allRows = new ArrayList<>();
     private EditText filter;
 
     private final Runnable poller = new Runnable() {
         public void run() {
             if (tab == 0) updateLive();
+            else if (tab == 1) updateControl();
             ui.postDelayed(this, 800);
         }
     };
@@ -110,8 +129,9 @@ public class MainActivity extends Activity {
         // tabs
         LinearLayout tabs = row();
         tabs.setPadding(dp(14), 0, dp(14), dp(8));
-        tabLive = tab("LIVE", 0); tabAll = tab("ALL PROPS", 1); tabInfo = tab("INFO", 2);
-        tabs.addView(tabLive); tabs.addView(tabAll); tabs.addView(tabInfo);
+        tabLive = tab("LIVE", 0); tabControl = tab("CONTROL", 1);
+        tabAll = tab("ALL PROPS", 2); tabInfo = tab("INFO", 3);
+        tabs.addView(tabLive); tabs.addView(tabControl); tabs.addView(tabAll); tabs.addView(tabInfo);
         root.addView(tabs);
 
         // content
@@ -163,8 +183,9 @@ public class MainActivity extends Activity {
     private void selectTab(int t) {
         tab = t;
         styleTab(tabLive, t == 0);
-        styleTab(tabAll, t == 1);
-        styleTab(tabInfo, t == 2);
+        styleTab(tabControl, t == 1);
+        styleTab(tabAll, t == 2);
+        styleTab(tabInfo, t == 3);
         buildCurrentTab();
     }
 
@@ -176,9 +197,10 @@ public class MainActivity extends Activity {
 
     private void buildCurrentTab() {
         body.removeAllViews();
-        liveReads.clear(); liveVals.clear(); allRows.clear();
+        liveReads.clear(); liveVals.clear(); allRows.clear(); controls.clear();
         if (tab == 0) buildLive();
-        else if (tab == 1) buildAll();
+        else if (tab == 1) buildControl();
+        else if (tab == 2) buildAll();
         else buildInfo();
         scroll.scrollTo(0, 0);
     }
@@ -243,6 +265,164 @@ public class MainActivity extends Activity {
         return 0;
     }
 
+    // ---- CONTROL (real writes, reversible comfort set) ----
+    private final class ControlEntry {
+        final CarBridge.Prop p; final int area; final TextView cur;
+        ControlEntry(CarBridge.Prop p, int area, TextView cur) { this.p = p; this.area = area; this.cur = cur; }
+    }
+
+    private CarBridge.Prop byId(int id) {
+        for (CarBridge.Prop p : props) if (p.id == id) return p;
+        return null;
+    }
+
+    private void buildControl() {
+        if (!bridge.isConnected()) { body.addView(note("Car service not connected yet…")); return; }
+        body.addView(note("Writes go to the real vehicle. Do these parked, engine off. Each change reads back."));
+        boolean any = false;
+        for (Object[] spec : CONTROLS) {
+            int id = (Integer) spec[0];
+            CarBridge.Prop p = byId(id);
+            if (p == null || !p.writable()) continue;
+            any = true;
+            int[] areas = (p.areas != null && p.areas.length > 0) ? p.areas : new int[]{0};
+            for (int area : areas) {
+                body.addView(controlCard(p, area, (String) spec[1], (String) spec[2], (Float) spec[3]));
+            }
+        }
+        if (!any) body.addView(note("No writable comfort properties present on this bus. "
+                + "Use ALL PROPS — any row tagged W/RW can be written there."));
+        updateControl();
+    }
+
+    private View controlCard(final CarBridge.Prop p, final int area, String label, String kind, final float step) {
+        LinearLayout card = card();
+        card.setOrientation(LinearLayout.VERTICAL);
+
+        LinearLayout top = row();
+        top.setGravity(Gravity.CENTER_VERTICAL);
+        LinearLayout left = new LinearLayout(this);
+        left.setOrientation(LinearLayout.VERTICAL);
+        left.setLayoutParams(new LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f));
+        TextView l = new TextView(this);
+        String areaTag = (p.areas != null && p.areas.length > 1) ? ("  · area " + area) : "";
+        l.setText(label + areaTag);
+        l.setTextColor(TEXT); l.setTextSize(16);
+        TextView meta = new TextView(this);
+        String range = (p.min != null && p.max != null) ? ("  " + p.min + "–" + p.max) : "";
+        meta.setText(CarBridge.nameFor(p.id) + " · " + p.accessStr() + range);
+        meta.setTextColor(DIM); meta.setTextSize(11); meta.setTypeface(Typeface.MONOSPACE);
+        left.addView(l); left.addView(meta);
+        final TextView cur = new TextView(this);
+        cur.setText("…"); cur.setTextColor(ROSE); cur.setTextSize(24);
+        cur.setTypeface(Typeface.create(Typeface.MONOSPACE, Typeface.BOLD));
+        cur.setGravity(Gravity.END);
+        top.addView(left); top.addView(cur);
+        card.addView(top);
+
+        LinearLayout ctl = row();
+        ctl.setPadding(0, dp(10), 0, 0);
+        if ("bool".equals(kind)) {
+            ctl.addView(ctlButton("OFF", new View.OnClickListener() {
+                public void onClick(View v) { writeBool(p, area, false, cur); }
+            }));
+            ctl.addView(spacer());
+            ctl.addView(ctlButton("ON", new View.OnClickListener() {
+                public void onClick(View v) { writeBool(p, area, true, cur); }
+            }));
+        } else {
+            ctl.addView(ctlButton("−", new View.OnClickListener() {
+                public void onClick(View v) { writeNum(p, area, -step, cur); }
+            }));
+            ctl.addView(spacer());
+            ctl.addView(ctlButton("+", new View.OnClickListener() {
+                public void onClick(View v) { writeNum(p, area, step, cur); }
+            }));
+        }
+        card.addView(ctl);
+
+        controls.add(new ControlEntry(p, area, cur));
+        return card;
+    }
+
+    private Button ctlButton(String text, View.OnClickListener onClick) {
+        Button b = new Button(this);
+        b.setText(text); b.setTextColor(ROSE); b.setTextSize(18);
+        b.setTypeface(Typeface.DEFAULT_BOLD);
+        b.setBackgroundColor(CARD2);
+        b.setLayoutParams(new LinearLayout.LayoutParams(0, dp(46), 1f));
+        b.setOnClickListener(onClick);
+        return b;
+    }
+
+    private View spacer() {
+        View v = new View(this);
+        v.setLayoutParams(new LinearLayout.LayoutParams(dp(10), 1));
+        return v;
+    }
+
+    private void writeBool(final CarBridge.Prop p, final int area, final boolean val, final TextView cur) {
+        new Thread(new Runnable() { public void run() {
+            final String res = bridge.write(p, area, val ? "true" : "false");
+            final String back = bridge.read(p.id, area);
+            ui.post(new Runnable() { public void run() { cur.setText(back); toast(res); }});
+        }}).start();
+    }
+
+    private void writeNum(final CarBridge.Prop p, final int area, final float delta, final TextView cur) {
+        new Thread(new Runnable() { public void run() {
+            float base;
+            try { base = Float.parseFloat(bridge.read(p.id, area).replaceAll("[^0-9.\\-]", "")); }
+            catch (Exception e) { base = 0f; }
+            float nv = base + delta;
+            if (p.min instanceof Number) nv = Math.max(nv, ((Number) p.min).floatValue());
+            if (p.max instanceof Number) nv = Math.min(nv, ((Number) p.max).floatValue());
+            String raw = "Integer".equals(p.type) ? String.valueOf(Math.round(nv)) : String.valueOf(nv);
+            final String res = bridge.write(p, area, raw);
+            final String back = bridge.read(p.id, area);
+            ui.post(new Runnable() { public void run() { cur.setText(back); toast(res); }});
+        }}).start();
+    }
+
+    private void updateControl() {
+        for (ControlEntry e : controls) {
+            String v = bridge.read(e.p.id, e.area);
+            e.cur.setText(v);
+            e.cur.setTextColor(v.startsWith("ERR") || v.equals("null") ? DIM : ROSE);
+        }
+    }
+
+    private void toast(String s) {
+        android.widget.Toast.makeText(this, s, android.widget.Toast.LENGTH_SHORT).show();
+    }
+
+    // ---- generic write dialog (ALL PROPS) ----
+    private void openWrite(final CarBridge.Prop p, final int area, final TextView rowVal) {
+        final EditText in = new EditText(this);
+        in.setText(bridge.read(p.id, area));
+        in.setTextColor(TEXT);
+        if ("Boolean".equals(p.type)) in.setHint("true / false");
+        android.app.AlertDialog.Builder b =
+                new android.app.AlertDialog.Builder(this, android.R.style.Theme_Material_Dialog);
+        b.setTitle(p.name);
+        String range = (p.min != null && p.max != null) ? ("\nmin " + p.min + "  max " + p.max) : "";
+        b.setMessage("id " + p.id + " · " + p.type + " · area " + area + " · " + p.accessStr() + range
+                + "\n\nWrites to the real vehicle.");
+        b.setView(in);
+        b.setPositiveButton("WRITE", new android.content.DialogInterface.OnClickListener() {
+            public void onClick(android.content.DialogInterface d, int w) {
+                final String raw = in.getText().toString();
+                new Thread(new Runnable() { public void run() {
+                    final String res = bridge.write(p, area, raw);
+                    final String back = bridge.read(p.id, area);
+                    ui.post(new Runnable() { public void run() { rowVal.setText(back); toast(res); }});
+                }}).start();
+            }
+        });
+        b.setNegativeButton("Cancel", null);
+        b.show();
+    }
+
     // ---- ALL PROPS ----
     private void buildAll() {
         if (!bridge.isConnected()) { body.addView(note("Car service not connected yet…")); return; }
@@ -269,7 +449,7 @@ public class MainActivity extends Activity {
         body.addView(bar);
 
         TextView count = new TextView(this);
-        count.setText(props.size() + " properties");
+        count.setText(props.size() + " properties · tap a ✎ (W/RW) row to write");
         count.setTextColor(DIM); count.setTextSize(12); count.setPadding(dp(4), dp(6), 0, dp(8));
         body.addView(count);
 
@@ -322,12 +502,12 @@ public class MainActivity extends Activity {
             left.setLayoutParams(new LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1.4f));
             TextView name = new TextView(MainActivity.this);
             boolean known = !p.name.startsWith("0x");
-            name.setText(p.name);
-            name.setTextColor(known ? TEXT : DIM);
+            name.setText((p.writable() ? "✎ " : "") + p.name);
+            name.setTextColor(p.writable() ? ROSE : (known ? TEXT : DIM));
             name.setTextSize(13);
             name.setTypeface(Typeface.MONOSPACE);
             TextView meta = new TextView(MainActivity.this);
-            meta.setText(p.type + " · id " + p.id + " · areas " + areasStr(p.areas));
+            meta.setText(p.type + " · id " + p.id + " · " + p.accessStr() + " · areas " + areasStr(p.areas));
             meta.setTextColor(DIM); meta.setTextSize(10); meta.setTypeface(Typeface.MONOSPACE);
             left.addView(name); left.addView(meta);
 
@@ -338,6 +518,14 @@ public class MainActivity extends Activity {
             val.setLayoutParams(new LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f));
 
             view.addView(left); view.addView(val);
+
+            if (p.writable()) {
+                view.setClickable(true);
+                view.setBackgroundColor(0xFF140A0E);
+                view.setOnClickListener(new View.OnClickListener() {
+                    public void onClick(View v) { openWrite(p, p.firstArea(), val); }
+                });
+            }
         }
     }
 
