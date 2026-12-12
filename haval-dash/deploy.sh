@@ -72,9 +72,13 @@ sleep 2
 adb connect "$CAR_IP:$PORT" >/dev/null || true
 adb -s "$CAR_IP:$PORT" wait-for-device
 
-# --- install (root bypasses the GWM install whitelist) ---
-echo "==> install"
-adb -s "$CAR_IP:$PORT" install -r "$SIGNED"
+# --- install: full uninstall first ---
+# On this head unit's WebView build, update-in-place (install -r) corrupts the
+# WebView data-dir lock and every launch after the first throws crbug/558377.
+# A clean uninstall + install avoids it and launches reliably.
+echo "==> uninstall (clean) + install"
+adb -s "$CAR_IP:$PORT" uninstall "$PKG" >/dev/null 2>&1 || true
+adb -s "$CAR_IP:$PORT" install "$SIGNED"
 
 # --- launch + logcat ---
 echo "==> launch + logcat (Ctrl-C to stop)"
