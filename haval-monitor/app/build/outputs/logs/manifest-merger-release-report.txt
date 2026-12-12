@@ -1,0 +1,162 @@
+-- Merging decision tree log ---
+manifest
+ADDED from /Users/myburghroux/Documents/programming/Haval/haval-monitor/app/src/main/AndroidManifest.xml:2:1-61:12
+INJECTED from /Users/myburghroux/Documents/programming/Haval/haval-monitor/app/src/main/AndroidManifest.xml:2:1-61:12
+INJECTED from /Users/myburghroux/Documents/programming/Haval/haval-monitor/app/src/main/AndroidManifest.xml:2:1-61:12
+INJECTED from /Users/myburghroux/Documents/programming/Haval/haval-monitor/app/src/main/AndroidManifest.xml:2:1-61:12
+	package
+		ADDED from /Users/myburghroux/Documents/programming/Haval/haval-monitor/app/src/main/AndroidManifest.xml:3:5-32
+		INJECTED from /Users/myburghroux/Documents/programming/Haval/haval-monitor/app/src/main/AndroidManifest.xml
+	android:sharedUserId
+		ADDED from /Users/myburghroux/Documents/programming/Haval/haval-monitor/app/src/main/AndroidManifest.xml:4:5-46
+	android:versionName
+		INJECTED from /Users/myburghroux/Documents/programming/Haval/haval-monitor/app/src/main/AndroidManifest.xml
+	android:versionCode
+		INJECTED from /Users/myburghroux/Documents/programming/Haval/haval-monitor/app/src/main/AndroidManifest.xml
+	xmlns:android
+		ADDED from /Users/myburghroux/Documents/programming/Haval/haval-monitor/app/src/main/AndroidManifest.xml:2:11-69
+uses-permission#android.car.permission.CAR_INFO
+ADDED from /Users/myburghroux/Documents/programming/Haval/haval-monitor/app/src/main/AndroidManifest.xml:9:5-71
+	android:name
+		ADDED from /Users/myburghroux/Documents/programming/Haval/haval-monitor/app/src/main/AndroidManifest.xml:9:22-68
+uses-permission#android.car.permission.CAR_SPEED
+ADDED from /Users/myburghroux/Documents/programming/Haval/haval-monitor/app/src/main/AndroidManifest.xml:10:5-72
+	android:name
+		ADDED from /Users/myburghroux/Documents/programming/Haval/haval-monitor/app/src/main/AndroidManifest.xml:10:22-69
+uses-permission#android.car.permission.CAR_MILEAGE
+ADDED from /Users/myburghroux/Documents/programming/Haval/haval-monitor/app/src/main/AndroidManifest.xml:11:5-74
+	android:name
+		ADDED from /Users/myburghroux/Documents/programming/Haval/haval-monitor/app/src/main/AndroidManifest.xml:11:22-71
+uses-permission#android.car.permission.CAR_ENERGY
+ADDED from /Users/myburghroux/Documents/programming/Haval/haval-monitor/app/src/main/AndroidManifest.xml:12:5-73
+	android:name
+		ADDED from /Users/myburghroux/Documents/programming/Haval/haval-monitor/app/src/main/AndroidManifest.xml:12:22-70
+uses-permission#android.car.permission.CAR_ENERGY_PORTS
+ADDED from /Users/myburghroux/Documents/programming/Haval/haval-monitor/app/src/main/AndroidManifest.xml:13:5-79
+	android:name
+		ADDED from /Users/myburghroux/Documents/programming/Haval/haval-monitor/app/src/main/AndroidManifest.xml:13:22-76
+uses-permission#android.car.permission.CAR_POWERTRAIN
+ADDED from /Users/myburghroux/Documents/programming/Haval/haval-monitor/app/src/main/AndroidManifest.xml:14:5-77
+	android:name
+		ADDED from /Users/myburghroux/Documents/programming/Haval/haval-monitor/app/src/main/AndroidManifest.xml:14:22-74
+uses-permission#android.car.permission.CAR_ENGINE_DETAILED
+ADDED from /Users/myburghroux/Documents/programming/Haval/haval-monitor/app/src/main/AndroidManifest.xml:15:5-82
+	android:name
+		ADDED from /Users/myburghroux/Documents/programming/Haval/haval-monitor/app/src/main/AndroidManifest.xml:15:22-79
+uses-permission#android.car.permission.CAR_TIRES
+ADDED from /Users/myburghroux/Documents/programming/Haval/haval-monitor/app/src/main/AndroidManifest.xml:16:5-72
+	android:name
+		ADDED from /Users/myburghroux/Documents/programming/Haval/haval-monitor/app/src/main/AndroidManifest.xml:16:22-69
+uses-permission#android.car.permission.CAR_EXTERIOR_ENVIRONMENT
+ADDED from /Users/myburghroux/Documents/programming/Haval/haval-monitor/app/src/main/AndroidManifest.xml:17:5-87
+	android:name
+		ADDED from /Users/myburghroux/Documents/programming/Haval/haval-monitor/app/src/main/AndroidManifest.xml:17:22-84
+uses-permission#android.car.permission.CAR_IDENTIFICATION
+ADDED from /Users/myburghroux/Documents/programming/Haval/haval-monitor/app/src/main/AndroidManifest.xml:18:5-81
+	android:name
+		ADDED from /Users/myburghroux/Documents/programming/Haval/haval-monitor/app/src/main/AndroidManifest.xml:18:22-78
+uses-permission#android.car.permission.CAR_DIAGNOSTICS
+ADDED from /Users/myburghroux/Documents/programming/Haval/haval-monitor/app/src/main/AndroidManifest.xml:19:5-78
+	android:name
+		ADDED from /Users/myburghroux/Documents/programming/Haval/haval-monitor/app/src/main/AndroidManifest.xml:19:22-75
+uses-permission#android.car.permission.CAR_VENDOR_EXTENSION
+ADDED from /Users/myburghroux/Documents/programming/Haval/haval-monitor/app/src/main/AndroidManifest.xml:20:5-83
+	android:name
+		ADDED from /Users/myburghroux/Documents/programming/Haval/haval-monitor/app/src/main/AndroidManifest.xml:20:22-80
+uses-permission#android.car.permission.CONTROL_CAR_CLIMATE
+ADDED from /Users/myburghroux/Documents/programming/Haval/haval-monitor/app/src/main/AndroidManifest.xml:26:5-82
+	android:name
+		ADDED from /Users/myburghroux/Documents/programming/Haval/haval-monitor/app/src/main/AndroidManifest.xml:26:22-79
+uses-permission#android.car.permission.CONTROL_CAR_DISPLAY_UNITS
+ADDED from /Users/myburghroux/Documents/programming/Haval/haval-monitor/app/src/main/AndroidManifest.xml:27:5-88
+	android:name
+		ADDED from /Users/myburghroux/Documents/programming/Haval/haval-monitor/app/src/main/AndroidManifest.xml:27:22-85
+uses-permission#android.car.permission.CONTROL_CAR_DOORS
+ADDED from /Users/myburghroux/Documents/programming/Haval/haval-monitor/app/src/main/AndroidManifest.xml:28:5-80
+	android:name
+		ADDED from /Users/myburghroux/Documents/programming/Haval/haval-monitor/app/src/main/AndroidManifest.xml:28:22-77
+uses-permission#android.car.permission.CONTROL_CAR_WINDOWS
+ADDED from /Users/myburghroux/Documents/programming/Haval/haval-monitor/app/src/main/AndroidManifest.xml:29:5-82
+	android:name
+		ADDED from /Users/myburghroux/Documents/programming/Haval/haval-monitor/app/src/main/AndroidManifest.xml:29:22-79
+uses-permission#android.car.permission.CONTROL_CAR_SEATS
+ADDED from /Users/myburghroux/Documents/programming/Haval/haval-monitor/app/src/main/AndroidManifest.xml:30:5-80
+	android:name
+		ADDED from /Users/myburghroux/Documents/programming/Haval/haval-monitor/app/src/main/AndroidManifest.xml:30:22-77
+uses-permission#android.car.permission.CONTROL_CAR_MIRRORS
+ADDED from /Users/myburghroux/Documents/programming/Haval/haval-monitor/app/src/main/AndroidManifest.xml:31:5-82
+	android:name
+		ADDED from /Users/myburghroux/Documents/programming/Haval/haval-monitor/app/src/main/AndroidManifest.xml:31:22-79
+uses-permission#android.car.permission.CONTROL_CAR_ENERGY_PORTS
+ADDED from /Users/myburghroux/Documents/programming/Haval/haval-monitor/app/src/main/AndroidManifest.xml:32:5-87
+	android:name
+		ADDED from /Users/myburghroux/Documents/programming/Haval/haval-monitor/app/src/main/AndroidManifest.xml:32:22-84
+uses-permission#android.car.permission.CONTROL_CAR_ENERGY
+ADDED from /Users/myburghroux/Documents/programming/Haval/haval-monitor/app/src/main/AndroidManifest.xml:33:5-81
+	android:name
+		ADDED from /Users/myburghroux/Documents/programming/Haval/haval-monitor/app/src/main/AndroidManifest.xml:33:22-78
+uses-permission#android.car.permission.CONTROL_INTERIOR_LIGHTS
+ADDED from /Users/myburghroux/Documents/programming/Haval/haval-monitor/app/src/main/AndroidManifest.xml:34:5-86
+	android:name
+		ADDED from /Users/myburghroux/Documents/programming/Haval/haval-monitor/app/src/main/AndroidManifest.xml:34:22-83
+uses-permission#android.car.permission.CONTROL_CAR_EXTERIOR_LIGHTS
+ADDED from /Users/myburghroux/Documents/programming/Haval/haval-monitor/app/src/main/AndroidManifest.xml:35:5-90
+	android:name
+		ADDED from /Users/myburghroux/Documents/programming/Haval/haval-monitor/app/src/main/AndroidManifest.xml:35:22-87
+application
+ADDED from /Users/myburghroux/Documents/programming/Haval/haval-monitor/app/src/main/AndroidManifest.xml:37:5-60:19
+INJECTED from /Users/myburghroux/Documents/programming/Haval/haval-monitor/app/src/main/AndroidManifest.xml:37:5-60:19
+	android:extractNativeLibs
+		INJECTED from /Users/myburghroux/Documents/programming/Haval/haval-monitor/app/src/main/AndroidManifest.xml
+	android:label
+		ADDED from /Users/myburghroux/Documents/programming/Haval/haval-monitor/app/src/main/AndroidManifest.xml:38:9-38
+	android:allowBackup
+		ADDED from /Users/myburghroux/Documents/programming/Haval/haval-monitor/app/src/main/AndroidManifest.xml:39:9-36
+	android:theme
+		ADDED from /Users/myburghroux/Documents/programming/Haval/haval-monitor/app/src/main/AndroidManifest.xml:40:9-66
+uses-library#android.car
+ADDED from /Users/myburghroux/Documents/programming/Haval/haval-monitor/app/src/main/AndroidManifest.xml:42:9-77
+	android:required
+		ADDED from /Users/myburghroux/Documents/programming/Haval/haval-monitor/app/src/main/AndroidManifest.xml:42:50-74
+	android:name
+		ADDED from /Users/myburghroux/Documents/programming/Haval/haval-monitor/app/src/main/AndroidManifest.xml:42:23-49
+uses-library#aptiv.support.car
+ADDED from /Users/myburghroux/Documents/programming/Haval/haval-monitor/app/src/main/AndroidManifest.xml:47:9-83
+	android:required
+		ADDED from /Users/myburghroux/Documents/programming/Haval/haval-monitor/app/src/main/AndroidManifest.xml:47:56-80
+	android:name
+		ADDED from /Users/myburghroux/Documents/programming/Haval/haval-monitor/app/src/main/AndroidManifest.xml:47:23-55
+uses-library#aptiv.core
+ADDED from /Users/myburghroux/Documents/programming/Haval/haval-monitor/app/src/main/AndroidManifest.xml:48:9-76
+	android:required
+		ADDED from /Users/myburghroux/Documents/programming/Haval/haval-monitor/app/src/main/AndroidManifest.xml:48:49-73
+	android:name
+		ADDED from /Users/myburghroux/Documents/programming/Haval/haval-monitor/app/src/main/AndroidManifest.xml:48:23-48
+activity#com.haval.monitor.MainActivity
+ADDED from /Users/myburghroux/Documents/programming/Haval/haval-monitor/app/src/main/AndroidManifest.xml:50:9-59:20
+	android:screenOrientation
+		ADDED from /Users/myburghroux/Documents/programming/Haval/haval-monitor/app/src/main/AndroidManifest.xml:53:13-50
+	android:exported
+		ADDED from /Users/myburghroux/Documents/programming/Haval/haval-monitor/app/src/main/AndroidManifest.xml:52:13-36
+	android:configChanges
+		ADDED from /Users/myburghroux/Documents/programming/Haval/haval-monitor/app/src/main/AndroidManifest.xml:54:13-89
+	android:name
+		ADDED from /Users/myburghroux/Documents/programming/Haval/haval-monitor/app/src/main/AndroidManifest.xml:51:13-41
+intent-filter#action:name:android.intent.action.MAIN+category:name:android.intent.category.LAUNCHER
+ADDED from /Users/myburghroux/Documents/programming/Haval/haval-monitor/app/src/main/AndroidManifest.xml:55:13-58:29
+action#android.intent.action.MAIN
+ADDED from /Users/myburghroux/Documents/programming/Haval/haval-monitor/app/src/main/AndroidManifest.xml:56:17-69
+	android:name
+		ADDED from /Users/myburghroux/Documents/programming/Haval/haval-monitor/app/src/main/AndroidManifest.xml:56:25-66
+category#android.intent.category.LAUNCHER
+ADDED from /Users/myburghroux/Documents/programming/Haval/haval-monitor/app/src/main/AndroidManifest.xml:57:17-77
+	android:name
+		ADDED from /Users/myburghroux/Documents/programming/Haval/haval-monitor/app/src/main/AndroidManifest.xml:57:27-74
+uses-sdk
+INJECTED from /Users/myburghroux/Documents/programming/Haval/haval-monitor/app/src/main/AndroidManifest.xml reason: use-sdk injection requested
+INJECTED from /Users/myburghroux/Documents/programming/Haval/haval-monitor/app/src/main/AndroidManifest.xml
+INJECTED from /Users/myburghroux/Documents/programming/Haval/haval-monitor/app/src/main/AndroidManifest.xml
+	android:targetSdkVersion
+		INJECTED from /Users/myburghroux/Documents/programming/Haval/haval-monitor/app/src/main/AndroidManifest.xml
+	android:minSdkVersion
+		INJECTED from /Users/myburghroux/Documents/programming/Haval/haval-monitor/app/src/main/AndroidManifest.xml

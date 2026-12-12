@@ -1,0 +1,81 @@
+<?xml version="1.0" encoding="utf-8"?>
+<manifest xmlns:android="http://schemas.android.com/apk/res/android"
+    package="com.haval.monitor"
+    android:sharedUserId="android.uid.system"
+    android:versionCode="1"
+    android:versionName="0.1" >
+
+    <uses-sdk
+        android:minSdkVersion="28"
+        android:targetSdkVersion="28" />
+
+    <!--
+         Read-only car permissions. Running as android.uid.system (platform
+         signature) is what actually grants these; declaring them is required
+         but not sufficient. The app only ever reads.
+    -->
+    <uses-permission android:name="android.car.permission.CAR_INFO" />
+    <uses-permission android:name="android.car.permission.CAR_SPEED" />
+    <uses-permission android:name="android.car.permission.CAR_MILEAGE" />
+    <uses-permission android:name="android.car.permission.CAR_ENERGY" />
+    <uses-permission android:name="android.car.permission.CAR_ENERGY_PORTS" />
+    <uses-permission android:name="android.car.permission.CAR_POWERTRAIN" />
+    <uses-permission android:name="android.car.permission.CAR_ENGINE_DETAILED" />
+    <uses-permission android:name="android.car.permission.CAR_TIRES" />
+    <uses-permission android:name="android.car.permission.CAR_EXTERIOR_ENVIRONMENT" />
+    <uses-permission android:name="android.car.permission.CAR_IDENTIFICATION" />
+    <uses-permission android:name="android.car.permission.CAR_DIAGNOSTICS" />
+    <uses-permission android:name="android.car.permission.CAR_VENDOR_EXTENSION" />
+
+    <!--
+         WRITE/CONTROL permissions (the app can set these property groups).
+         Running as android.uid.system grants the signature-level ones; a write
+         to a property whose CONTROL perm isn't held just returns an error,
+         which the UI shows.
+    -->
+    <uses-permission android:name="android.car.permission.CONTROL_CAR_CLIMATE" />
+    <uses-permission android:name="android.car.permission.CONTROL_CAR_DISPLAY_UNITS" />
+    <uses-permission android:name="android.car.permission.CONTROL_CAR_DOORS" />
+    <uses-permission android:name="android.car.permission.CONTROL_CAR_WINDOWS" />
+    <uses-permission android:name="android.car.permission.CONTROL_CAR_SEATS" />
+    <uses-permission android:name="android.car.permission.CONTROL_CAR_MIRRORS" />
+    <uses-permission android:name="android.car.permission.CONTROL_CAR_ENERGY_PORTS" />
+    <uses-permission android:name="android.car.permission.CONTROL_CAR_ENERGY" />
+    <uses-permission android:name="android.car.permission.CONTROL_INTERIOR_LIGHTS" />
+    <uses-permission android:name="android.car.permission.CONTROL_CAR_EXTERIOR_LIGHTS" />
+
+    <application
+        android:allowBackup="false"
+        android:extractNativeLibs="false"
+        android:label="Haval Monitor"
+        android:theme="@android:style/Theme.Material.NoActionBar" >
+        <uses-library
+            android:name="android.car"
+            android:required="false" />
+        <!--
+             APTIV vendor control libraries (registered shared libs). Needed to
+             load aptiv.support.car.* (AndroidCarClient / AptivCarClient /
+             AptivCarHvacFunction / AptivCarSettingFunction) and aptiv.car.* —
+             these are NOT on the bootclasspath, unlike android.car.
+        -->
+        <uses-library
+            android:name="aptiv.support.car"
+            android:required="false" />
+        <uses-library
+            android:name="aptiv.core"
+            android:required="false" />
+
+        <activity
+            android:name="com.haval.monitor.MainActivity"
+            android:configChanges="orientation|screenSize|keyboardHidden|uiMode|density"
+            android:exported="true"
+            android:screenOrientation="landscape" >
+            <intent-filter>
+                <action android:name="android.intent.action.MAIN" />
+
+                <category android:name="android.intent.category.LAUNCHER" />
+            </intent-filter>
+        </activity>
+    </application>
+
+</manifest>

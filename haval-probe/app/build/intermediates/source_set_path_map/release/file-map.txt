@@ -1,0 +1,7 @@
+com.haval.probe.app-pngs-0 /Users/myburghroux/Documents/programming/Haval/haval-probe/app/build/generated/res/pngs/release
+com.haval.probe.app-resValues-1 /Users/myburghroux/Documents/programming/Haval/haval-probe/app/build/generated/res/resValues/release
+com.haval.probe.app-packageReleaseResources-2 /Users/myburghroux/Documents/programming/Haval/haval-probe/app/build/intermediates/incremental/release/packageReleaseResources/merged.dir
+com.haval.probe.app-packageReleaseResources-3 /Users/myburghroux/Documents/programming/Haval/haval-probe/app/build/intermediates/incremental/release/packageReleaseResources/stripped.dir
+com.haval.probe.app-merged_res-4 /Users/myburghroux/Documents/programming/Haval/haval-probe/app/build/intermediates/merged_res/release
+com.haval.probe.app-main-5 /Users/myburghroux/Documents/programming/Haval/haval-probe/app/src/main/res
+com.haval.probe.app-release-6 /Users/myburghroux/Documents/programming/Haval/haval-probe/app/src/release/res

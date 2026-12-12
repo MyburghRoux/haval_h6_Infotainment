@@ -1,0 +1,7 @@
+com.haval.monitor.app-pngs-0 /Users/myburghroux/Documents/programming/Haval/haval-monitor/app/build/generated/res/pngs/release
+com.haval.monitor.app-resValues-1 /Users/myburghroux/Documents/programming/Haval/haval-monitor/app/build/generated/res/resValues/release
+com.haval.monitor.app-packageReleaseResources-2 /Users/myburghroux/Documents/programming/Haval/haval-monitor/app/build/intermediates/incremental/release/packageReleaseResources/merged.dir
+com.haval.monitor.app-packageReleaseResources-3 /Users/myburghroux/Documents/programming/Haval/haval-monitor/app/build/intermediates/incremental/release/packageReleaseResources/stripped.dir
+com.haval.monitor.app-merged_res-4 /Users/myburghroux/Documents/programming/Haval/haval-monitor/app/build/intermediates/merged_res/release
+com.haval.monitor.app-main-5 /Users/myburghroux/Documents/programming/Haval/haval-monitor/app/src/main/res
+com.haval.monitor.app-release-6 /Users/myburghroux/Documents/programming/Haval/haval-monitor/app/src/release/res
