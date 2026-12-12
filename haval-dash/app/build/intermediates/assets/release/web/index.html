@@ -1,0 +1,72 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="UTF-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+    <title>Haval H6 — OBD POC</title>
+    <!-- Polyfills for the head unit's Chrome-66 WebView (runtime APIs esbuild
+         does not transpile). Classic script → runs before the deferred module. -->
+    <script>
+      (function () {
+        if (!window.queueMicrotask) {
+          window.queueMicrotask = function (cb) {
+            Promise.resolve().then(cb).catch(function (e) {
+              setTimeout(function () { throw e; });
+            });
+          };
+        }
+        if (typeof window.globalThis === 'undefined') { window.globalThis = window; }
+        if (!Object.fromEntries) {
+          Object.fromEntries = function (it) {
+            var o = {}; Array.from(it).forEach(function (p) { o[p[0]] = p[1]; }); return o;
+          };
+        }
+        if (!Array.prototype.flat) {
+          Array.prototype.flat = function (d) {
+            d = d === undefined ? 1 : d;
+            return this.reduce(function (a, v) {
+              return a.concat(Array.isArray(v) && d > 0 ? v.flat(d - 1) : v);
+            }, []);
+          };
+        }
+        if (!Array.prototype.flatMap) {
+          Array.prototype.flatMap = function (f, t) { return this.map(f, t).flat(); };
+        }
+        function vp(tag) {
+          var de = document.documentElement;
+          console.log('VP[' + tag + '] inner=' + window.innerWidth + 'x' + window.innerHeight +
+            ' client=' + de.clientWidth + 'x' + de.clientHeight +
+            ' dpr=' + window.devicePixelRatio);
+        }
+        window.addEventListener('DOMContentLoaded', function () { vp('dcl'); });
+        window.addEventListener('load', function () { vp('load'); });
+        setTimeout(function () { vp('t500'); }, 500);
+        setTimeout(function () {
+          vp('t2000');
+          var f = document.querySelector('.screen-frame');
+          if (f) {
+            var r = f.getBoundingClientRect();
+            console.log('FRAME transform=' + getComputedStyle(f).transform +
+              ' rect=' + Math.round(r.width) + 'x' + Math.round(r.height) +
+              ' @' + Math.round(r.left) + ',' + Math.round(r.top));
+          } else { console.log('FRAME .screen-frame not found'); }
+        }, 2000);
+        if (!Promise.allSettled) {
+          Promise.allSettled = function (ps) {
+            return Promise.all(Array.from(ps).map(function (p) {
+              return Promise.resolve(p).then(
+                function (v) { return { status: 'fulfilled', value: v }; },
+                function (r) { return { status: 'rejected', reason: r }; }
+              );
+            }));
+          };
+        }
+      })();
+    </script>
+    <script type="module" crossorigin src="./assets/index-BVBjRaO_.js"></script>
+    <link rel="stylesheet" crossorigin href="./assets/index-B1UHXULx.css">
+  </head>
+  <body>
+    <div id="root"></div>
+  </body>
+</html>

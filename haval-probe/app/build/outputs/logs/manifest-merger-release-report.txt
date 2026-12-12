@@ -1,0 +1,116 @@
+-- Merging decision tree log ---
+manifest
+ADDED from /Users/myburghroux/Documents/programming/Haval/haval-probe/app/src/main/AndroidManifest.xml:2:1-40:12
+INJECTED from /Users/myburghroux/Documents/programming/Haval/haval-probe/app/src/main/AndroidManifest.xml:2:1-40:12
+INJECTED from /Users/myburghroux/Documents/programming/Haval/haval-probe/app/src/main/AndroidManifest.xml:2:1-40:12
+INJECTED from /Users/myburghroux/Documents/programming/Haval/haval-probe/app/src/main/AndroidManifest.xml:2:1-40:12
+	package
+		ADDED from /Users/myburghroux/Documents/programming/Haval/haval-probe/app/src/main/AndroidManifest.xml:3:5-30
+		INJECTED from /Users/myburghroux/Documents/programming/Haval/haval-probe/app/src/main/AndroidManifest.xml
+	android:sharedUserId
+		ADDED from /Users/myburghroux/Documents/programming/Haval/haval-probe/app/src/main/AndroidManifest.xml:4:5-46
+	android:versionName
+		INJECTED from /Users/myburghroux/Documents/programming/Haval/haval-probe/app/src/main/AndroidManifest.xml
+	android:versionCode
+		INJECTED from /Users/myburghroux/Documents/programming/Haval/haval-probe/app/src/main/AndroidManifest.xml
+	xmlns:android
+		ADDED from /Users/myburghroux/Documents/programming/Haval/haval-probe/app/src/main/AndroidManifest.xml:2:11-69
+uses-permission#android.car.permission.CAR_INFO
+ADDED from /Users/myburghroux/Documents/programming/Haval/haval-probe/app/src/main/AndroidManifest.xml:8:5-71
+	android:name
+		ADDED from /Users/myburghroux/Documents/programming/Haval/haval-probe/app/src/main/AndroidManifest.xml:8:22-68
+uses-permission#android.car.permission.CAR_SPEED
+ADDED from /Users/myburghroux/Documents/programming/Haval/haval-probe/app/src/main/AndroidManifest.xml:9:5-72
+	android:name
+		ADDED from /Users/myburghroux/Documents/programming/Haval/haval-probe/app/src/main/AndroidManifest.xml:9:22-69
+uses-permission#android.car.permission.CAR_MILEAGE
+ADDED from /Users/myburghroux/Documents/programming/Haval/haval-probe/app/src/main/AndroidManifest.xml:10:5-74
+	android:name
+		ADDED from /Users/myburghroux/Documents/programming/Haval/haval-probe/app/src/main/AndroidManifest.xml:10:22-71
+uses-permission#android.car.permission.CAR_ENERGY
+ADDED from /Users/myburghroux/Documents/programming/Haval/haval-probe/app/src/main/AndroidManifest.xml:11:5-73
+	android:name
+		ADDED from /Users/myburghroux/Documents/programming/Haval/haval-probe/app/src/main/AndroidManifest.xml:11:22-70
+uses-permission#android.car.permission.CAR_ENERGY_PORTS
+ADDED from /Users/myburghroux/Documents/programming/Haval/haval-probe/app/src/main/AndroidManifest.xml:12:5-79
+	android:name
+		ADDED from /Users/myburghroux/Documents/programming/Haval/haval-probe/app/src/main/AndroidManifest.xml:12:22-76
+uses-permission#android.car.permission.CAR_POWERTRAIN
+ADDED from /Users/myburghroux/Documents/programming/Haval/haval-probe/app/src/main/AndroidManifest.xml:13:5-77
+	android:name
+		ADDED from /Users/myburghroux/Documents/programming/Haval/haval-probe/app/src/main/AndroidManifest.xml:13:22-74
+uses-permission#android.car.permission.CAR_ENGINE_DETAILED
+ADDED from /Users/myburghroux/Documents/programming/Haval/haval-probe/app/src/main/AndroidManifest.xml:14:5-82
+	android:name
+		ADDED from /Users/myburghroux/Documents/programming/Haval/haval-probe/app/src/main/AndroidManifest.xml:14:22-79
+uses-permission#android.car.permission.CAR_TIRES
+ADDED from /Users/myburghroux/Documents/programming/Haval/haval-probe/app/src/main/AndroidManifest.xml:15:5-72
+	android:name
+		ADDED from /Users/myburghroux/Documents/programming/Haval/haval-probe/app/src/main/AndroidManifest.xml:15:22-69
+uses-permission#android.car.permission.CAR_EXTERIOR_ENVIRONMENT
+ADDED from /Users/myburghroux/Documents/programming/Haval/haval-probe/app/src/main/AndroidManifest.xml:16:5-87
+	android:name
+		ADDED from /Users/myburghroux/Documents/programming/Haval/haval-probe/app/src/main/AndroidManifest.xml:16:22-84
+uses-permission#android.car.permission.CAR_IDENTIFICATION
+ADDED from /Users/myburghroux/Documents/programming/Haval/haval-probe/app/src/main/AndroidManifest.xml:17:5-81
+	android:name
+		ADDED from /Users/myburghroux/Documents/programming/Haval/haval-probe/app/src/main/AndroidManifest.xml:17:22-78
+uses-permission#android.car.permission.CAR_DIAGNOSTICS
+ADDED from /Users/myburghroux/Documents/programming/Haval/haval-probe/app/src/main/AndroidManifest.xml:18:5-78
+	android:name
+		ADDED from /Users/myburghroux/Documents/programming/Haval/haval-probe/app/src/main/AndroidManifest.xml:18:22-75
+uses-permission#android.car.permission.CONTROL_CAR_CLIMATE
+ADDED from /Users/myburghroux/Documents/programming/Haval/haval-probe/app/src/main/AndroidManifest.xml:19:5-82
+	android:name
+		ADDED from /Users/myburghroux/Documents/programming/Haval/haval-probe/app/src/main/AndroidManifest.xml:19:22-79
+uses-permission#android.car.permission.CAR_VENDOR_EXTENSION
+ADDED from /Users/myburghroux/Documents/programming/Haval/haval-probe/app/src/main/AndroidManifest.xml:20:5-83
+	android:name
+		ADDED from /Users/myburghroux/Documents/programming/Haval/haval-probe/app/src/main/AndroidManifest.xml:20:22-80
+uses-permission#android.permission.WRITE_SETTINGS
+ADDED from /Users/myburghroux/Documents/programming/Haval/haval-probe/app/src/main/AndroidManifest.xml:21:5-73
+	android:name
+		ADDED from /Users/myburghroux/Documents/programming/Haval/haval-probe/app/src/main/AndroidManifest.xml:21:22-70
+application
+ADDED from /Users/myburghroux/Documents/programming/Haval/haval-probe/app/src/main/AndroidManifest.xml:23:5-39:19
+INJECTED from /Users/myburghroux/Documents/programming/Haval/haval-probe/app/src/main/AndroidManifest.xml:23:5-39:19
+	android:extractNativeLibs
+		INJECTED from /Users/myburghroux/Documents/programming/Haval/haval-probe/app/src/main/AndroidManifest.xml
+	android:label
+		ADDED from /Users/myburghroux/Documents/programming/Haval/haval-probe/app/src/main/AndroidManifest.xml:24:9-36
+	android:allowBackup
+		ADDED from /Users/myburghroux/Documents/programming/Haval/haval-probe/app/src/main/AndroidManifest.xml:25:9-36
+	android:theme
+		ADDED from /Users/myburghroux/Documents/programming/Haval/haval-probe/app/src/main/AndroidManifest.xml:26:9-66
+uses-library#android.car
+ADDED from /Users/myburghroux/Documents/programming/Haval/haval-probe/app/src/main/AndroidManifest.xml:28:9-77
+	android:required
+		ADDED from /Users/myburghroux/Documents/programming/Haval/haval-probe/app/src/main/AndroidManifest.xml:28:50-74
+	android:name
+		ADDED from /Users/myburghroux/Documents/programming/Haval/haval-probe/app/src/main/AndroidManifest.xml:28:23-49
+activity#com.haval.probe.MainActivity
+ADDED from /Users/myburghroux/Documents/programming/Haval/haval-probe/app/src/main/AndroidManifest.xml:30:9-38:20
+	android:screenOrientation
+		ADDED from /Users/myburghroux/Documents/programming/Haval/haval-probe/app/src/main/AndroidManifest.xml:33:13-50
+	android:exported
+		ADDED from /Users/myburghroux/Documents/programming/Haval/haval-probe/app/src/main/AndroidManifest.xml:32:13-36
+	android:name
+		ADDED from /Users/myburghroux/Documents/programming/Haval/haval-probe/app/src/main/AndroidManifest.xml:31:13-41
+intent-filter#action:name:android.intent.action.MAIN+category:name:android.intent.category.LAUNCHER
+ADDED from /Users/myburghroux/Documents/programming/Haval/haval-probe/app/src/main/AndroidManifest.xml:34:13-37:29
+action#android.intent.action.MAIN
+ADDED from /Users/myburghroux/Documents/programming/Haval/haval-probe/app/src/main/AndroidManifest.xml:35:17-69
+	android:name
+		ADDED from /Users/myburghroux/Documents/programming/Haval/haval-probe/app/src/main/AndroidManifest.xml:35:25-66
+category#android.intent.category.LAUNCHER
+ADDED from /Users/myburghroux/Documents/programming/Haval/haval-probe/app/src/main/AndroidManifest.xml:36:17-77
+	android:name
+		ADDED from /Users/myburghroux/Documents/programming/Haval/haval-probe/app/src/main/AndroidManifest.xml:36:27-74
+uses-sdk
+INJECTED from /Users/myburghroux/Documents/programming/Haval/haval-probe/app/src/main/AndroidManifest.xml reason: use-sdk injection requested
+INJECTED from /Users/myburghroux/Documents/programming/Haval/haval-probe/app/src/main/AndroidManifest.xml
+INJECTED from /Users/myburghroux/Documents/programming/Haval/haval-probe/app/src/main/AndroidManifest.xml
+	android:targetSdkVersion
+		INJECTED from /Users/myburghroux/Documents/programming/Haval/haval-probe/app/src/main/AndroidManifest.xml
+	android:minSdkVersion
+		INJECTED from /Users/myburghroux/Documents/programming/Haval/haval-probe/app/src/main/AndroidManifest.xml

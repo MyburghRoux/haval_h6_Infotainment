@@ -1,0 +1,34 @@
+<?xml version="1.0" encoding="utf-8"?>
+<manifest xmlns:android="http://schemas.android.com/apk/res/android"
+    package="com.haval.dash"
+    android:versionCode="1"
+    android:versionName="0.1-step2" >
+
+    <uses-sdk
+        android:minSdkVersion="28"
+        android:targetSdkVersion="28" />
+    <!--
+     Step 2 is UI-only: the dashboard is bundled in assets and loaded over
+         file://, so no INTERNET or car permissions are needed yet. The car
+         bridge + sharedUserId=android.uid.system arrive in Step 3.
+    -->
+    <application
+        android:allowBackup="false"
+        android:extractNativeLibs="false"
+        android:hardwareAccelerated="true"
+        android:label="Haval Dash"
+        android:theme="@android:style/Theme.Material.NoActionBar" >
+        <activity
+            android:name="com.haval.dash.MainActivity"
+            android:configChanges="orientation|screenSize|keyboardHidden|uiMode|density|smallestScreenSize"
+            android:exported="true"
+            android:screenOrientation="landscape" >
+            <intent-filter>
+                <action android:name="android.intent.action.MAIN" />
+
+                <category android:name="android.intent.category.LAUNCHER" />
+            </intent-filter>
+        </activity>
+    </application>
+
+</manifest>

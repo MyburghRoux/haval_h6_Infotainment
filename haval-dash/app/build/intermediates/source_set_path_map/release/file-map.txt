@@ -1,0 +1,7 @@
+com.haval.dash.app-pngs-0 /Users/myburghroux/Documents/programming/Haval/haval-dash/app/build/generated/res/pngs/release
+com.haval.dash.app-resValues-1 /Users/myburghroux/Documents/programming/Haval/haval-dash/app/build/generated/res/resValues/release
+com.haval.dash.app-packageReleaseResources-2 /Users/myburghroux/Documents/programming/Haval/haval-dash/app/build/intermediates/incremental/release/packageReleaseResources/merged.dir
+com.haval.dash.app-packageReleaseResources-3 /Users/myburghroux/Documents/programming/Haval/haval-dash/app/build/intermediates/incremental/release/packageReleaseResources/stripped.dir
+com.haval.dash.app-merged_res-4 /Users/myburghroux/Documents/programming/Haval/haval-dash/app/build/intermediates/merged_res/release
+com.haval.dash.app-main-5 /Users/myburghroux/Documents/programming/Haval/haval-dash/app/src/main/res
+com.haval.dash.app-release-6 /Users/myburghroux/Documents/programming/Haval/haval-dash/app/src/release/res
