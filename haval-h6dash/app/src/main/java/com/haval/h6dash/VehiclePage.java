@@ -1,0 +1,185 @@
+package com.haval.h6dash;
+
+import android.content.Context;
+import android.os.Handler;
+import android.os.Looper;
+import android.view.Gravity;
+import android.view.View;
+import android.widget.LinearLayout;
+import android.widget.ScrollView;
+import android.widget.TextView;
+
+import java.util.ArrayList;
+import java.util.List;
+
+/**
+ * "Vehicle": the car's own vehicle settings, read live from the vendor API and
+ * grouped like the car's settings app. Read-only; each group has a button that
+ * opens that section of the car's own settings screen to change it.
+ */
+final class VehiclePage extends Page {
+    // {title, deep-link action, ids...}
+    private static final Object[][] GROUPS = {
+            {"Driving", "com.gwmv3.vehicle.driving", new int[]{57, 58, 52, 48, 49, 51, 53, 50, 55, 56, 63}},
+            {"Off-road", "com.gwmv3.vehicle.suv", new int[]{294, 313, 151, 188, 189, 190, 191}},
+            {"Lights", "com.gwmv3.vehicle.lightings", new int[]{27, 33, 36, 16, 17, 19, 20, 21, 22, 23, 24, 25, 32, 34, 35, 37, 38, 39, 40, 41, 42, 43, 44}},
+            {"Comfort", "com.gwmv3.vehicle.comfort", new int[]{149, 146, 150, 152, 153, 147, 148, 145, 144}},
+            {"Seats", "com.gwmv3.vehicle.seat", new int[]{64, 65, 66, 67, 68, 75}},
+            {"Driver assist", "com.gwmv3.vehicle.intelligentdrive", new int[]{87, 89, 81, 80, 82, 83, 84, 85, 86, 88, 90, 91, 92, 96, 97, 98, 99, 100, 101, 102, 103, 104, 105, 106, 107, 108}},
+            {"Head-up display", "com.gwmv3.vehicle.hud", new int[]{128, 129, 130, 131, 132}},
+    };
+
+    private final Context ctx;
+    private final Car car;
+    private final Launcher launcher;
+    private View root;
+    private Ui ui;
+    private TextView summary;
+    private final List<int[]> rowIds = new ArrayList<int[]>();
+    private final List<TextView> rowVals = new ArrayList<TextView>();
+    private final Handler h = new Handler(Looper.getMainLooper());
+    private volatile boolean shown, reading;
+
+    VehiclePage(Context ctx, Car car, Launcher launcher) {
+        super("Vehicle"); this.ctx = ctx; this.car = car; this.launcher = launcher;
+    }
+
+    @Override boolean hasView() { return true; }
+
+    @Override View view(Ui u) {
+        if (root != null && ui != null && ui.same(u)) return root;
+        ui = u; rowIds.clear(); rowVals.clear();
+        ScrollView sv = new ScrollView(ctx);
+        sv.setVerticalScrollBarEnabled(false);
+        LinearLayout body = u.col();
+        summary = u.text("Reading the car's settings…", 16, Pal.DIM, Draw.MED);
+        summary.setPadding(u.px(8), 0, 0, u.px(14));
+        body.addView(summary);
+        // three columns of group cards; right-hand drive, so the first groups fill the right column
+        LinearLayout cols = u.row();
+        cols.setGravity(Gravity.TOP);
+        LinearLayout[] col = {u.col(), u.col(), u.col()};   // left, middle, right
+        for (int i = 0; i < 3; i++) {
+            if (i > 0) cols.addView(u.gap(16, 1));
+            cols.addView(col[i], new LinearLayout.LayoutParams(0, Ui.WRAP, 1f));
+        }
+        int[] heights = {0, 0, 0};
+        int[] order = {2, 1, 0};
+        for (Object[] g : GROUPS) {
+            int[] ids = (int[]) g[2];
+            int best = order[0];
+            for (int k : order) if (heights[k] < heights[best]) best = k;
+            heights[best] += ids.length + 3;
+            col[best].addView(group((String) g[0], (String) g[1], ids));
+        }
+        body.addView(cols);
+        TextView foot = u.text("Shown read-only. To change a setting, use Open in car on its group.", 15, Pal.FAINT, Draw.MED);
+        foot.setPadding(u.px(8), u.px(6), 0, u.px(10));
+        body.addView(foot);
+        sv.addView(body);
+        root = sv;
+        return sv;
+    }
+
+    private View group(String title, final String action, int[] ids) {
+        LinearLayout card = ui.card(null);
+        LinearLayout head = ui.row();
+        TextView t = ui.caps(title.toUpperCase());
+        head.addView(t, new LinearLayout.LayoutParams(0, Ui.WRAP, 1f));
+        TextView open = ui.button("Open in car", false);
+        open.setTextSize(android.util.TypedValue.COMPLEX_UNIT_PX, ui.px(15));
+        open.setPadding(ui.px(16), ui.px(8), ui.px(16), ui.px(8));
+        open.setOnClickListener(new View.OnClickListener() { public void onClick(View v) { launcher.openVehicle(action); } });
+        head.addView(open);
+        card.addView(head);
+        card.addView(ui.gap(1, 8));
+        for (int i = 0; i < ids.length; i++) {
+            int id = ids[i];
+            LinearLayout r = ui.row();
+            r.setPadding(0, ui.px(9), 0, ui.px(9));
+            TextView n = ui.text(pretty(id), 17, Pal.TEXT, Draw.REG);
+            r.addView(n, new LinearLayout.LayoutParams(0, Ui.WRAP, 1f));
+            TextView v = ui.text("…", 17, Pal.FAINT, Draw.MED);
+            v.setGravity(Gravity.END);
+            r.addView(v, new LinearLayout.LayoutParams(ui.px(170), Ui.WRAP));
+            card.addView(r);
+            if (i < ids.length - 1) card.addView(ui.hair());
+            rowIds.add(new int[]{id}); rowVals.add(v);
+        }
+        LinearLayout.LayoutParams lp = new LinearLayout.LayoutParams(Ui.MATCH, Ui.WRAP);
+        lp.bottomMargin = ui.px(16);
+        card.setLayoutParams(lp);
+        return card;
+    }
+
+    static String pretty(int id) {
+        String n = FnNames.name(id);
+        if (n == null) return "Function " + id;
+        n = n.replaceFirst("^FUNCTION_(LIGHT|DRIVING|SEAT|INTELLIGENT|HUD|COMFORT|RE300|OFFROAD|INFORMATION)_", "");
+        n = n.replace("_ONOFF", "").replace("_SWITCH", "").replace("BRIGNTNESS", "BRIGHTNESS");
+        n = n.replace("HIGH_WAY", "HIGHWAY").replace('_', ' ').toLowerCase();
+        n = n.replace(" eps ", " EPS ").replace("hud", "HUD").replace(" dst", " DST").replace("re300", "RE300");
+        if (n.startsWith("eps")) n = "EPS" + n.substring(3);
+        return Character.toUpperCase(n.charAt(0)) + n.substring(1);
+    }
+
+    static boolean isOnOff(int id) {
+        String n = FnNames.name(id);
+        return n != null && (n.endsWith("_ONOFF") || n.contains("DIFFERENTIAL_LOCK"));
+    }
+
+    private final Runnable loop = new Runnable() { public void run() {
+        if (!shown) return;
+        refresh();
+        h.postDelayed(this, 2000);
+    }};
+
+    @Override void onShow() { shown = true; h.removeCallbacks(loop); h.post(loop); }
+    @Override void onHide() { shown = false; h.removeCallbacks(loop); }
+
+    private void refresh() {
+        if (reading) return;
+        reading = true;
+        final int n = rowIds.size();
+        final int[] ids = new int[n];
+        for (int i = 0; i < n; i++) ids[i] = rowIds.get(i)[0];
+        new Thread(new Runnable() { public void run() {
+            final Integer[] vals = new Integer[n];
+            final String[] why = new String[n];
+            if (car.demo) {
+                for (int i = 0; i < n; i++) vals[i] = isOnOff(ids[i]) ? (ids[i] % 3 == 0 ? 0 : 1) : ids[i] % 4;
+            } else {
+                // live(): a setting the car marks as not on this car reads 0, which would look like "Off"
+                // Words only where the car gave a number it marks invalid; a plain missing value stays a dash.
+                for (int i = 0; i < n; i++) {
+                    try {
+                        vals[i] = car.aptiv.live(ids[i]);
+                        if (vals[i] == null && car.aptiv.value(ids[i]) != null) why[i] = car.aptiv.stateNote(ids[i]);
+                    } catch (Throwable t) { vals[i] = null; }   // one bad row never stops the page refreshing
+                }
+            }
+            h.post(new Runnable() { public void run() {
+                int got = 0;
+                for (int i = 0; i < n && i < rowVals.size(); i++) {
+                    TextView v = rowVals.get(i);
+                    Integer x = vals[i];
+                    if (x == null) { v.setText(why[i] != null ? why[i] : "—"); v.setTextColor(Pal.FAINT); continue; }
+                    got++;
+                    if (isOnOff(ids[i]) && (x == 0 || x == 1)) {   // anything else isn't a plain on/off: show the raw number
+                        boolean on = x == 1;
+                        v.setText(FnNames.name(ids[i]).contains("DIFFERENTIAL") ? (on ? "Locked" : "Open") : (on ? "On" : "Off"));
+                        v.setTextColor(on ? Pal.AMB2 : Pal.DIM);
+                    } else if ((ids[i] == Car.F_DRIVE_MODE || ids[i] == Car.F_RE300_MODE) && !car.demo && car.userModeName(x) != null) {
+                        v.setText(car.userModeName(x) + " (" + x + ")"); v.setTextColor(Pal.TEXT);   // the name given on the mode chip
+                    } else {
+                        v.setText(String.valueOf(x)); v.setTextColor(Pal.TEXT);
+                    }
+                }
+                if (summary != null) summary.setText(got == 0
+                        ? (car.aptiv.ready() || car.demo ? "The car isn't reporting these settings right now." : "Vehicle settings need the car's vendor service, which isn't connected.")
+                        : got + " settings read from the car" + (car.demo ? " (demo values)" : "") + ". Numbers are the car's own raw values.");
+                reading = false;
+            }});
+        }}, "h6dash-vehicle").start();
+    }
+}

@@ -1,0 +1,805 @@
+package com.haval.h6dash;
+
+import android.content.Context;
+import android.content.SharedPreferences;
+import android.hardware.Sensor;
+import android.hardware.SensorEvent;
+import android.hardware.SensorEventListener;
+import android.hardware.SensorManager;
+import android.location.Location;
+import android.location.LocationListener;
+import android.location.LocationManager;
+import android.os.Bundle;
+import android.os.Handler;
+import android.os.Looper;
+import android.util.Log;
+
+import java.util.ArrayList;
+import java.util.List;
+
+/**
+ * Everything the screens show, as one snapshot. A background thread polls the
+ * car (read-only) and fills it in; NaN / null means "the car isn't reporting
+ * this", and the screens show a dash instead of a number.
+ */
+final class Car {
+
+    // ---- android.car property ids (verified on the H6 by haval-monitor) ----
+    static final int P_SPEED = 291504647, P_RPM = 291504901, P_COOLANT = 291504897, P_OIL = 291504900;
+    static final int P_OUTSIDE = 291505923, P_FUEL = 291504903, P_FUEL_CAP = 291504388, P_RANGE = 291504904;
+    static final int P_ODO = 291504644, P_GEAR_SEL = 289408000, P_GEAR_CUR = 289408001, P_IGN = 289408009;
+    static final int P_PBRAKE = 287310850, P_NIGHT = 287310855, P_FUEL_LOW = 287310853;
+    // HVAC ids as AOSP numbers them (VehiclePropertyIds): 358614275 is TEMPERATURE_SET, 358614274
+    // TEMPERATURE_CURRENT, 356517120 FAN_SPEED. haval-monitor's labels were one off. On this unit the
+    // AOSP layer is the sample ("Toy Vehicle") VHAL, so these are only a fallback after the Aptiv values.
+    // 358614273 is not an AOSP id and the unit doesn't list it; kept in case cabin temperature shows up there.
+    static final int P_CABIN = 358614273, P_TSET = 358614275, P_TCUR = 358614274, P_FAN_MIRROR = 356517120, P_FAN_DIR = 356517121;
+    static final int P_HVAC_POWER = 354419984, P_AC = 354419973, P_AUTO = 354419978, P_RECIRC = 354419976;
+    static final int P_DUAL = 354419977, P_DEFROST = 320865540, P_VT_DRIVER = 624959549, P_VT_PASS = 624959550;
+    static final int A_HVAC = 117, A_DRIVER = 49, A_PASS = 68;
+
+    // ---- vendor function ids (AptivCarSettingFunction, read) ----
+    static final int F_TQ_FRONT = 193, F_TQ_REAR = 194, F_DIFF_FRONT = 191, F_DIFF_MID = 188, F_DIFF_REAR = 190;
+    static final int F_BARO = 186, F_SOC = 225, F_DRIVE_MODE = 57, F_RE300_MODE = 294;
+    // Instrument-cluster functions GWM's own home screen reads (yyn0210/haval-launcher): fuel range in km
+    // as the cluster shows it, and outside temperature as raw x 0.5 - 40.
+    static final int F_CLUSTER_RANGE = 1800, F_CLUSTER_OUTSIDE = 1809;
+    static final int[] F_TP = {160, 161, 162, 163}, F_TT = {164, 165, 166, 167};
+    static final int F_SEAT_HEAT_D = 64, F_SEAT_HEAT_P = 65, F_SEAT_VENT_D = 66, F_SEAT_VENT_P = 67, F_WHEEL_HEAT = 149;
+    // HVAC function ids (AptivCarHvacFunction, read)
+    static final int H_AC = 2, H_AUTO = 3, H_RECIRC = 4, H_DUAL = 5, H_POWER = 7, H_FRONT_DEF = 10, H_REAR_DEF = 11;
+    static final int H_T_DRIVER = 38, H_T_PASS = 39, H_FAN = 40;
+    // Second set read by the stock GWM launcher on another H6 (yyn0210/haval-launcher):
+    // 16/17 = setpoint x10 (160..320), 18 = fan 0..7. Used only when 38/39/40 give nothing.
+    static final int H_T10_DRIVER = 16, H_T10_PASS = 17, H_FAN8 = 18;
+    static final int H_AIRFLOW = 19;   // FINDINGS: fan direction. Read back as 0 face, 1 face+feet, 2 feet, 3 feet+screen, 4 screen, 7 auto
+
+    // ---- snapshot (written by the poll thread, read by the UI) ----
+    volatile double speedKmh = Double.NaN, rpm = Double.NaN, outsideC = Double.NaN, cabinC = Double.NaN;
+    volatile double fuelPct = Double.NaN, rangeKm = Double.NaN, odoKm = Double.NaN;
+    volatile int airflow = -1;
+    volatile double frontTq = Double.NaN, rearTq = Double.NaN, baroKpa = Double.NaN, soc = Double.NaN;
+    final double[] slot = {Double.NaN, Double.NaN, Double.NaN, Double.NaN, Double.NaN, Double.NaN};
+    final boolean[] slotMapped = new boolean[6];
+    private boolean coolantSeen;   // built-in coolant prop answered at least once
+    final double[] tyreBar = {Double.NaN, Double.NaN, Double.NaN, Double.NaN};
+    final double[] tyreC = {Double.NaN, Double.NaN, Double.NaN, Double.NaN};
+    final int[] tyreRaw = new int[4];
+    volatile int gearSel = -1, gearCur = -1, ignition = -1, driveMode = -1;
+    volatile Integer parkBrake, night, fuelLow, diffFront, diffMid, diffRear;
+    // climate
+    volatile Integer hvacPower, ac, auto, recirc, dual, frontDef, rearDef;
+    volatile double tDriver = Double.NaN, tPass = Double.NaN, fan = Double.NaN;
+    volatile Integer seatHeatD, seatHeatP, seatVentD, seatVentP, wheelHeat;
+    // phone-style sensors
+    volatile double altM = Double.NaN, headingDeg = Double.NaN, gpsSpeedKmh = Double.NaN;
+    volatile double pitch = Double.NaN, roll = Double.NaN;
+    /** Largest pitch / roll seen since the last "Set level here" (either direction). */
+    volatile double maxPitch = Double.NaN, maxRoll = Double.NaN;
+    volatile boolean tiltSensor, gpsFix;
+    /** GPS detail, read the same way the car's Engineering Mode does (gps provider + NMEA + GNSS status). */
+    volatile boolean gpsProvider, gpsEnabled, altIsMsl, gpsDenied;
+    volatile int satsUsed = -1, satsSeen = -1;
+    volatile long lastFixMs;
+
+    volatile boolean demo;
+    final CarBridge bridge;
+    /** OBD backup through a Bluetooth ELM327 dongle, when one has been chosen. */
+    final Obd obd;
+    /** Tests put a fake dongle here before the app starts. */
+    static Obd.Connector obdForTests;
+    /** Which gauges currently come from the OBD dongle. */
+    final boolean[] slotObd = new boolean[Slots.KEYS.length];
+    final AptivBridge aptiv;
+    private final Context ctx;
+    final SharedPreferences prefs;
+    private final Handler ui = new Handler(Looper.getMainLooper());
+    private final List<Runnable> listeners = new ArrayList<Runnable>();
+    private volatile boolean running;
+    private Thread poller;
+    private long tick;
+    private volatile long lastData;
+
+    Car(Context c) {
+        ctx = c.getApplicationContext();
+        bridge = new CarBridge(ctx);
+        aptiv = new AptivBridge(ctx);
+        prefs = ctx.getSharedPreferences("h6dash", Context.MODE_PRIVATE);
+        demo = prefs.getBoolean("demo", false);
+        speedInMs = prefs.getInt("speed.unit", 0) == 2;
+        rangeInM = prefs.getBoolean("range.m", false);
+        for (Trip t : trips) t.load(prefs);
+        demoTrips();
+        obd = new Obd(obdForTests != null ? obdForTests : new Obd.BtConnector());
+        obd.use(prefs.getString("obd.addr", null));
+    }
+
+    String obdName() { return prefs.getString("obd.name", null); }
+
+    /** Use this dongle from now on (null: none). */
+    void setObd(String addr, String name) {
+        SharedPreferences.Editor e = prefs.edit();
+        if (addr == null) e.remove("obd.addr").remove("obd.name"); else e.putString("obd.addr", addr).putString("obd.name", name);
+        e.apply();
+        obd.use(addr);
+    }
+
+    // ------------------------------------------------------------------ trips
+    // Worked out in the app from odometer, speed and fuel level (see Trip). "This drive" starts again when
+    // the ignition comes on or after 30 minutes without the app running; "This tank" when the gauge jumps up
+    // by 8% or more while parked; "Trip A" only when the driver resets it.
+    static final int TRIP_DRIVE = 0, TRIP_TANK = 1, TRIP_A = 2;
+    final Trip[] trips = {new Trip("drive"), new Trip("tank"), new Trip("a")};
+    private final Trip[] demo3 = {new Trip("demo.drive"), new Trip("demo.tank"), new Trip("demo.a")};
+    volatile double tankL = 61;            // litres; INFO_FUEL_CAPACITY when the car gives it
+    volatile boolean tankAssumed = true;   // true: the 61 L of a 2021 H6, not read from the car
+    private long lastTripStep, lastTripSave;
+    private int lastIgn = -1;
+
+    Trip[] trips() { return demo ? demo3 : trips; }
+
+    private void demoTrips() {
+        long now = System.currentTimeMillis();
+        double[][] v = {{38.6, 41 * 60, 2.9}, {412, 6.4 * 3600, 47}, {1873, 31 * 3600, 205}};
+        for (int i = 0; i < 3; i++) {
+            Trip t = demo3[i];
+            t.reset(now - (long) (v[i][1] * 1000 * 1.2), 38412 - v[i][0], 64 + v[i][2] / 0.61);
+            t.odoKm = v[i][0]; t.integKm = v[i][0]; t.driveSec = v[i][1]; t.fuelUsedPct = v[i][2] / 0.61;
+        }
+    }
+
+    /** Tank size in litres from INFO_FUEL_CAPACITY (ml in AOSP, litres on some firmware). */
+    static double tankLitres(double cap) {
+        if (Double.isNaN(cap) || cap <= 0) return Double.NaN;
+        if (cap >= 20000 && cap <= 150000) return cap / 1000.0;
+        if (cap >= 20 && cap <= 150) return cap;
+        return Double.NaN;
+    }
+
+    void resetTrip(int i) {
+        if (demo || i < 0 || i > 2) return;
+        trips[i].reset(System.currentTimeMillis(), odoKm, fuelPct);
+        saveTrips();
+    }
+
+    private void saveTrips() {
+        SharedPreferences.Editor e = prefs.edit();
+        for (Trip t : trips) t.save(e);
+        e.apply();
+        lastTripSave = System.currentTimeMillis();
+    }
+
+    /** Once a second with live data. */
+    void stepTrips(long now) {
+        double odo = odoKm, fuel = fuelPct, sp = speedKmh;
+        boolean haveAny = !Double.isNaN(odo) || !Double.isNaN(sp);
+        if (!haveAny) return;
+        Trip drive = trips[TRIP_DRIVE], tank = trips[TRIP_TANK], a = trips[TRIP_A];
+        int ign = ignition;
+        boolean ignOn = ign >= 4, ignWasOff = lastIgn >= 0 && lastIgn <= 3;
+        // first data since the app started: carry on only if this drive was still going a moment ago
+        if (lastTripStep == 0 && (drive.startedAt == 0 || now - drive.updatedAt > 30 * 60000L || now < drive.updatedAt)) drive.reset(now, odo, fuel);
+        else if (ignOn && ignWasOff) drive.reset(now, odo, fuel);
+        if (tank.startedAt == 0) tank.reset(now, odo, fuel);
+        else if (!Double.isNaN(fuel) && !Double.isNaN(tank.lastFuel) && fuel - tank.lastFuel >= 8 && (Double.isNaN(sp) || sp < 3)) {
+            tank.reset(now, odo, fuel);
+            Log.i(Pal.TAG, "trip: refuel seen, " + Math.round(fuel) + "% now");
+        }
+        if (a.startedAt == 0) a.reset(now, odo, fuel);
+        if (ign >= 0) lastIgn = ign;
+        double dt = lastTripStep == 0 ? 0 : (now - lastTripStep) / 1000.0;
+        lastTripStep = now;
+        for (Trip t : trips) t.step(now, dt, sp, odo, fuel);
+        if (now - lastTripSave > 10000) saveTrips();
+    }
+
+    /** Called when the screen stops: keep the trips. */
+    void saveTripsNow() { if (lastTripStep != 0) saveTrips(); }
+
+    void addListener(Runnable r) { listeners.add(r); }
+
+    /** LIVE when the car service answered recently, DEMO when demo data is on, otherwise NO DATA. */
+    String sourceLabel() {
+        if (demo) return "DEMO";
+        if (bridge.isConnected() || aptiv.ready()) return System.currentTimeMillis() - lastData < 5000 ? "LIVE" : "WAITING";
+        return "NO DATA";
+    }
+
+    void setDemo(boolean on) {
+        demo = on; prefs.edit().putBoolean("demo", on).apply();
+        if (running) { if (on) obd.stop(); else obd.start(); }
+    }
+
+    // ------------------------------------------------------------------ polling
+    private volatile int gen;
+
+    void start() {
+        if (running) return;
+        running = true;
+        synchronized (this) {   // coming back to the screen gives a missing service three fresh tries
+            if (bridgeTries >= 3 && !bridge.isConnected()) bridgeTries = 0;
+            if (aptivTries >= 3 && !aptiv.ready()) aptivTries = 0;
+            lastTry = 0;
+        }
+        final int g = ++gen;
+        poller = new Thread(new Runnable() { public void run() { loop(g); } }, "h6dash-poll");
+        poller.setDaemon(true);
+        poller.start();
+        if (!demo) obd.start();
+    }
+
+    void stop() { running = false; if (poller != null) poller.interrupt(); obd.stop(); saveTripsNow(); }
+
+    /** Activity gone: let go of the car service binding (the vendor clients have no public release). */
+    void release() { stop(); bridge.disconnect(); }
+
+    // Connection attempts: the first runs at once; if the car service or the vendor
+    // API didn't come up (e.g. the screen was left mid-bind, or the service was
+    // still starting after ignition), try again every 10 s, at most 3 times each.
+    private int bridgeTries, aptivTries;
+    private long lastTry;
+
+    private synchronized void ensureConnected() {
+        long now = System.currentTimeMillis();
+        if (aptiv.ready() && aptiv.lost()) {
+            aptiv.drop();
+            aptivTries = 0;
+            lastTry = 0;
+            Log.i(Pal.TAG, aptiv.status());
+        }
+        boolean needBridge = !bridge.isConnected() && bridgeTries < 3;
+        boolean needAptiv = !aptiv.ready() && aptivTries < 3;
+        if (!needBridge && !needAptiv) return;
+        if (lastTry != 0 && now - lastTry < 10000) return;
+        lastTry = now;
+        if (needBridge) {
+            bridgeTries++;
+            String st = bridge.connect();
+            Log.i(Pal.TAG, st);
+            if (st.contains("not on this device")) bridgeTries = 3;   // nothing to retry
+            notifyUi();
+        }
+        if (needAptiv) {
+            aptivTries++;
+            String st = aptiv.connect();
+            Log.i(Pal.TAG, st);
+            if (st.contains("not on this device")) aptivTries = 3;
+            notifyUi();
+        }
+    }
+
+    private void loop(int g) {
+        while (running && g == gen) {
+            long t0 = System.currentTimeMillis();
+            try {
+                if (!demo) ensureConnected();
+                if (demo) demoTick(); else readTick();
+            } catch (Throwable t) {
+                Log.w(Pal.TAG, "poll: " + t);
+            }
+            tick++;
+            notifyUi();
+            long dt = System.currentTimeMillis() - t0;
+            try { Thread.sleep(Math.max(60, 250 - dt)); } catch (InterruptedException e) { if (!running || g != gen) return; }
+        }
+    }
+
+    private void notifyUi() {
+        ui.post(new Runnable() { public void run() {
+            for (Runnable r : listeners) { try { r.run(); } catch (Throwable t) { Log.w(Pal.TAG, "ui: " + t); } }
+        }});
+    }
+
+    private void readTick() {
+        boolean slow = tick % 4 == 0;      // ~1 Hz for slow-moving values
+        CarBridge b = bridge;
+        double sp = b.num(P_SPEED, 0);
+        // GWM's own launcher reads PERF_VEHICLE_SPEED as km/h, not AOSP's m/s. Start from km/h and
+        // let a few seconds of GPS speed settle it either way (learnSpeedUnit).
+        speedKmh = sane(Math.abs(sp) * (speedInMs ? 3.6 : 1.0), 0, 300);
+        rpm = sane(b.num(P_RPM, 0), 0, 9000);
+        // The stock GWM launcher takes the gear from the vendor API; the standard prop is the fallback.
+        int ag = fromAptivGear(aptiv.gear());
+        gearSel = ag != -1 ? ag : toInt(b.num(P_GEAR_SEL, 0));
+        gearCur = toInt(b.num(P_GEAR_CUR, 0));
+        // 193/194 are torque levels from 0 to 100 per axle (FINDINGS calls them shares; the other open
+        // H6 app on this unit reads them as percent). Anything else (255, 0xFFFF, -128) is "no value".
+        frontTq = sane(intToD(aptiv.live(F_TQ_FRONT)), 0, 100);
+        rearTq = sane(intToD(aptiv.live(F_TQ_REAR)), 0, 100);
+        if (!Double.isNaN(sp) || !Double.isNaN(rpm) || gearSel >= 0 || !Double.isNaN(frontTq)) lastData = System.currentTimeMillis();
+        readSlots(false);
+        if (!slow) return;
+
+        outsideC = sane(b.num(P_OUTSIDE, 0), -50, 70);
+        if (Double.isNaN(outsideC)) outsideC = clusterOutsideC(aptiv.live(F_CLUSTER_OUTSIDE));
+        cabinC = sane(b.num(P_CABIN, A_DRIVER), -40, 80);
+        double lvl = b.num(P_FUEL, 0), cap = b.num(P_FUEL_CAP, 0);
+        fuelPct = fuelPercent(lvl, cap);
+        double tl = tankLitres(cap);
+        if (!Double.isNaN(tl)) { tankL = tl; tankAssumed = false; }
+        double rng = b.num(P_RANGE, 0);
+        // AOSP gives metres; some GWM firmware gives km. Any reading over 2500 settles it as metres;
+        // until then a number too large for the fuel left is taken as metres too.
+        if (!rangeInM && !Double.isNaN(rng) && rng > 2500 && rng < 3e6) { rangeInM = true; prefs.edit().putBoolean("range.m", true).apply(); }
+        boolean inM = rangeInM || (!Double.isNaN(fuelPct) && rng > fuelPct * 15 + 60);
+        rangeKm = sane(inM ? rng / 1000.0 : rng, 0, 2000);
+        // The cluster's own range figure wins when the car offers it, so the app agrees with the dash.
+        double cr = clusterRangeKm(aptiv.live(F_CLUSTER_RANGE));
+        if (!Double.isNaN(cr)) rangeKm = cr;
+        if (!demo) learnSpeedUnit(sp);
+        odoKm = sane(b.num(P_ODO, 0), 0, 2000000);
+        ignition = toInt(b.num(P_IGN, 0));
+        parkBrake = toBool(b.num(P_PBRAKE, 0));
+        night = toBool(b.num(P_NIGHT, 0));
+        fuelLow = toBool(b.num(P_FUEL_LOW, 0));
+
+        diffFront = level(aptiv.live(F_DIFF_FRONT), 3); diffMid = level(aptiv.live(F_DIFF_MID), 3); diffRear = level(aptiv.live(F_DIFF_REAR), 3);
+        baroKpa = sane(baroToKpa(aptiv.live(F_BARO)), 30, 110);
+        soc = sane(intToD(aptiv.live(F_SOC)), 0, 100);
+        Integer dm = aptiv.live(F_DRIVE_MODE);
+        if (dm == null) dm = aptiv.live(F_RE300_MODE);
+        driveMode = dm == null || dm < 0 || dm >= 0xFF ? -1 : dm;   // 0xFF = signal invalid
+        for (int i = 0; i < 4; i++) {
+            Integer p = aptiv.live(F_TP[i]);
+            tyreRaw[i] = p == null || p == 0xFFFF ? 0 : p;
+            tyreBar[i] = sane(tyreToBar(p), 0, 6);
+            Integer t = aptiv.live(F_TT[i]);
+            tyreC[i] = t == null ? Double.NaN : sane(t > 150 ? t - 40 : t, -40, 150);
+        }
+        readClimate();
+        readSlots(true);
+        if (!Double.isNaN(outsideC) || !Double.isNaN(odoKm)) lastData = System.currentTimeMillis();
+        try { stepTrips(System.currentTimeMillis()); } catch (Throwable t) { Log.w(Pal.TAG, "trip: " + t); }
+    }
+
+    private void readClimate() {
+        CarBridge b = bridge;
+        hvacPower = pick(level(aptiv.hvacValue(H_POWER), 1), toBool(b.num(P_HVAC_POWER, A_HVAC)));
+        ac = pick(level(aptiv.hvacValue(H_AC), 1), toBool(b.num(P_AC, A_HVAC)));
+        auto = pick(level(aptiv.hvacValue(H_AUTO), 1), toBool(b.num(P_AUTO, A_HVAC)));
+        recirc = pick(recircOf(aptiv.hvacValue(H_RECIRC)), toBool(b.num(P_RECIRC, A_HVAC)));
+        dual = pick(level(aptiv.hvacValue(H_DUAL), 1), toBool(b.num(P_DUAL, A_HVAC)));
+        frontDef = pick(level(aptiv.hvacValue(H_FRONT_DEF), 1), toBool(b.num(P_DEFROST, 1)));
+        rearDef = pick(level(aptiv.hvacValue(H_REAR_DEF), 1), toBool(b.num(P_DEFROST, 2)));
+        // Temperatures: vendor step index (°C = 16 + 0.5 * idx) is the real setpoint;
+        // the standard float prop is a decoupled layer, used only as a last resort.
+        Integer iD = aptiv.hvacValue(H_T_DRIVER), iP = aptiv.hvacValue(H_T_PASS);
+        double cD = aptiv.tempForIndex(iD), cP = aptiv.tempForIndex(iP);
+        tDriver = !Double.isNaN(cD) ? cD : setpoint(iD, b.num(P_VT_DRIVER, A_DRIVER), tenths(aptiv.hvacValue(H_T10_DRIVER), stdSet(b, A_DRIVER)));
+        tPass = !Double.isNaN(cP) ? cP : setpoint(iP, b.num(P_VT_PASS, A_PASS), tenths(aptiv.hvacValue(H_T10_PASS), stdSet(b, A_PASS)));
+        double f = intToD(aptiv.hvacValue(H_FAN));
+        if (Double.isNaN(f) || f < 0 || f > 10) f = sane(intToD(aptiv.hvacValue(H_FAN8)), 0, 7);
+        if (Double.isNaN(f)) f = b.num(P_FAN_MIRROR, A_HVAC);
+        fan = sane(f, 0, 10);
+        Integer af = aptiv.hvacValue(H_AIRFLOW);
+        if (af == null) { double d = b.num(P_FAN_DIR, A_HVAC); af = Double.isNaN(d) ? null : (int) Math.round(d); }
+        airflow = airflowText(af) == null ? -1 : af;
+        seatHeatD = level(aptiv.live(F_SEAT_HEAT_D), 3); seatHeatP = level(aptiv.live(F_SEAT_HEAT_P), 3);
+        seatVentD = level(aptiv.live(F_SEAT_VENT_D), 3); seatVentP = level(aptiv.live(F_SEAT_VENT_P), 3);
+        wheelHeat = level(aptiv.live(F_WHEEL_HEAT), 3);
+    }
+
+    private void readSlots(boolean slow) {
+        for (int i = 0; i < Slots.KEYS.length; i++) {
+            Slots.Map m = Slots.get(prefs, i);
+            slotMapped[i] = m != null || i == 1 || (i == 0 && coolantSeen);
+            double v;
+            if (m != null) {
+                double raw = "p".equals(m.src) ? bridge.num(m.id, m.area) : intToD(aptiv.value(m.id));
+                v = Double.isNaN(raw) ? Double.NaN : raw * m.factor + m.offset;
+            } else if (!slow) {
+                continue;
+            } else if (i == 0) {
+                v = sane(bridge.num(P_COOLANT, 0), -40, 160);      // absent on the test unit, kept in case
+                if (!Double.isNaN(v)) { coolantSeen = true; slotMapped[i] = true; }
+            } else if (i == 1) {
+                v = sane(bridge.num(P_OIL, 0), -40, 180);
+            } else {
+                v = Double.NaN;
+            }
+            boolean fromObd = false;
+            if (m == null && slow && Double.isNaN(v) && !demo) {   // the car's own value (or the driver's choice) wins; the dongle fills gaps
+                double o = obd.slot(i, baroKpa);
+                if (!Double.isNaN(o)) { v = o; fromObd = true; slotMapped[i] = true; }
+            }
+            slotObd[i] = fromObd;
+            slot[i] = v;
+        }
+    }
+
+    // ------------------------------------------------------------------ decoding helpers
+    /** AOSP set temperature, else the AOSP "current" one (the unit may fill either). */
+    private static double stdSet(CarBridge b, int area) {
+        double v = b.num(P_TSET, area);
+        return Double.isNaN(v) ? b.num(P_TCUR, area) : v;
+    }
+
+    static double setpoint(Integer hvacIdx, double vendorIdx, double stdC) {
+        double idx = hvacIdx != null ? hvacIdx : vendorIdx;
+        if (!Double.isNaN(idx) && idx >= 0 && idx <= 40) {
+            return 16.0 + 0.5 * idx;
+        }
+        return sane(stdC, 10, 35);
+    }
+
+    /** Where the air goes, in words, or null for a value outside the known set. */
+    static String airflowText(Integer v) {
+        if (v == null) return null;
+        switch (v) {
+            case 0: return "to the face";
+            case 1: return "to face and feet";
+            case 2: return "to the feet";
+            case 3: return "to feet and windscreen";
+            case 4: return "to the windscreen";
+            case 7: return "automatic";
+            default: return null;
+        }
+    }
+
+    /** Recirculation: 0 = outside air; 1 and 2 both mean recirculating (2 = auto recirc on some units). */
+    static Integer recircOf(Integer v) { return v == null || v < 0 || v > 2 ? null : (v == 0 ? 0 : 1); }
+
+    /** A setpoint sent as tenths of a degree (160..320), else the fallback in °C. */
+    static double tenths(Integer v, double fallbackC) {
+        if (v != null && v >= 160 && v <= 320) return v / 10.0;
+        return fallbackC;
+    }
+
+    static double fuelPercent(double lvl, double cap) {
+        if (Double.isNaN(lvl) || lvl < 0) return Double.NaN;
+        if (!Double.isNaN(cap) && cap > 0) return clamp(lvl / cap * 100.0, 0, 100);
+        if (lvl <= 100) return clamp(lvl, 0, 100);         // already a percentage
+        if (lvl > 1000) return clamp(lvl / 61000.0 * 100.0, 0, 100); // ml, H6 tank ~61 L
+        return clamp(lvl / 61.0 * 100.0, 0, 100);           // litres
+    }
+
+    /** Tyre pressure raw -> bar. Pa (haval-monitor's reading; 225090 on another H6), 0.1 kPa, kPa, or bar*10.
+     *  0xFFFF is the 16-bit channel's "no value". */
+    static double tyreToBar(Integer raw) {
+        if (raw == null || raw <= 0 || raw == 0xFFFF) return Double.NaN;
+        double v = raw;
+        if (v >= 10000) return v / 100000.0;
+        if (v > 600) return v / 1000.0;      // tenths of a kPa (2450 = 245 kPa)
+        if (v >= 100) return v / 100.0;
+        if (v >= 10) return v / 10.0;
+        return v;
+    }
+
+    static double baroToKpa(Integer raw) {
+        if (raw == null || raw <= 0) return Double.NaN;
+        double v = raw;
+        if (v > 20000) return v / 1000.0;   // Pa
+        if (v > 2000) return v / 100.0;     // Pa/10? treat as hPa*10
+        if (v > 254) return v / 10.0;       // hPa
+        // One-byte GWM channel, 0.59 kPa per step (the other open H6 app reads 171 as 100.9 kPa).
+        // From 100 up that's 59 kPa or more; a plain kPa reading of 100+ would only happen at sea level.
+        if (v >= 100) return v * 0.59;
+        return v;                           // kPa
+    }
+
+    static double baroAltitude(double kpa) {
+        if (Double.isNaN(kpa) || kpa < 30 || kpa > 110) return Double.NaN;
+        return 44330.0 * (1.0 - Math.pow(kpa / 101.325, 1.0 / 5.255));
+    }
+
+    /** Share of torque on the front axle (0..100), or NaN when nothing is being sent. */
+    double frontShare() {
+        double f = frontTq, r = rearTq;
+        if (Double.isNaN(f) || Double.isNaN(r)) return Double.NaN;
+        f = Math.max(0, f); r = Math.max(0, r);
+        if (f + r <= 0) return Double.NaN;
+        return f / (f + r) * 100.0;
+    }
+
+    static final int GEAR_MANUAL = -2;
+
+    /** The vendor's gear code (0 P, 1 R, 2 N, 3 D, 4 M) in the standard GEAR_SELECTION codes. */
+    static int fromAptivGear(Integer g) {
+        if (g == null) return -1;
+        switch (g) { case 0: return 4; case 1: return 2; case 2: return 1; case 3: return 8; case 4: return GEAR_MANUAL; default: return -1; }
+    }
+
+    static String gearText(int sel, int cur) {
+        switch (sel) {
+            case GEAR_MANUAL: { int c = gearNumber(cur); return c > 0 ? "M" + c : "M"; }
+            case 1: return "N";
+            case 2: return "R";
+            case 4: return "P";
+            case 8: return "D";
+            default:
+                int g = gearNumber(sel);
+                if (g > 0) return "M" + g;
+                int c = gearNumber(cur);
+                return c > 0 ? String.valueOf(c) : "—";
+        }
+    }
+
+    static int gearNumber(int v) {
+        if (v < 16) return -1;
+        int n = 0;
+        while (v > 16 && n < 12) { v >>= 1; n++; }
+        return v == 16 ? n + 1 : -1;
+    }
+
+    static String ignitionText(int v) {
+        switch (v) { case 1: return "Locked"; case 2: return "Off"; case 3: return "Accessory"; case 4: return "On"; case 5: return "Starting"; default: return "—"; }
+    }
+
+    static Integer pick(Integer a, Integer b) { return a != null ? a : b; }
+    /** Tyre pressure as text: bar when the scale is known, else the car's raw number (if short), else a dash. */
+    boolean tyreRaw(int i) { return Double.isNaN(tyreBar[i]) && tyreRaw[i] > 0 && tyreRaw[i] <= 99999; }
+    String tyreText(int i) { return tyreRaw(i) ? String.valueOf(tyreRaw[i]) : Draw.f2(tyreBar[i]); }
+    /** Speed from the car, else from GPS. */
+    double speedOrGps() { return Double.isNaN(speedKmh) ? gpsSpeedKmh : speedKmh; }
+
+    /** Drive mode as the driver named it on this unit (see the mode chip), else "Mode N". */
+    String modeName(int m) {
+        String n = userModeName(m);
+        return n != null ? n : "Mode " + m;
+    }
+    /** The name the driver gave this mode number, or null. */
+    /**
+     * True when this car's "driver" climate zone turned out to be the left seat (checked by the
+     * driver against the car's own climate screen). Only changes which side of the app shows it.
+     */
+    // ------------------------------------------------------------------ day / night look
+    static final int THEME_AUTO = 0, THEME_DAY = 1, THEME_NIGHT = 2;
+    int theme() { int t = prefs.getInt("theme", THEME_AUTO); return t < 0 || t > 2 ? THEME_AUTO : t; }
+    void setTheme(int t) { prefs.edit().putInt("theme", t).apply(); }
+    final AutoNight autoNight = new AutoNight();
+
+    /** True when the night look should show now. Called on the screen thread. */
+    boolean wantNight(long now) {
+        int t = theme();
+        if (t == THEME_DAY) return false;
+        if (t == THEME_NIGHT) return true;
+        return autoNight.step(night, now);
+    }
+
+    /**
+     * Follows the car's night flag (the same one that dims the car's own screens when the
+     * headlights come on), with a short wait each way so a tunnel or a bridge doesn't flick
+     * the screen back and forth: 3 s of night before going dark, 20 s of day before going light.
+     * With no flag from the car it stays as it is.
+     */
+    static final class AutoNight {
+        static final long TO_NIGHT_MS = 3000, TO_DAY_MS = 20000;
+        boolean shown;
+        private long since = -1;
+        boolean step(Integer flag, long now) {
+            if (flag == null) { since = -1; return shown; }
+            boolean want = flag != 0;
+            if (want == shown) { since = -1; return shown; }
+            if (since < 0 || now < since) since = now;
+            if (now - since >= (want ? TO_NIGHT_MS : TO_DAY_MS)) { shown = want; since = -1; }
+            return shown;
+        }
+    }
+
+    boolean climateSidesSwapped() { return prefs.getBoolean("climate.swap", false); }
+    void setClimateSidesSwapped(boolean on) { prefs.edit().putBoolean("climate.swap", on).apply(); }
+
+    String userModeName(int m) { return m < 0 || m >= 0xFF ? null : prefs.getString("mode.name." + m, null); }
+    void setModeName(int m, String name) {
+        if (m < 0) return;
+        if (name == null) prefs.edit().remove("mode.name." + m).apply();
+        else prefs.edit().putString("mode.name." + m, name).apply();
+    }
+
+    /** A small enum/level value, or null when it is out of range (e.g. 0xFF = invalid on the bus). */
+    static Integer level(Integer v, int max) { return v == null || v < 0 || v > max ? null : v; }
+    static Integer toBool(double d) { return Double.isNaN(d) ? null : (d != 0 ? 1 : 0); }
+    static int toInt(double d) { return Double.isNaN(d) ? -1 : (int) Math.round(d); }
+    static double intToD(Integer i) { return i == null ? Double.NaN : i; }
+    static double clamp(double v, double lo, double hi) { return Math.max(lo, Math.min(hi, v)); }
+    /** Cluster outside temperature: raw x 0.5 - 40 (GWM's home screen); 0xFF and out-of-range raw are no value. */
+    static double clusterOutsideC(Integer raw) {
+        if (raw == null || raw < 0 || raw >= 0xFF) return Double.NaN;
+        return sane(raw * 0.5 - 40, -50, 70);
+    }
+    /** Cluster fuel range in km; 0xFFFF / 0x7FF and other sentinels fall outside 0..2000. */
+    static double clusterRangeKm(Integer raw) { return raw == null ? Double.NaN : sane(raw, 0, 2000); }
+
+    static double sane(double v, double lo, double hi) { return (Double.isNaN(v) || v < lo || v > hi) ? Double.NaN : v; }
+
+    // ------------------------------------------------------------------ demo data
+    private void demoTick() {
+        double t = tick * 0.25;
+        speedKmh = 62 + 20 * Math.sin(t / 9.0);
+        rpm = 2200 + 900 * Math.sin(t / 5.0);
+        gearSel = 8; gearCur = 128;
+        frontTq = 40 + 15 * Math.sin(t / 4.0); rearTq = 60 - 15 * Math.sin(t / 4.0);
+        outsideC = 24; cabinC = 22.5; fuelPct = 64; rangeKm = 412; odoKm = 38412; ignition = 4;
+        parkBrake = 0; night = 0; fuelLow = 0; diffFront = 0; diffMid = 0; diffRear = 0;
+        baroKpa = 87.4; soc = 86; driveMode = 3; airflow = 1;
+        double[] tp = {2.31, 2.29, 2.36, 2.34}; double[] tt = {34, 35, 32, 33};
+        for (int i = 0; i < 4; i++) { tyreBar[i] = tp[i]; tyreC[i] = tt[i]; tyreRaw[i] = (int) (tp[i] * 100000); }
+        slot[0] = 92; slot[1] = 104; slot[2] = 47; slot[3] = 71;
+        slot[4] = 0.8 + 0.4 * Math.sin(t / 3.0); slot[5] = 14.1;
+        hvacPower = 1; ac = 1; auto = 1; recirc = 0; dual = 1; frontDef = 0; rearDef = 0;
+        tDriver = 21.5; tPass = 22.0; fan = 3; seatHeatD = 1; seatHeatP = 0; seatVentD = 0; seatVentP = 0; wheelHeat = 0;
+        altM = 1386; altIsMsl = true; headingDeg = 38; gpsFix = true; gpsSpeedKmh = speedKmh;
+        if (!tiltSensor) { pitch = 4.2 * Math.sin(t / 7.0) + 6; roll = 2.1 * Math.sin(t / 5.0) - 1; notePeaks(); }
+        lastData = System.currentTimeMillis();
+    }
+
+    // ------------------------------------------------------------------ incline + GPS
+    private SensorManager sm;
+    private final float[] grav = new float[3];
+    private boolean haveGrav;
+    private final SensorEventListener tiltL = new SensorEventListener() {
+        public void onSensorChanged(SensorEvent e) {
+            float a = e.sensor.getType() == Sensor.TYPE_GRAVITY ? 0.25f : 0.06f;   // low-pass harder on raw accel
+            if (!haveGrav) { System.arraycopy(e.values, 0, grav, 0, 3); haveGrav = true; }
+            for (int i = 0; i < 3; i++) grav[i] += a * (e.values[i] - grav[i]);
+            computeTilt();
+        }
+        public void onAccuracyChanged(Sensor s, int a) {}
+    };
+
+    private void computeTilt() {
+        double gx = grav[0], gy = grav[1], gz = grav[2];
+        double zx = prefs.getFloat("zero.x", 0f), zy = prefs.getFloat("zero.y", 9.81f), zz = prefs.getFloat("zero.z", 0f);
+        // The IMU may be mounted turned 90 degrees: "Swap axes" on All data trades x and z.
+        if (prefs.getBoolean("swap.tilt", false)) { double t = gx; gx = gz; gz = t; t = zx; zx = zz; zz = t; }
+        // Screen faces the driver: device z points to the back of the car, x to the right.
+        double p = -(Math.toDegrees(Math.atan2(gz, gy)) - Math.toDegrees(Math.atan2(zz, zy)));
+        double r = Math.toDegrees(Math.atan2(gx, gy)) - Math.toDegrees(Math.atan2(zx, zy));
+        if (prefs.getBoolean("invert.pitch", false)) p = -p;
+        if (prefs.getBoolean("invert.roll", false)) r = -r;
+        pitch = wrap(p); roll = wrap(r);
+        notePeaks();
+    }
+
+    private boolean speedInMs, rangeInM;
+    private int votesMs, votesKmh;
+    volatile long gpsSpeedAt;
+
+    /** Once a second while moving with a fresh GPS speed: which unit makes the car's number agree with GPS? */
+    void learnSpeedUnit(double raw) {
+        double g = gpsSpeedKmh;
+        if (Double.isNaN(raw) || raw < 3 || Double.isNaN(g) || g < 20 || System.currentTimeMillis() - gpsSpeedAt > 3000) return;
+        double r = g / raw;
+        if (r > 3.0 && r < 4.3) { votesMs++; votesKmh = 0; }
+        else if (r > 0.8 && r < 1.3) { votesKmh++; votesMs = 0; }
+        else { votesMs = 0; votesKmh = 0; return; }
+        boolean ms = votesMs >= 8, kmh = votesKmh >= 8;
+        if ((ms && !speedInMs) || (kmh && speedInMs)) {
+            speedInMs = ms;
+            prefs.edit().putInt("speed.unit", ms ? 2 : 1).apply();
+            Log.i(Pal.TAG, "speed unit set from GPS: " + (ms ? "m/s" : "km/h") + " (car " + raw + ", GPS " + g + " km/h)");
+        }
+    }
+    String speedUnitNote() {
+        int u = prefs.getInt("speed.unit", 0);
+        return u == 2 ? "m/s, checked against GPS" : u == 1 ? "km/h, checked against GPS" : "km/h, not yet checked against GPS";
+    }
+
+    /** Rolling faster than walking pace (real data only): typing and list dialogs wait until parked. */
+    boolean moving() { return !demo && !Double.isNaN(speedKmh) && speedKmh > 8; }
+
+    void notePeaks() {
+        if (!Double.isNaN(pitch) && (Double.isNaN(maxPitch) || Math.abs(pitch) > maxPitch)) maxPitch = Math.abs(pitch);
+        if (!Double.isNaN(roll) && (Double.isNaN(maxRoll) || Math.abs(roll) > maxRoll)) maxRoll = Math.abs(roll);
+    }
+
+    static double wrap(double a) { while (a > 180) a -= 360; while (a < -180) a += 360; return a; }
+
+    /** Make the current attitude the new level reference. */
+    void zeroTilt() {
+        if (!haveGrav) return;
+        prefs.edit().putFloat("zero.x", grav[0]).putFloat("zero.y", grav[1]).putFloat("zero.z", grav[2]).apply();
+        maxPitch = maxRoll = Double.NaN;
+        computeTilt();
+    }
+
+    private LocationManager lm;
+    private volatile long ggaAltMs;
+    private final LocationListener locL = new LocationListener() {
+        public void onLocationChanged(Location l) {
+            gpsFix = true; lastFixMs = System.currentTimeMillis();
+            // Location altitude is height above the WGS84 ellipsoid (what Engineering Mode shows).
+            // Prefer the sea-level figure from the NMEA GGA sentence when we have a recent one.
+            if (l.hasAltitude() && System.currentTimeMillis() - ggaAltMs > 5000 && !Double.isNaN(sane(l.getAltitude(), -500, 9000))) { altM = l.getAltitude(); altIsMsl = false; }
+            if (l.hasSpeed()) { gpsSpeedKmh = l.getSpeed() * 3.6; gpsSpeedAt = System.currentTimeMillis(); }
+            if (l.hasBearing() && l.hasSpeed() && l.getSpeed() > 1.5f) headingDeg = l.getBearing();
+        }
+        public void onStatusChanged(String p, int s, Bundle b) {}
+        public void onProviderEnabled(String p) { gpsEnabled = true; }
+        public void onProviderDisabled(String p) { gpsEnabled = false; gpsFix = false; }
+    };
+    private Object gnssCb, nmeaL;   // typed as Object so the class still loads if the API is missing
+
+    /** Parse one NMEA sentence. Only GGA is used: fix quality, satellites in use, altitude above sea level. */
+    void onNmea(String msg) {
+        if (msg == null) return;
+        for (String line : msg.split("\\$")) {
+            if (line.length() < 6) continue;
+            int star = line.indexOf('*');
+            String body = star > 0 ? line.substring(0, star) : line.trim();
+            String[] f = body.split(",", -1);
+            if (f.length < 12 || !f[0].endsWith("GGA")) continue;
+            try {
+                int q = f[6].isEmpty() ? 0 : Integer.parseInt(f[6].trim());
+                if (!f[7].isEmpty()) satsUsed = Integer.parseInt(f[7].trim());
+                double a = f[9].isEmpty() ? Double.NaN : sane(Double.parseDouble(f[9].trim()), -500, 9000);
+                if (q > 0 && !Double.isNaN(a)) {
+                    altM = a;
+                    altIsMsl = true; ggaAltMs = System.currentTimeMillis();
+                    gpsFix = true; lastFixMs = ggaAltMs;
+                }
+            } catch (NumberFormatException ignore) {}
+        }
+    }
+
+    private void startGps() {
+        lm = (LocationManager) ctx.getSystemService(Context.LOCATION_SERVICE);
+        if (lm == null) return;
+        gpsProvider = lm.getAllProviders().contains(LocationManager.GPS_PROVIDER);
+        if (!gpsProvider) return;
+        gpsEnabled = lm.isProviderEnabled(LocationManager.GPS_PROVIDER);
+        Handler h = new Handler(Looper.getMainLooper());
+        try {
+            lm.requestLocationUpdates(LocationManager.GPS_PROVIDER, 1000L, 0f, locL, Looper.getMainLooper());
+        } catch (SecurityException e) {
+            gpsDenied = true; Log.w(Pal.TAG, "gps: location permission denied: " + e.getMessage()); return;
+        }
+        try {
+            android.location.GnssStatus.Callback cb = new android.location.GnssStatus.Callback() {
+                @Override public void onSatelliteStatusChanged(android.location.GnssStatus st) {
+                    int n = st.getSatelliteCount(), used = 0;
+                    for (int i = 0; i < n; i++) if (st.usedInFix(i)) used++;
+                    satsSeen = n; satsUsed = used;
+                }
+                @Override public void onStopped() { satsSeen = -1; }
+            };
+            if (lm.registerGnssStatusCallback(cb, h)) gnssCb = cb;
+        } catch (Throwable t) { Log.w(Pal.TAG, "gnss status: " + t); }
+        try {
+            android.location.OnNmeaMessageListener nl = new android.location.OnNmeaMessageListener() {
+                @Override public void onNmeaMessage(String message, long timestamp) { onNmea(message); }
+            };
+            if (lm.addNmeaListener(nl, h)) nmeaL = nl;
+        } catch (Throwable t) { Log.w(Pal.TAG, "nmea: " + t); }
+        Location last = lm.getLastKnownLocation(LocationManager.GPS_PROVIDER);
+        if (last == null) last = lm.getLastKnownLocation(LocationManager.PASSIVE_PROVIDER);
+        // A last-known fix only seeds the altitude if it is recent (the car may have moved since).
+        if (last != null && last.hasAltitude() && Double.isNaN(altM)
+                && Math.abs(System.currentTimeMillis() - last.getTime()) < 30 * 60_000L) {
+            altM = last.getAltitude(); altIsMsl = false;
+        }
+    }
+
+    /** True while the GPS has a fix from the last few seconds. */
+    boolean gpsFresh() { return demo || System.currentTimeMillis() - lastFixMs < 5000; }
+
+    /** Short GPS status for the Trail page. */
+    String gpsText() {
+        if (demo) return "GPS 9 satellites";
+        if (!gpsProvider) return "no GPS on this unit";
+        if (gpsDenied) return "no location permission";
+        if (!gpsEnabled) return "GPS off in Android settings";
+        boolean fresh = System.currentTimeMillis() - lastFixMs < 5000;
+        if (fresh) return satsUsed > 0 ? "GPS " + satsUsed + " satellites" : "GPS fix";
+        return satsSeen > 0 ? "GPS searching, " + satsSeen + " seen" : "GPS searching";
+    }
+
+    void startSensors() {
+        try {
+            sm = (SensorManager) ctx.getSystemService(Context.SENSOR_SERVICE);
+            Sensor s = sm == null ? null : sm.getDefaultSensor(Sensor.TYPE_GRAVITY);
+            if (s == null && sm != null) s = sm.getDefaultSensor(Sensor.TYPE_ACCELEROMETER);
+            tiltSensor = s != null && sm.registerListener(tiltL, s, SensorManager.SENSOR_DELAY_UI);
+        } catch (Throwable t) { tiltSensor = false; Log.w(Pal.TAG, "tilt: " + t); }
+        try { startGps(); } catch (Throwable t) { Log.w(Pal.TAG, "gps: " + t); }
+    }
+
+    void stopSensors() {
+        try { if (sm != null) sm.unregisterListener(tiltL); } catch (Throwable ignore) {}
+        try { if (lm != null) lm.removeUpdates(locL); } catch (Throwable ignore) {}
+        try { if (lm != null && gnssCb != null) lm.unregisterGnssStatusCallback((android.location.GnssStatus.Callback) gnssCb); } catch (Throwable ignore) {}
+        try { if (lm != null && nmeaL != null) lm.removeNmeaListener((android.location.OnNmeaMessageListener) nmeaL); } catch (Throwable ignore) {}
+        gnssCb = null; nmeaL = null;
+        haveGrav = false;
+    }
+}

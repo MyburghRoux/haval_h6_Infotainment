@@ -1,0 +1,32 @@
+plugins { id 'com.android.application' }
+
+android {
+    namespace 'com.haval.h6dash'
+    compileSdk 34
+
+    defaultConfig {
+        applicationId "com.haval.h6dash"
+        minSdk 28
+        targetSdk 28
+        versionCode 1
+        versionName "1.0"
+    }
+
+    // Signed with the AOSP platform test-key in deploy.sh (apksigner), so the
+    // app runs as android.uid.system and gets the car read permissions.
+    buildTypes {
+        release { minifyEnabled false }
+    }
+    compileOptions {
+        sourceCompatibility JavaVersion.VERSION_1_8
+        targetCompatibility JavaVersion.VERSION_1_8
+    }
+    // targetSdk 28 is deliberate (head unit is Android 9 / API 28); sideloaded.
+    lint {
+        disable 'ExpiredTargetSdkVersion'
+        checkReleaseBuilds false
+        abortOnError false
+    }
+    // No dependencies: plain android.* + reflection into android.car and
+    // aptiv.support.car, resolved on the head unit at runtime.
+}
