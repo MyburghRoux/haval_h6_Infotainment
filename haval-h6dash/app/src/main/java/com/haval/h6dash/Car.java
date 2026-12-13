@@ -74,6 +74,10 @@ final class Car {
     // phone-style sensors
     volatile double altM = Double.NaN, headingDeg = Double.NaN, gpsSpeedKmh = Double.NaN;
     volatile double pitch = Double.NaN, roll = Double.NaN;
+    /** Engine detail from the OBD dongle only (the head unit doesn't share these): %, %, g/s, L/h. */
+    volatile double engLoad = Double.NaN, throttle = Double.NaN, airGs = Double.NaN, fuelLh = Double.NaN;
+    /** True when fuelLh is worked out from airflow rather than read from the engine's own fuel rate. */
+    volatile boolean fuelFromAir;
     /** Largest pitch / roll seen since the last "Set level here" (either direction). */
     volatile double maxPitch = Double.NaN, maxRoll = Double.NaN;
     volatile boolean tiltSensor, gpsFix;
@@ -110,6 +114,9 @@ final class Car {
         rangeInM = prefs.getBoolean("range.m", false);
         for (Trip t : trips) t.load(prefs);
         demoTrips();
+        sprint.load(prefs);
+        peaks.since = System.currentTimeMillis();
+        demoPerf();
         obd = new Obd(obdForTests != null ? obdForTests : new Obd.BtConnector());
         obd.use(prefs.getString("obd.addr", null));
     }
@@ -137,6 +144,46 @@ final class Car {
     private int lastIgn = -1;
 
     Trip[] trips() { return demo ? demo3 : trips; }
+
+    // ------------------------------------------------------------------ perf (acceleration timer, peaks)
+    final Sprint sprint = new Sprint();
+    final Sprint.Peaks peaks = new Sprint.Peaks();
+    private final Sprint demoSprint = new Sprint();
+    private final Sprint.Peaks demoPeaks = new Sprint.Peaks();
+    Sprint sprint() { return demo ? demoSprint : sprint; }
+    Sprint.Peaks peaks() { return demo ? demoPeaks : peaks; }
+
+    private void demoPerf() {
+        long now = System.currentTimeMillis();
+        double[][] v = {{4.1, 3.9}, {8.3, 7.9}, {5.6, 5.6}};
+        for (int i = 0; i < 3; i++) { demoSprint.last[i] = v[i][0]; demoSprint.best[i] = v[i][1]; demoSprint.lastAt[i] = now - 600000; }
+        demoSprint.lastWasBest[2] = true;
+        demoPeaks.note(147, 5420, 1.12, 96, 108, 52);
+        demoPeaks.since = now - 41 * 60000L;
+    }
+
+    /** Start the peaks again (the driver's Reset button). */
+    void resetPeaks() { if (!demo) peaks.reset(System.currentTimeMillis()); }
+    void resetSprintBest() {
+        if (demo) return;
+        sprint.resetBest();
+        SharedPreferences.Editor e = prefs.edit(); sprint.save(e); e.apply();
+    }
+
+    /** L/100 km from fuel flow (L/h) and speed, or NaN when too slow for it to mean anything. */
+    static double litresPer100(double fuelLh, double kmh) {
+        if (Double.isNaN(fuelLh) || Double.isNaN(kmh) || kmh < 5 || fuelLh < 0) return Double.NaN;
+        return sane(fuelLh / kmh * 100.0, 0, 99);
+    }
+
+    private void readEngine() {
+        engLoad = sane(obd.value(Elm.PID_LOAD), 0, 100);
+        throttle = sane(obd.value(Elm.PID_THROTTLE), 0, 100);
+        airGs = sane(obd.value(Elm.PID_MAF), 0, 655);
+        double rate = sane(obd.value(Elm.PID_FUEL_RATE), 0, 100);
+        fuelFromAir = Double.isNaN(rate);
+        fuelLh = fuelFromAir ? sane(Elm.litresPerHourFromAir(airGs), 0, 100) : rate;
+    }
 
     private void demoTrips() {
         long now = System.currentTimeMillis();
@@ -307,6 +354,7 @@ final class Car {
         frontTq = sane(intToD(aptiv.live(F_TQ_FRONT)), 0, 100);
         rearTq = sane(intToD(aptiv.live(F_TQ_REAR)), 0, 100);
         if (!Double.isNaN(sp) || !Double.isNaN(rpm) || gearSel >= 0 || !Double.isNaN(frontTq)) lastData = System.currentTimeMillis();
+        sprint.step(System.currentTimeMillis(), speedKmh);
         readSlots(false);
         if (!slow) return;
 
@@ -348,6 +396,9 @@ final class Car {
         }
         readClimate();
         readSlots(true);
+        readEngine();
+        peaks.note(speedKmh, rpm, slot[4], slot[0], slot[1], slot[2]);
+        if (sprint.dirty) { SharedPreferences.Editor e = prefs.edit(); sprint.save(e); e.apply(); }
         if (!Double.isNaN(outsideC) || !Double.isNaN(odoKm)) lastData = System.currentTimeMillis();
         try { stepTrips(System.currentTimeMillis()); } catch (Throwable t) { Log.w(Pal.TAG, "trip: " + t); }
     }
@@ -616,6 +667,8 @@ final class Car {
         for (int i = 0; i < 4; i++) { tyreBar[i] = tp[i]; tyreC[i] = tt[i]; tyreRaw[i] = (int) (tp[i] * 100000); }
         slot[0] = 92; slot[1] = 104; slot[2] = 47; slot[3] = 71;
         slot[4] = 0.8 + 0.4 * Math.sin(t / 3.0); slot[5] = 14.1;
+        engLoad = 46 + 18 * Math.sin(t / 3.0); throttle = 31 + 15 * Math.sin(t / 3.0);
+        airGs = 24 + 9 * Math.sin(t / 3.0); fuelLh = Elm.litresPerHourFromAir(airGs); fuelFromAir = true;
         hvacPower = 1; ac = 1; auto = 1; recirc = 0; dual = 1; frontDef = 0; rearDef = 0;
         tDriver = 21.5; tPass = 22.0; fan = 3; seatHeatD = 1; seatHeatP = 0; seatVentD = 0; seatVentP = 0; wheelHeat = 0;
         altM = 1386; altIsMsl = true; headingDeg = 38; gpsFix = true; gpsSpeedKmh = speedKmh;

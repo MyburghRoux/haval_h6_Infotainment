@@ -1,0 +1,108 @@
+package com.haval.h6dash;
+
+import android.graphics.Canvas;
+import android.graphics.RectF;
+
+import java.text.SimpleDateFormat;
+import java.util.Date;
+import java.util.Locale;
+
+/**
+ * "Perf": acceleration times (0–60, 0–100, 80–120 km/h) worked out from the car's speed, the
+ * highest readings since the last reset, and engine load, throttle and fuel flow from the OBD
+ * dongle. Right-hand drive: the timers, which matter at a glance, sit on the driver's side.
+ */
+final class PerfPage extends Page {
+    private final Car car;
+    private final Runnable askResetBest;
+    private final RectF bestBtn = new RectF(), peaksBtn = new RectF();
+
+    PerfPage(Car car, Runnable askResetBest) { super("Perf"); this.car = car; this.askResetBest = askResetBest; }
+
+    @Override boolean tap(float x, float y) {
+        if (bestBtn.contains(x, y) && askResetBest != null) { askResetBest.run(); return true; }
+        if (peaksBtn.contains(x, y)) { car.resetPeaks(); return true; }
+        return false;
+    }
+
+    @Override void draw(Canvas c, Draw d, Car car) {
+        float top = 80, bot = 624;
+        long now = System.currentTimeMillis();
+        timers(c, d, 1240, top, 640, bot - top, now);
+        peaks(c, d, 648, top, 576, bot - top);
+        engine(c, d, 40, top, 592, bot - top);
+    }
+
+    private void timers(Canvas c, Draw d, float x, float top, float w, float h, long now) {
+        Sprint s = car.sprint();
+        d.card(c, x, top, w, h, "ACCELERATION", car.demo ? "demo values" : "from the car's speed", Pal.AMB);
+        for (int e = 0; e < 3; e++) {
+            float y = top + 64 + e * 128;
+            double live = car.demo ? Double.NaN : s.running(e, now);
+            boolean timing = !Double.isNaN(live);
+            boolean fresh = s.lastAt[e] > 0 && now - s.lastAt[e] < 10 * 60000L;
+            if (timing) d.rect(c, x + 14, y - 6, w - 28, 118, 16, Pal.AMB_ROW);
+            d.text(c, x + 24, y + 36, Sprint.NAMES[e], 22, Pal.TEXT, Draw.MED, Draw.L);
+            d.text(c, x + 24, y + 66, car.demo ? "demo" : s.status(e), 15, timing ? Pal.AMB2 : Pal.DIM, Draw.MED, Draw.L);
+            double big = timing ? live : s.last[e];
+            d.text(c, x + w - 24, y + 62, Sprint.secs(big), 56, Double.isNaN(big) ? Pal.FAINT : timing ? Pal.AMB2 : Pal.TEXT, Draw.LIGHT, Draw.R);
+            String sub = "best " + Sprint.secs(s.best[e]);
+            if (!timing && fresh && s.lastWasBest[e]) sub = "new best";
+            else if (!timing && !Double.isNaN(s.last[e])) sub = "last run · " + sub;
+            d.text(c, x + w - 24, y + 94, sub, 15, "new best".equals(sub) ? Pal.GREEN : Pal.DIM, Draw.MED, Draw.R);
+            if (e < 2) d.line(c, x + 24, y + 116, x + w - 24, y + 116, Pal.EDGE, 1);
+        }
+        d.button(c, x + 24, top + h - 80, w - 48, 56, "Reset best times", false, bestBtn);
+    }
+
+    private void peaks(Canvas c, Draw d, float x, float top, float w, float h) {
+        Sprint.Peaks p = car.peaks();
+        d.card(c, x, top, w, h, "PEAKS", p.since == 0 ? null : "since " + since(p.since), 0);
+        for (int i = 0; i < Sprint.Peaks.NAMES.length; i++) {
+            float y = top + 64 + i * 62;
+            String v = p.text(i);
+            d.text(c, x + 24, y + 30, Sprint.Peaks.NAMES[i], 18, Pal.DIM, Draw.MED, Draw.L);
+            float uw = d.width(Sprint.Peaks.UNITS[i], 15, Draw.MED);
+            d.text(c, x + w - 24, y + 30, Sprint.Peaks.UNITS[i], 15, Pal.DIM, Draw.MED, Draw.R);
+            d.text(c, x + w - 32 - uw, y + 32, v, 28, Draw.DASH.equals(v) ? Pal.FAINT : Pal.TEXT, Draw.REG, Draw.R);
+            d.line(c, x + 24, y + 48, x + w - 24, y + 48, Pal.EDGE, 1);
+        }
+        d.button(c, x + 24, top + h - 80, w - 48, 56, "Reset peaks", false, peaksBtn);
+    }
+
+    private void engine(Canvas c, Draw d, float x, float top, float w, float h) {
+        boolean dongle = car.obd.address() != null;
+        String sub = car.demo ? "demo values" : !dongle ? "needs the OBD dongle" : car.obd.state == Obd.LIVE ? "OBD" : "OBD waiting";
+        d.card(c, x, top, w, h, "ENGINE", sub, 0);
+        double kmh = car.speedOrGps();
+        double per100 = Car.litresPer100(car.fuelLh, kmh);
+        String approx = car.fuelFromAir ? "≈ " : "";
+        String[] lab = {"Engine load", "Throttle", "Airflow", "Fuel flow", "Economy now"};
+        String[] val = {Draw.f0(car.engLoad), Draw.f0(car.throttle), Draw.f1(car.airGs),
+                Double.isNaN(car.fuelLh) ? Draw.DASH : approx + Draw.f1(car.fuelLh),
+                Double.isNaN(per100) ? Draw.DASH : approx + Draw.f1(per100)};
+        String[] unit = {"%", "%", "g/s", "L/h", "L/100 km"};
+        double[] bar = {car.engLoad, car.throttle, Double.NaN, Double.NaN, Double.NaN};
+        for (int i = 0; i < lab.length; i++) {
+            float y = top + 64 + i * 74;
+            d.text(c, x + 24, y + 30, lab[i], 18, Pal.DIM, Draw.MED, Draw.L);
+            float uw = d.width(unit[i], 15, Draw.MED);
+            d.text(c, x + w - 24, y + 30, unit[i], 15, Pal.DIM, Draw.MED, Draw.R);
+            d.text(c, x + w - 32 - uw, y + 32, val[i], 30, Draw.DASH.equals(val[i]) ? Pal.FAINT : Pal.TEXT, Draw.REG, Draw.R);
+            if (i < 2) d.bar(c, x + 24, y + 48, w - 48, 8, Double.isNaN(bar[i]) ? Double.NaN : bar[i] / 100.0, Pal.AMB);
+            else d.line(c, x + 24, y + 52, x + w - 24, y + 52, Pal.EDGE, 1);
+        }
+        String foot;
+        if (car.demo) foot = "Made-up numbers while demo data is on.";
+        else if (!dongle) foot = "Choose a Bluetooth OBD dongle on All data to fill these.";
+        else if (Double.isNaN(per100) && !Double.isNaN(car.fuelLh)) foot = "Economy shows above 5 km/h.";
+        else foot = car.fuelFromAir ? "≈ fuel worked out from airflow." : "Fuel from the engine's own fuel rate.";
+        d.text(c, x + 24, top + h - 30, foot, 14, Pal.FAINT, Draw.MED, Draw.L);
+    }
+
+    private static String since(long t) {
+        Date s = new Date(t);
+        boolean today = new SimpleDateFormat("yyyyMMdd", Locale.US).format(s).equals(new SimpleDateFormat("yyyyMMdd", Locale.US).format(new Date()));
+        return new SimpleDateFormat(today ? "HH:mm" : "d MMM", Locale.US).format(s);
+    }
+}

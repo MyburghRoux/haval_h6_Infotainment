@@ -170,7 +170,7 @@ public class LiveTest {
         assertEquals(100.0, car.speedKmh, 0.1);
 
         new File(OUT).mkdirs();
-        for (int tab = 0; tab < 7; tab++) {
+        for (int tab = 0; tab < 8; tab++) {
             a.onTab(tab);
             View root = a.getWindow().getDecorView();
             root.measure(View.MeasureSpec.makeMeasureSpec(1920, View.MeasureSpec.EXACTLY), View.MeasureSpec.makeMeasureSpec(720, View.MeasureSpec.EXACTLY));
@@ -428,7 +428,7 @@ public class LiveTest {
         pump(6500);
         assertNotEquals("LIVE", car.sourceLabel());
         assertTrue(Double.isNaN(car.speedKmh));
-        for (int tab = 0; tab < 7; tab++) { ac.get().onTab(tab); pump(300); }
+        for (int tab = 0; tab < 8; tab++) { ac.get().onTab(tab); pump(300); }
         for (ShadowLog.LogItem it : ShadowLog.getLogs()) {
             if (!"H6Dash".equals(it.tag)) continue;
             assertFalse(it.msg, it.msg.startsWith("poll: ") || it.msg.startsWith("ui: ") || it.msg.startsWith("draw "));

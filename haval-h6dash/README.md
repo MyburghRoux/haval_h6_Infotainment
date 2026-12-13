@@ -1,8 +1,8 @@
 # haval-h6dash — H6 Dash
 
 A native, read-only dashboard for the 2021 Haval H6 head unit (APTIV gwmv3,
-Android 9, 1920×720). Seven tabs, laid out for right-hand drive (the driver's
-information sits on the right): **Drive, Trip, Trail, Climate, Camera, Vehicle, All data**.
+Android 9, 1920×720). Eight tabs, laid out for right-hand drive (the driver's
+information sits on the right): **Drive, Trip, Trail, Climate, Camera, Vehicle, All data, Perf**.
 
 It matches the approved concept screens in `concepts/full-set/`.
 
@@ -45,7 +45,7 @@ Handy launch options:
 ```bash
 adb shell am start -n com.haval.h6dash/.MainActivity --ez demo true    # made-up data, to see the layout
 adb shell am start -n com.haval.h6dash/.MainActivity --ez demo false   # back to live data
-adb shell am start -n com.haval.h6dash/.MainActivity --ei tab 1        # open on a tab (0 = Drive, 1 = Trip … 6 = All data)
+adb shell am start -n com.haval.h6dash/.MainActivity --ei tab 1        # open on a tab (0 = Drive, 1 = Trip … 6 = All data, 7 = Perf)
 ```
 
 To build from source instead: `bash deploy.sh <car-ip>` (Gradle, same setup as
@@ -129,6 +129,38 @@ Fuel used comes from the fuel gauge's drops, times the tank size the car reports
 if it doesn't, marked with ≈). The gauge moves in steps, so average economy only shows after
 20 km and 2 L. Treat it as a guide, not the cluster's figure. The trips are kept when the app closes.
 
+## Perf
+
+The Perf tab (last in the bar, so the other tab numbers didn't change) has three cards.
+
+- **Acceleration** (right, the driver's side): 0–60 and 0–100 km/h from a standstill, and
+  80–120 km/h rolling. The app times them from the car's own speed, which it reads four times
+  a second, and works out the moment each speed was passed from the readings either side. Expect
+  them to be right to about a tenth of a second, not to the hundredth a timing box gives.
+  - 0–60 and 0–100: stop fully (the line says "ready: go when you like"), then go. The clock
+    starts as the car passes 1 km/h.
+  - 80–120: be below 80 ("ready: speed up through 80"), then accelerate through it.
+  - A run is dropped if the speed falls 5 km/h below its best so far (you lifted off), stops
+    climbing for 3 s (you settled at a cruise), takes over 30 s, or the speed stops coming in
+    for 2 s. While a run is going its row turns amber with the
+    clock running.
+  - The last time and the best time are kept when the app closes. **Reset best times** clears them
+    (parked only, and it asks first).
+  - The car's speed signal can lag a little behind GPS; the times are still fine for comparing
+    one run against another on this car.
+- **Peaks** (middle): top speed, highest rpm, most boost, hottest coolant, oil and intake air
+  since the last **Reset peaks** (or since the app started). Boost and the temperatures show once
+  their gauges have a source (the car, a slot you assigned, or the OBD dongle).
+- **Engine** (left): engine load, throttle, airflow, fuel flow and economy right now. The head
+  unit doesn't share these, so they come from the OBD dongle only (see below); without one the
+  card says so. Fuel flow comes from the engine's own fuel rate (PID 5E) when it answers, else it
+  is worked out from airflow (PID 10) for petrol at 14.7:1, marked ≈ (reads a little low at full
+  throttle, where the engine runs richer). Economy shows above 5 km/h.
+
+Nothing on this tab is sent to the car. Renders: renders/live-perf.png (after a launch),
+renders/live-perf-timing.png (mid-run), renders/live-obd-perf.png (engine card from a dongle),
+renders/demo-7.png.
+
 ## Night look
 
 At night the screen goes black with an ice-blue accent (concept D), so the OLED panel isn't
@@ -151,12 +183,24 @@ If the head unit never shows coolant, boost or the others, a cheap Bluetooth ELM
    Search for a new dongle. If the car asks for a PIN, it's usually 1234 or 0000.
 3. The line under the button says what it's doing, and which gauges it's giving.
 
-What it reads (standard OBD mode 01 only): coolant (PID 05), manifold pressure (0B, turned
+What it reads (standard OBD mode 01): coolant (PID 05), manifold pressure (0B, turned
 into boost against the outside pressure, from PID 33 or else the car's own barometer),
 intake air (0F), module voltage (42) and engine oil (5C, which many cars don't answer).
 The car's own value always wins; the dongle only fills a gauge the car leaves empty, and
-Drive marks those with a small OBD. Nothing else is sent: fault-code clearing and every other
-OBD mode is refused in the code before it reaches the dongle (see Elm.java and ObdTest).
+Drive marks those with a small OBD. For the Perf tab it also reads engine load (04),
+throttle (11), airflow (10) and fuel rate (5E), each only if the engine says it has it.
+
+**Fault codes.** If the engine light comes on, tap **Read fault codes** on the OBD card
+(parked, ignition on). The app asks once for the stored codes (OBD mode 03) and the pending
+ones (mode 07), and lists them under the button with a plain meaning for the common standard
+codes (P0301 "misfire on cylinder 1", P0420 "catalytic converter below threshold"…); others say
+which system they belong to, and whether they're a standard code or one of GWM's own. The codes
+also go into the Save report file. Look a GWM-specific code (P1xxx, U1xxx…) up in a workshop
+tool or with the dealer.
+
+The app can't clear codes. Modes 03 and 07 only report; mode 04 (clear codes and reset the
+engine's readiness tests), mode 08 (run a test) and every other mode are refused in the code
+before anything reaches the dongle (see Elm.java and ObdTest).
 
 Not yet tried on the H6: whether this head unit's Bluetooth lets apps open a serial link
 (it's built for phones), and which PIDs GWM's engine computer answers. Bluetooth LE-only
@@ -237,7 +281,7 @@ gauge instead of pitch, the IMU is mounted turned, so use **Swap axes**.
 - `renders/`: each tab rendered at 1920×720: `demo-*` (demo data), `nocar-*` (no car),
   `live-*` (a simulated car feeding real values through the app's read path) and
   `stress-*` (garbage values, which should show as "—") and `night-*` (the night look).
-- `tools/render-test/`: the 51 off-car tests behind those renders; see its README.
+- `tools/render-test/`: the 59 off-car tests behind those renders; see its README.
 - `concepts/full-set/`: the six approved concept screens.
 - `RESEARCH.md`: related projects and what's useful from them.
 

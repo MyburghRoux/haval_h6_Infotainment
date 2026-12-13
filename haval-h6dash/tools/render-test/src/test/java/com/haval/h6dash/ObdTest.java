@@ -42,6 +42,8 @@ public class ObdTest {
         final List<String> sent = Collections.synchronizedList(new ArrayList<String>());
         final Map<Integer, String> pids = new HashMap<Integer, String>();
         volatile boolean carOn = true, dead, closed;
+        /** Answers to the fault-code reads: none stored, none pending (CAN, headers off). */
+        volatile String dtc03 = "43 00", dtc07 = "47 00";
         private String pending = "";
         FakeElm() {
             pids.put(0x05, "7B");      // 83 °C
@@ -63,6 +65,8 @@ public class ObdTest {
             else if (c.equals("ATDPN")) pending = "A6";
             else if (c.startsWith("AT")) pending = "OK";
             else if (!carOn) pending = c.equals("0100") ? "SEARCHING...\rUNABLE TO CONNECT" : "NO DATA";
+            else if (c.equals("03")) pending = dtc03;
+            else if (c.equals("07")) pending = dtc07;
             else if (c.equals("0100") || c.equals("0120") || c.equals("0140")) {
                 int base = Integer.parseInt(c.substring(2), 16);
                 Set<Integer> have = new HashSet<Integer>(pids.keySet());
@@ -92,8 +96,9 @@ public class ObdTest {
     @After public void reset() { Car.obdForTests = null; android.car.Car.available = false; }
 
     @Test public void onlyReadCommands() {
-        for (String ok : new String[]{"ATZ", "ATE0", "ATSP0", "ATDPN", "0100", "0105", "01 0C", "015C", "0142"}) assertTrue(ok, Elm.allowed(ok));
-        for (String no : new String[]{"04", "0400", "03", "0300", "08", "0801", "09", "0902", "2E", "2EF190", "1003", "3101", "ATMA",
+        // 03 and 07 read the fault codes (stored, pending); they report and change nothing.
+        for (String ok : new String[]{"ATZ", "ATE0", "ATSP0", "ATDPN", "0100", "0105", "01 0C", "015C", "0142", "03", "07"}) assertTrue(ok, Elm.allowed(ok));
+        for (String no : new String[]{"04", "0400", " 04 ", "0300", "0700", "0A", "08", "0801", "09", "0902", "2E", "2EF190", "1003", "3101", "ATMA",
                 "ATSH7E0", "ATWS", "AT PP 00 SV 01", "01051", "010", "", null, "ATZ\r0400"}) assertFalse(String.valueOf(no), Elm.allowed(no));
         assertEquals("0105", Elm.pidCmd(5));
         assertEquals("015C", Elm.pidCmd(0x5C));
@@ -241,6 +246,7 @@ public class ObdTest {
         root.layout(0, 0, 1920, 720);
         Bitmap bm = Bitmap.createBitmap(1920, 720, Bitmap.Config.ARGB_8888);
         root.draw(new Canvas(bm));
+        new File(OUT).mkdirs();
         try (FileOutputStream fo = new FileOutputStream(new File(OUT, "live-obd.png"))) { bm.compress(Bitmap.CompressFormat.PNG, 100, fo); }
         // All data says where it comes from
         a.onTab(6);
@@ -261,6 +267,153 @@ public class ObdTest {
         ac.pause().stop();
         assertEquals(Obd.OFF, car.obd.state);
         ac.destroy();
+        for (String c : new ArrayList<String>(fc.elm.sent)) assertTrue(c, Elm.allowed(c));
+    }
+
+    /** Fault-code answers as ELM327 dongles give them, on CAN and older cars. */
+    @Test public void readsFaultCodeAnswers() {
+        assertEquals("P0301", Elm.codeText(0x03, 0x01));
+        assertEquals("C0035", Elm.codeText(0x40, 0x35));
+        assertEquals("B1A2F", Elm.codeText(0x9A, 0x2F));
+        assertEquals("U0100", Elm.codeText(0xC1, 0x00));
+        // CAN, one control unit: count byte, then two codes
+        assertEquals(Arrays.asList("P0301", "P0420"), Elm.codes(Elm.clean("43 02 03 01 04 20 \r\r>"), "03", true));
+        // CAN, nothing stored: an empty list, not "no answer"
+        assertEquals(Collections.emptyList(), Elm.codes(Elm.clean("43 00\r>"), "03", true));
+        // CAN, two control units answer on separate lines; the same code twice is listed once
+        assertEquals(Arrays.asList("P0171", "P0700", "U0100"), Elm.codes(Elm.clean("43 02 01 71 07 00\r43 02 C1 00 01 71\r>"), "03", true));
+        // CAN, a multi-frame answer (more than two codes): byte count line, then numbered frames
+        assertEquals(Arrays.asList("P0133", "P0234", "P0301", "P0420"),
+                Elm.codes(Elm.clean("00A\r0: 43 04 01 33 02 34\r1: 03 01 04 20 00 00\r>"), "03", true));
+        // older protocols: no count byte, three codes a line, padded with zeros
+        assertEquals(Arrays.asList("P0300", "P0128"), Elm.codes(Elm.clean("43 03 00 01 28 00 00\r>"), "03", false));
+        // pending codes answer with 47
+        assertEquals(Arrays.asList("P0456"), Elm.codes(Elm.clean("47 01 04 56\r>"), "07", true));
+        assertNull("a 43 answer isn't a pending answer", Elm.codes(Elm.clean("43 01 04 56\r>"), "07", true));
+        assertNull(Elm.codes(Elm.clean("NO DATA\r>"), "03", true));
+        assertNull(Elm.codes(Elm.clean("?\r>"), "03", true));
+        assertNull(Elm.codes(null, "03", true));
+        assertTrue(Elm.isCan("A6")); assertTrue(Elm.isCan("6")); assertTrue(Elm.isCan("A9"));
+        assertFalse(Elm.isCan("A3")); assertFalse(Elm.isCan("5")); assertFalse(Elm.isCan(""));
+        assertEquals("misfire on cylinder 1", Elm.codeMeaning("P0301"));
+        assertEquals("engine or gearbox, GWM's own code", Elm.codeMeaning("P1A00"));
+        assertEquals("network between modules, standard code", Elm.codeMeaning("U0401"));
+        // engine detail for the Perf tab
+        assertEquals(50.196, Elm.decode(Elm.PID_LOAD, new int[]{128}), 1e-3);
+        assertEquals(100, Elm.decode(Elm.PID_THROTTLE, new int[]{255}), 1e-9);
+        assertEquals(25.6, Elm.decode(Elm.PID_MAF, new int[]{0x0A, 0x00}), 1e-9);
+        assertEquals(12.8, Elm.decode(Elm.PID_FUEL_RATE, new int[]{0x01, 0x00}), 1e-9);
+        assertEquals(8.41, Elm.litresPerHourFromAir(25.6), 0.01);
+        assertEquals(7.0, Car.litresPer100(7.0, 100), 1e-9);
+        assertTrue("too slow for L/100 km", Double.isNaN(Car.litresPer100(1.2, 3)));
+    }
+
+    /** Fault codes are read only when asked, with 03 and 07, never 04; engine PIDs fill in alongside. */
+    @Test public void faultCodesOnRequest() throws Exception {
+        final FakeConnector fc = new FakeConnector();
+        fc.elm.pids.put(0x04, "80");      // load 50 %
+        fc.elm.pids.put(0x11, "40");      // throttle 25 %
+        fc.elm.pids.put(0x10, "0A 00");   // 25.6 g/s
+        fc.elm.dtc03 = "43 02 03 01 04 20";
+        fc.elm.dtc07 = "47 01 01 71";
+        final Obd obd = new Obd(fc);
+        obd.requestCodes();
+        assertEquals("no dongle: says so at once", Obd.DTC_FAILED, obd.dtcState);
+        obd.use("00:1D:A5:68:98:8B");
+        obd.start();
+        waitFor(() -> obd.state == Obd.LIVE && !Double.isNaN(obd.value(Elm.PID_MAF)), 8000);
+        assertEquals(50.196, obd.value(Elm.PID_LOAD), 1e-3);
+        assertEquals(25.098, obd.value(Elm.PID_THROTTLE), 1e-3);
+        assertEquals(25.6, obd.value(Elm.PID_MAF), 1e-9);
+        Thread.sleep(1500);
+        assertFalse("codes aren't read until asked", fc.elm.sent.contains("03"));
+        obd.requestCodes();
+        assertEquals(Obd.DTC_WAITING, obd.dtcState);
+        waitFor(() -> obd.dtcState == Obd.DTC_DONE, 8000);
+        assertEquals(Obd.DTC_DONE, obd.dtcState);
+        assertEquals(Arrays.asList("P0301", "P0420"), obd.dtcStored);
+        assertEquals(Arrays.asList("P0171"), obd.dtcPending);
+        String t = obd.codesText();
+        assertTrue(t, t.contains("Stored: P0301 (misfire on cylinder 1); P0420"));
+        assertTrue(t, t.contains("Pending: P0171 (fuel mix too lean (bank 1))"));
+        int n03 = Collections.frequency(new ArrayList<String>(fc.elm.sent), "03");
+        Thread.sleep(2500);
+        assertEquals("read once per request", n03, Collections.frequency(new ArrayList<String>(fc.elm.sent), "03"));
+        // a clean car
+        fc.elm.dtc03 = "43 00"; fc.elm.dtc07 = "47 00";
+        obd.requestCodes();
+        waitFor(() -> obd.dtcState == Obd.DTC_DONE, 8000);
+        assertEquals("No fault codes stored or pending.", obd.codesText());
+        obd.stop();
+        for (String c : new ArrayList<String>(fc.elm.sent)) {
+            assertTrue(c, Elm.allowed(c));
+            assertFalse("never clears codes", c.startsWith("04"));
+        }
+    }
+
+    /** In the app: the Perf tab shows the dongle's engine detail; All data reads the codes on a tap, parked. */
+    @Test public void perfTabAndCodeButton() throws Exception {
+        android.car.Car.available = true;
+        CarPropertyManager.VALUES.clear();
+        AptivCarSettingFunction.VALUES.clear();
+        AptivCarHvacFunction.VALUES.clear();
+        AptivCarSettingFunction.initFailures = 0;
+        AptivCarSettingFunction.GEAR = null;
+        AptivCarSettingFunction.STATES.clear();
+        AptivCarSettingFunction.dead = false;
+        CarPropertyManager.put(Car.P_SPEED, 0, 0f);             // parked
+        CarPropertyManager.put(Car.P_RPM, 0, 800f);
+        CarPropertyManager.put(Car.P_GEAR_SEL, 0, 4);
+        CarPropertyManager.put(Car.P_ODO, 0, 61234f);
+        FakeConnector fc = new FakeConnector();
+        fc.elm.pids.put(0x04, "33");      // 20 %
+        fc.elm.pids.put(0x11, "26");      // 14.9 %
+        fc.elm.pids.put(0x10, "02 BC");   // 7.0 g/s
+        fc.elm.pids.put(0x5E, "00 1C");   // 1.4 L/h from the engine's own fuel rate
+        fc.elm.dtc03 = "43 01 04 20";
+        Car.obdForTests = fc;
+        Context ctx = RuntimeEnvironment.getApplication();
+        ctx.getSharedPreferences("h6dash", Context.MODE_PRIVATE).edit().putString("obd.addr", "00:1D:A5:68:98:8B").putString("obd.name", "OBDII").commit();
+        Intent i = new Intent().putExtra("demo", false).putExtra("tab", 7);
+        ActivityController<MainActivity> ac = Robolectric.buildActivity(MainActivity.class, i).setup();
+        MainActivity a = ac.get();
+        Car car = carOf(a);
+        long until = System.currentTimeMillis() + 20000;
+        while (System.currentTimeMillis() < until && Double.isNaN(car.fuelLh)) pump(200);
+        assertEquals(20, car.engLoad, 0.1);
+        assertEquals(7.0, car.airGs, 1e-9);
+        assertFalse("the engine's fuel rate wins over the airflow estimate", car.fuelFromAir);
+        assertEquals(1.4, car.fuelLh, 1e-9);
+        View root = a.getWindow().getDecorView();
+        root.measure(View.MeasureSpec.makeMeasureSpec(1920, View.MeasureSpec.EXACTLY), View.MeasureSpec.makeMeasureSpec(720, View.MeasureSpec.EXACTLY));
+        root.layout(0, 0, 1920, 720);
+        Bitmap bm = Bitmap.createBitmap(1920, 720, Bitmap.Config.ARGB_8888);
+        root.draw(new Canvas(bm));
+        new File(OUT).mkdirs();
+        try (FileOutputStream fo = new FileOutputStream(new File(OUT, "live-obd-perf.png"))) { bm.compress(Bitmap.CompressFormat.PNG, 100, fo); }
+        // All data: the button reads the codes and the line under it names them
+        a.onTab(6);
+        pump(600);
+        View btn = findText(a.getWindow().getDecorView(), "Read fault codes");
+        assertNotNull(btn);
+        btn.performClick();
+        View hit = null;
+        for (int k = 0; k < 40 && hit == null; k++) { pump(200); hit = findText(a.getWindow().getDecorView(), "Stored: P0420"); }
+        assertNotNull("All data names the stored code", hit);
+        assertTrue(((android.widget.TextView) hit).getText().toString().contains("catalytic converter"));
+        root.measure(View.MeasureSpec.makeMeasureSpec(1920, View.MeasureSpec.EXACTLY), View.MeasureSpec.makeMeasureSpec(720, View.MeasureSpec.EXACTLY));
+        root.layout(0, 0, 1920, 720);
+        bm = Bitmap.createBitmap(1920, 720, Bitmap.Config.ARGB_8888);
+        root.draw(new Canvas(bm));
+        try (FileOutputStream fo = new FileOutputStream(new File(OUT, "live-obd-codes.png"))) { bm.compress(Bitmap.CompressFormat.PNG, 100, fo); }
+        // while moving the button only says to wait
+        int before = Collections.frequency(new ArrayList<String>(fc.elm.sent), "03");
+        CarPropertyManager.put(Car.P_SPEED, 0, 60f);
+        pump(800);
+        btn.performClick();
+        pump(2500);
+        assertEquals("no read while moving", before, Collections.frequency(new ArrayList<String>(fc.elm.sent), "03"));
+        ac.pause().stop().destroy();
         for (String c : new ArrayList<String>(fc.elm.sent)) assertTrue(c, Elm.allowed(c));
     }
 }

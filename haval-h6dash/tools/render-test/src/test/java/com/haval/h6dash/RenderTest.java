@@ -32,7 +32,7 @@ public class RenderTest {
         i.putExtra("tab", 0);
         ActivityController<MainActivity> ac = Robolectric.buildActivity(MainActivity.class, i).setup();
         MainActivity a = ac.get();
-        for (int tab = 0; tab < 7; tab++) {
+        for (int tab = 0; tab < 8; tab++) {
             a.onTab(tab);
             for (int k = 0; k < 12; k++) { Thread.sleep(120); ShadowLooper.idleMainLooper(120, java.util.concurrent.TimeUnit.MILLISECONDS); }
             View root = a.getWindow().getDecorView();

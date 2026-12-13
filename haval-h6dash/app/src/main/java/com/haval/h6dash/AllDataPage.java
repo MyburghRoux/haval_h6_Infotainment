@@ -55,7 +55,7 @@ final class AllDataPage extends Page {
     private int listTries;
     private String reportPath;
     private long lastList;
-    private TextView tDemo, tChanged, tMark, tPitch, tRoll, tScan, count, tSwap, tReport, tObd, obdLine;
+    private TextView tDemo, tChanged, tMark, tPitch, tRoll, tScan, count, tSwap, tReport, tObd, obdLine, tCodes, codesLine;
     private LinearLayout slotsBox;
     private final Handler h = new Handler(Looper.getMainLooper());
     private volatile boolean shown, reading;
@@ -136,7 +136,7 @@ final class AllDataPage extends Page {
         sideBox.addView(ui.gap(1, 14));
 
         LinearLayout ob = ui.card("OBD DONGLE (BACKUP)");
-        TextView obHow = ui.text("A Bluetooth ELM327 dongle in the OBD port can fill coolant, oil, intake air, boost and battery volts when the car's own data doesn't have them. It only reads.",
+        TextView obHow = ui.text("A Bluetooth ELM327 dongle in the OBD port can fill coolant, oil, intake air, boost and battery volts when the car's own data doesn't have them, give the Perf tab engine load and fuel flow, and read fault codes. It only reads: it can't clear codes.",
                 14, Pal.FAINT, Draw.MED);
         obHow.setPadding(0, ui.px(10), 0, ui.px(8));
         ob.addView(obHow);
@@ -145,10 +145,16 @@ final class AllDataPage extends Page {
         tObd.setOnClickListener(new View.OnClickListener() { public void onClick(View v) {
             new ObdChooser(ctx, car, new Runnable() { public void run() { syncObd(); onPrefsChanged.run(); } }).show();
         }});
+        tCodes = toggle(r3, "Read fault codes");
+        tCodes.setOnClickListener(new View.OnClickListener() { public void onClick(View v) { readCodes(); } });
         ob.addView(r3);
         obdLine = ui.text("", 15, Pal.DIM, Draw.MED);
         obdLine.setPadding(0, ui.px(10), 0, 0);
         ob.addView(obdLine);
+        codesLine = ui.text("", 15, Pal.TEXT, Draw.MED);
+        codesLine.setPadding(0, ui.px(8), 0, 0);
+        codesLine.setVisibility(View.GONE);
+        ob.addView(codesLine);
         sideBox.addView(ob, new LinearLayout.LayoutParams(Ui.MATCH, Ui.WRAP));
         sideBox.addView(ui.gap(1, 14));
 
@@ -228,6 +234,25 @@ final class AllDataPage extends Page {
             s = b.append('.').toString();
         }
         obdLine.setText(s);
+        String codes = car.demo ? "" : car.obd.codesText();
+        codesLine.setText(codes);
+        codesLine.setVisibility(codes.isEmpty() ? View.GONE : View.VISIBLE);
+        boolean found = car.obd.dtcState == Obd.DTC_DONE && !(car.obd.dtcStored.isEmpty() && car.obd.dtcPending.isEmpty());
+        codesLine.setTextColor(found ? Pal.WARN2 : Pal.DIM);
+    }
+
+    /**
+     * Ask the dongle for the engine's fault codes (stored and pending). Parked only, like the other
+     * settings. Reads only: there is no way to clear them from this app.
+     */
+    private void readCodes() {
+        if (car.demo) return;
+        if (car.moving()) {
+            try { android.widget.Toast.makeText(ctx, "You can do this once the car is parked", android.widget.Toast.LENGTH_SHORT).show(); } catch (Throwable ignore) {}
+            return;
+        }
+        car.obd.requestCodes();
+        syncObd();
     }
 
     private void syncToggles() {
@@ -395,7 +420,10 @@ final class AllDataPage extends Page {
                 b.append("source: ").append(car.sourceLabel()).append(", ").append(car.gpsText()).append('\n');
                 b.append("OBD dongle: ").append(car.obd.address() == null ? "none" : car.obd.describe(car.obdName()) + ", protocol " + car.obd.protocol
                         + ", coolant " + r1(car.obd.value(Elm.PID_COOLANT)) + ", MAP " + r1(car.obd.value(Elm.PID_MAP)) + " kPa, intake " + r1(car.obd.value(Elm.PID_INTAKE))
-                        + ", oil " + r1(car.obd.value(Elm.PID_OIL)) + ", volts " + r1(car.obd.value(Elm.PID_VOLTS)) + ", baro " + r1(car.obd.value(Elm.PID_BARO))).append('\n');
+                        + ", oil " + r1(car.obd.value(Elm.PID_OIL)) + ", volts " + r1(car.obd.value(Elm.PID_VOLTS)) + ", baro " + r1(car.obd.value(Elm.PID_BARO))
+                        + ", load " + r1(car.obd.value(Elm.PID_LOAD)) + " %, throttle " + r1(car.obd.value(Elm.PID_THROTTLE)) + " %, airflow " + r1(car.obd.value(Elm.PID_MAF))
+                        + " g/s, fuel rate " + r1(car.obd.value(Elm.PID_FUEL_RATE)) + " L/h").append('\n');
+                if (car.obd.dtcState == Obd.DTC_DONE) b.append("OBD fault codes: stored ").append(car.obd.dtcStored).append(", pending ").append(car.obd.dtcPending).append('\n');
                 b.append("speed ").append(r1(car.speedKmh)).append(" km/h (car unit: ").append(car.speedUnitNote()).append("), GPS speed ").append(r1(car.gpsSpeedKmh)).append(" km/h, rpm ").append(r1(car.rpm)).append(", gear ").append(car.gearSel).append('/').append(car.gearCur)
                  .append(", drive mode ").append(car.driveMode).append(car.driveMode >= 0 ? " (" + car.modeName(car.driveMode) + ")" : "").append(", altitude ").append(r1(car.altM)).append(" m, baro ").append(r1(car.baroKpa)).append(" kPa")
                  .append(", pitch ").append(r1(car.pitch)).append(", roll ").append(r1(car.roll)).append('\n');

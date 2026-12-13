@@ -16,7 +16,7 @@ import java.util.ArrayList;
 import java.util.List;
 
 /**
- * H6 Dash. Seven tabs (Drive, Trip, Trail, Climate, Camera, Vehicle, All data) drawn
+ * H6 Dash. Eight tabs (Drive, Trip, Trail, Climate, Camera, Vehicle, All data, Perf) drawn
  * for the H6's 1920x720 screen. Reads the car only; never writes to it.
  */
 public class MainActivity extends Activity implements DashView.Host {
@@ -69,6 +69,8 @@ public class MainActivity extends Activity implements DashView.Host {
         pages.add(new CameraPage(this, car, launcher));
         pages.add(new VehiclePage(this, car, launcher));
         pages.add(new AllDataPage(this, car, new Runnable() { public void run() { dash.invalidate(); } }));
+        // Added after All data so the tab numbers used with --ei tab stay as they were.
+        pages.add(new PerfPage(car, new Runnable() { public void run() { askResetBest(); } }));
 
         root = new FrameLayout(this);
         root.setBackgroundColor(Pal.BG);
@@ -203,6 +205,21 @@ public class MainActivity extends Activity implements DashView.Host {
                     .setNegativeButton("Cancel", null)
                     .show();
         } catch (Throwable t) { Log.w(Pal.TAG, "ui: trip reset dialog: " + t); }
+    }
+
+    /** Reset button under the acceleration times: asks first, parked only. */
+    void askResetBest() {
+        if (car.demo || isFinishing()) return;
+        if (car.moving()) { parkedOnly(); return; }
+        try {
+            new android.app.AlertDialog.Builder(this, android.R.style.Theme_DeviceDefault_Dialog_Alert)
+                    .setTitle("Clear the best acceleration times?")
+                    .setPositiveButton("Clear", new android.content.DialogInterface.OnClickListener() {
+                        public void onClick(android.content.DialogInterface di, int which) { car.resetSprintBest(); dash.invalidate(); }
+                    })
+                    .setNegativeButton("Cancel", null)
+                    .show();
+        } catch (Throwable t) { Log.w(Pal.TAG, "ui: best times dialog: " + t); }
     }
 
     /** Day or night look, as the driver set it (or following the car's headlights). */
