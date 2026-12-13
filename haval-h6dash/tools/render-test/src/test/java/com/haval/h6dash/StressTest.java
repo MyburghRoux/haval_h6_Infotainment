@@ -109,7 +109,7 @@ public class StressTest {
         if (!okOrNaN(car.fan, 0, 10)) bad.append(" fan=").append(car.fan);
 
         new File(OUT).mkdirs();
-        for (int tab = 0; tab < 7; tab++) {
+        for (int tab = 0; tab < 8; tab++) {
             a.onTab(tab);
             View root = a.getWindow().getDecorView();
             root.measure(View.MeasureSpec.makeMeasureSpec(1920, View.MeasureSpec.EXACTLY), View.MeasureSpec.makeMeasureSpec(720, View.MeasureSpec.EXACTLY));

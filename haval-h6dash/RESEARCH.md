@@ -122,6 +122,25 @@ from its public source; nothing copied.
 - UI ideas worth stealing later: tap the speed to switch to a performance view,
   a resettable "max power / max regen" meter, and red warning backgrounds.
 
+## What went into the app (2026-12-13)
+
+Three additions came out of the projects above. All read only.
+
+- **Perf tab: acceleration timer and peaks.** From CANdash's performance view and its
+  resettable max meters. Built only on what the H6 already gives reliably (speed four times
+  a second, rpm, the gauges), so it works without any new car signal.
+- **Engine load, throttle, airflow and fuel flow from the OBD dongle.** DSp gets its engine
+  data from an OBD-II adapter rather than the head unit, and the H6 doesn't name these signals
+  either. Standard mode-01 PIDs 04, 11, 10 and 5E cover them, so the existing dongle backup
+  reads them too and the Perf tab shows them.
+- **Reading fault codes (OBD modes 03 and 07).** Also from DSp, which lists fault codes among
+  what its adapter reads. Reading codes changes nothing in the engine computer; clearing them
+  (mode 04) stays refused in Elm.java.
+
+Left for later: service reminders (needs typing in an interval, which the app keeps to parked
+use), an altitude trace on Trail, and the MY GWM cloud data (locked, fuel) from the
+Home Assistant projects, which needs the phone app's account and a region that works.
+
 ## Not found
 
 - No public project that uses `aptiv.support.car` or the `com.gwmv3.*` apps on

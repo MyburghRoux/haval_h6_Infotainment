@@ -13,7 +13,9 @@ import java.util.UUID;
 /**
  * OBD backup over a Bluetooth ELM327 dongle (the common cheap "OBD2 Bluetooth" plug).
  * Fills coolant, engine oil, intake air, boost and battery voltage when the car's own
- * head-unit data doesn't have them. Only mode 01 "current data" requests are sent (see Elm).
+ * head-unit data doesn't have them, and gives engine load, throttle and fuel flow to the Perf
+ * tab. Only mode 01 "current data" requests are sent, plus the fault-code reads (modes 03 and
+ * 07) when the driver asks for them; nothing that clears codes (see Elm).
  * Runs on its own thread, only while the app is on screen and a dongle has been chosen.
  */
 final class Obd {
@@ -36,6 +38,57 @@ final class Obd {
     volatile int state = OFF;
     volatile String protocol = "";
     volatile String error = "";
+
+    // ---- fault codes: read once when asked, on the dongle's own thread ----
+    static final int DTC_NONE = 0, DTC_WAITING = 1, DTC_DONE = 2, DTC_FAILED = 3;
+    volatile int dtcState = DTC_NONE;
+    volatile java.util.List<String> dtcStored = java.util.Collections.emptyList(), dtcPending = java.util.Collections.emptyList();
+    volatile long dtcAt;
+    private volatile boolean dtcWanted;
+
+    /** Ask for the fault codes. They are read in the next round, if the car is answering. */
+    void requestCodes() {
+        if (address == null || !running) { dtcState = DTC_FAILED; return; }
+        dtcWanted = true;
+        dtcState = DTC_WAITING;
+    }
+
+    /** The fault-code result in words, for the All data tab. */
+    String codesText() {
+        switch (dtcState) {
+            case DTC_WAITING: return state == LIVE ? "Reading fault codes…" : "Fault codes: waiting for the car to answer (ignition on?)";
+            case DTC_FAILED: return "Fault codes: no answer. Choose a dongle and switch the ignition on, then try again.";
+            case DTC_DONE: {
+                java.util.List<String> st = dtcStored, pe = dtcPending;
+                if (st.isEmpty() && pe.isEmpty()) return "No fault codes stored or pending.";
+                StringBuilder b = new StringBuilder();
+                if (!st.isEmpty()) b.append("Stored: ").append(list(st));
+                if (!pe.isEmpty()) b.append(b.length() > 0 ? "\n" : "").append("Pending: ").append(list(pe));
+                return b.toString();
+            }
+            default: return "";
+        }
+    }
+
+    private static String list(java.util.List<String> codes) {
+        StringBuilder b = new StringBuilder();
+        for (String c : codes) b.append(b.length() > 0 ? "; " : "").append(c).append(" (").append(Elm.codeMeaning(c)).append(')');
+        return b.toString();
+    }
+
+    /** One fault-code read on the open link (both stored and pending). Runs on the dongle thread. */
+    private void readCodes(Link l) throws IOException {
+        dtcWanted = false;
+        boolean can = Elm.isCan(protocol);
+        java.util.List<String> st = Elm.codes(ask(l, Elm.STORED, 6000), Elm.STORED, can);
+        java.util.List<String> pe = Elm.codes(ask(l, Elm.PENDING, 6000), Elm.PENDING, can);
+        if (st == null && pe == null) { dtcState = DTC_FAILED; return; }
+        dtcStored = st == null ? java.util.Collections.<String>emptyList() : st;
+        dtcPending = pe == null ? java.util.Collections.<String>emptyList() : pe;
+        dtcAt = System.currentTimeMillis();
+        dtcState = DTC_DONE;
+        Log.i(Pal.TAG, "obd: fault codes stored " + dtcStored + " pending " + dtcPending);
+    }
     private final double[] val = new double[0x60];
     private final long[] at = new long[0x60];
     final boolean[] has = new boolean[0x61];
@@ -142,6 +195,7 @@ final class Obd {
             if (!hasKnown) {
                 String a = ask(l, "0100", 8000);   // the first request also finds the protocol
                 int[] b = Elm.data(a, 0x00, 4);
+                if (!alive(g)) return;   // stopped while that was on its way: leave the state as stop() set it
                 if (b == null) {   // dongle fine, car quiet (ignition off): keep asking
                     if (a.isEmpty() && ++quiet > 3) throw new IOException("the dongle stopped answering");
                     if (!a.isEmpty()) quiet = 0;
@@ -166,8 +220,12 @@ final class Obd {
                 if (read(l, pid)) got++;
             }
             if (has[Elm.PID_BARO] && round - lastBaro > 30000) { if (read(l, Elm.PID_BARO)) lastBaro = round; }
-            if (got > 0) { state = LIVE; quiet = 0; }
-            else if (++quiet >= 3) { state = NO_CAR; hasKnown = false; clearValues(); }
+            if (dtcWanted && alive(g)) readCodes(l);
+            synchronized (this) {   // same lock as stop(): a stop mid-round can't be undone here
+                if (!alive(g)) return;
+                if (got > 0) { state = LIVE; quiet = 0; }
+                else if (++quiet >= 3) { state = NO_CAR; hasKnown = false; clearValues(); }
+            }
             long spent = System.currentTimeMillis() - round;
             Thread.sleep(Math.max(100, 1000 - spent));
         }

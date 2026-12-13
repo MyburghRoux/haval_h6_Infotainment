@@ -134,7 +134,7 @@ public class ThemeTest {
         long until = System.currentTimeMillis() + 15000;
         while (System.currentTimeMillis() < until && !Pal.night) pump(200);
         assertTrue("dark once the night flag has been on a while", Pal.night);
-        for (int tab = 0; tab < 7; tab++) {
+        for (int tab = 0; tab < 8; tab++) {
             a.onTab(tab);
             pump(1200);
             shoot(a, "night-" + tab + ".png");

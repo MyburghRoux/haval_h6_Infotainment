@@ -7,3 +7,9 @@ keys/platform.pk8
 keys/platform.x509.pem
 .idea/
 build-linux/
+
+# Test setup (see tools/render-test/README.md): fetched or built locally, too big for git
+tools/render-test/android-all-28.jar
+tools/render-test/axstub.jar
+tools/render-test/cls/
+tools/render-test/target/
