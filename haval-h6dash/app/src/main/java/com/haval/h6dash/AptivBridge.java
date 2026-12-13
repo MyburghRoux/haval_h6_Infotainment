@@ -1,0 +1,222 @@
+package com.haval.h6dash;
+
+import android.content.Context;
+import android.os.Handler;
+
+import java.lang.reflect.Constructor;
+import java.lang.reflect.Method;
+import java.lang.reflect.Modifier;
+
+/**
+ * READ-ONLY bridge to the APTIV vendor API (aptiv.support.car.*), the same
+ * objects the car's own com.gwmv3.vehicle app builds. Only the get* methods
+ * are ever looked up; there are no setters in this class on purpose.
+ */
+final class AptivBridge {
+
+    private final Context ctx;
+    private volatile Object setting, hvac;
+    private Method mGetVal, mGetState, mHvacVal, mHvacState, mGear;
+    private volatile String status = "vendor API not started";
+    /** Set-temperature step index -> °C, built from the vendor's own converter when it has one. */
+    private volatile double[] tempByIdx;
+
+    AptivBridge(Context ctx) { this.ctx = ctx.getApplicationContext(); }
+
+    boolean ready() { return setting != null; }
+    boolean hvacReady() { return hvac != null; }
+    String status() { return status; }
+
+    /** Blocking (up to ~5 s); call off the UI thread. */
+    String connect() {
+        try {
+            Class<?> androidClientCls = Class.forName("aptiv.support.car.AndroidCarClient");
+            Class<?> aptivClientCls = Class.forName("aptiv.support.car.AptivCarClient");
+            final Class<?> settingCls = Class.forName("aptiv.support.car.AptivCarSettingFunction");
+            Class<?> hvacCls = null;
+            try { hvacCls = Class.forName("aptiv.support.car.AptivCarHvacFunction"); } catch (Throwable ignore) {}
+
+            final Object androidClient = androidClientCls.getConstructor(Context.class, Handler.class).newInstance(ctx, null);
+            final Object aptivClient = aptivClientCls.getConstructor(Context.class, Handler.class).newInstance(ctx, null);
+
+            Constructor<?> sc = settingCls.getConstructor(androidClientCls, aptivClientCls);
+            Throwable last = null;
+            Object s = null;
+            for (int attempt = 0; attempt < 12 && s == null; attempt++) {
+                try { Thread.sleep(400); } catch (InterruptedException ignore) {}
+                try {
+                    Object o = sc.newInstance(androidClient, aptivClient);
+                    settingCls.getMethod("initFunction").invoke(o);
+                    s = o;
+                } catch (Throwable t) { last = t; }
+            }
+            if (s == null) return status = "vendor API not ready" + (last != null ? ": " + CarBridge.why(last) : "");
+            mGetVal = settingCls.getMethod("getVehicleFunctionValue", int.class);
+            mGetState = settingCls.getMethod("getVehicleFunctionState", int.class);
+            // Gear as the stock GWM launcher reads it (0 P, 1 R, 2 N, 3 D, 4 M); absent on some firmware.
+            try { mGear = settingCls.getMethod("getVehicleGear"); } catch (Throwable ignore) { mGear = null; }
+            setting = s;
+
+            if (hvacCls != null) {
+                final Class<?> hc = hvacCls;
+                final Constructor<?> hcons = hc.getConstructor(androidClientCls, aptivClientCls);
+                // HVAC init can block until the first CAN frame: background it.
+                Thread th = new Thread(new Runnable() { public void run() {
+                    try {
+                        Object h = hcons.newInstance(androidClient, aptivClient);
+                        hc.getMethod("initFunction").invoke(h);
+                        mHvacVal = hc.getMethod("getHvacFunctionValue", int.class);
+                        mHvacState = hc.getMethod("getHvacFunctionState", int.class);
+                        hvac = h;
+                        tempByIdx = buildTempTable(hc, h);
+                    } catch (Throwable ignore) { }
+                }}, "aptiv-hvac-init");
+                th.setDaemon(true);
+                th.start();
+            }
+            return status = "vendor API ready";
+        } catch (ClassNotFoundException e) {
+            return status = "vendor API not on this device";
+        } catch (Throwable t) {
+            return status = "vendor API failed: " + CarBridge.why(t);
+        }
+    }
+
+    Integer value(int fn) { return call(mGetVal, setting, fn); }
+    Integer state(int fn) { return call(mGetState, setting, fn); }
+    Integer hvacValue(int fn) { return call(mHvacVal, hvac, fn); }
+
+    // State word (packed & 0xF0): 0x40 NORMAL, 0x10 NOT_ACCESSIBLE, 0x00 NOT_EXIST, 0x30 INITIALIZE,
+    // 0xF0 INVALID. Another H6 on this platform reads 0 with NOT_EXIST for diffs it doesn't have, and 0
+    // with NOT_ACCESSIBLE for axle torque, so a bare 0 there is not a real reading.
+    static final int ST_NORMAL = 0x40;
+    private volatile boolean stateWorks;
+    private final int[] stCache = new int[1024];
+    private final long[] stAt = new long[1024];
+
+    /**
+     * The value, or null when the car says it isn't valid. The state word is only trusted once the car
+     * has reported NORMAL for something, so firmware that leaves it at 0 or 1 everywhere still shows values.
+     */
+    Integer live(int fn) {
+        Integer v = value(fn);
+        if (v == null) return null;
+        Integer st = cachedState(fn);
+        if (st == null) return v;
+        boolean normal = (st & 0xF0) == ST_NORMAL;
+        if (normal) stateWorks = true;
+        return !stateWorks || normal ? v : null;
+    }
+
+    boolean stateWorks() { return stateWorks; }
+
+    /** Why a value isn't trusted, in words, or null when it is (or the car doesn't use state words). */
+    String stateNote(int fn) {
+        if (!stateWorks) return null;
+        Integer st = cachedState(fn);
+        if (st == null) return null;
+        switch (st & 0xF0) {
+            case ST_NORMAL: return null;
+            case 0x00: return "not on this car";
+            case 0x10: return "not available now";
+            case 0x30: return "starting up";
+            default: return "invalid";
+        }
+    }
+
+    private Integer cachedState(int fn) {
+        if (fn < 0 || fn >= stCache.length) return state(fn);
+        long now = android.os.SystemClock.uptimeMillis();
+        synchronized (stCache) {
+            if (stAt[fn] != 0 && now - stAt[fn] < 1000) return stCache[fn] == Integer.MIN_VALUE ? null : stCache[fn];
+        }
+        Integer st = state(fn);
+        synchronized (stCache) { stCache[fn] = st == null ? Integer.MIN_VALUE : st; stAt[fn] = now; }
+        return st;
+    }
+
+    /** 0 P, 1 R, 2 N, 3 D, 4 M, or null when the firmware has no such call or gives something else. */
+    Integer gear() {
+        Method m = mGear; Object t = setting;
+        if (m == null || t == null) return null;
+        try {
+            Object v = m.invoke(t);
+            int g = v instanceof Number ? ((Number) v).intValue() : -1;
+            return g >= 0 && g <= 4 ? g : null;
+        } catch (Throwable e) { return null; }
+    }
+    Integer hvacState(int fn) { return call(mHvacState, hvac, fn); }
+
+    /** °C for a set-temperature step index, from the vendor's converter; NaN when unknown. */
+    double tempForIndex(Integer idx) {
+        double[] t = tempByIdx;
+        if (t == null || idx == null || idx < 0 || idx >= t.length) return Double.NaN;
+        return t[idx];
+    }
+
+    boolean hasTempTable() { return tempByIdx != null; }
+
+    /**
+     * Asks AptivCarHvacFunction.toTemperatureValue(°C, unit) (a pure converter, it sends
+     * nothing to the car) for every half degree from 15 to 33 and inverts the answers.
+     * Kept only if it agrees with what FINDINGS saw on this car (18.0 °C = step 4) and
+     * the steps rise with the temperature; otherwise the 16 + 0.5 x step formula stays.
+     */
+    static double[] buildTempTable(Class<?> hc, Object inst) {
+        Method conv;
+        try { conv = hc.getMethod("toTemperatureValue", float.class, int.class); }
+        catch (Throwable t) { return null; }
+        Object target = Modifier.isStatic(conv.getModifiers()) ? null : inst;
+        for (int unit = 0; unit <= 1; unit++) {
+            double[] table = invert(conv, target, unit);
+            if (table != null) return table;
+        }
+        return null;
+    }
+
+    private static double[] invert(Method conv, Object target, int unit) {
+        double[] t = new double[80];
+        java.util.Arrays.fill(t, Double.NaN);
+        int last = Integer.MIN_VALUE, distinct = 0, first = -1;
+        Integer at18 = null;
+        for (int h = 30; h <= 66; h++) {          // half degrees, 15.0 .. 33.0 °C
+            float c = h / 2f;
+            Integer i;
+            try {
+                Object v = conv.invoke(target, c, unit);
+                i = v instanceof Number ? ((Number) v).intValue() : null;
+            } catch (Throwable e) { return null; }
+            if (i == null || i < 0 || i >= t.length) continue;
+            if (i < last) return null;                  // must not fall as °C rises
+            if (h == 36) at18 = i;
+            if (Double.isNaN(t[i])) { t[i] = c; distinct++; }
+            else if (i == first) t[i] = c;              // bottom step: the warmest °C that still lands on it
+            if (first < 0) first = i;
+            last = i;
+        }
+        return distinct >= 10 && at18 != null && at18 == 4 ? t : null;
+    }
+
+    // If the vendor service dies, every call starts failing. Once nothing has worked for 15 s
+    // (after something did), the car loop drops these objects and connects again.
+    private volatile long lastOk, lastFail;
+
+    boolean lost() { long ok = lastOk; return ok != 0 && lastFail - ok > 15000; }
+
+    void drop() {
+        setting = null; hvac = null; lastOk = 0; lastFail = 0;
+        status = "vendor API stopped answering, reconnecting";
+    }
+
+    private Integer call(Method m, Object target, int fn) {
+        if (m == null || target == null) return null;
+        try {
+            Object v = m.invoke(target, fn);
+            lastOk = android.os.SystemClock.uptimeMillis();
+            if (v instanceof Integer) return (Integer) v;
+            if (v instanceof Number) return ((Number) v).intValue();
+            if (v instanceof Boolean) return ((Boolean) v) ? 1 : 0;
+            return null;
+        } catch (Throwable t) { lastFail = android.os.SystemClock.uptimeMillis(); return null; }
+    }
+}

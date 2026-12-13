@@ -1,0 +1,29 @@
+# Tests
+
+Robolectric 4.14 tests that run the real app code at 1920x720 (mdpi) off the car.
+
+| Test | What it checks |
+|---|---|
+| CameraTest | the Camera tab with two cameras present: list, open, switch, close and leave the tab |
+| DecodeTest | the number decoders (setpoint in both channels, recirculation, airflow, vendor gear codes, fuel, tyres, barometer, gears, GPS NMEA, value rendering) and the speed unit check against GPS (8 agreeing seconds, kept across restarts, stale or slow GPS ignored) |
+| TempTableTest | the set-temperature table built from the car's own converter: inverted correctly, and refused when it disagrees with 18 °C = step 4, runs backwards or is missing |
+| ReadOnlyTest | scans the app source for any setter, settings write or shell command, and checks that every method it looks up by name in the car service or vendor API is on a read-only list, so a write to the car can't slip in |
+| RenderTest | draws every tab with demo data and with no car, into `renders/` |
+| InteractionTest | taps every tab, button and list row, checks the wordmark opens the car's home screen, opens the assign dialogs, pauses, resumes and recreates; fails on any logged UI or poll error |
+| LiveTest | a fake car service with Android 9's exact-type `getProperty(Class, id, area)` check plus fake Aptiv functions: checks every value reaches the screen (60 km/h, 20/21 °C, 45% front torque…), a value change shows on the next tick, reads stay around 25 a second, the service dropping out is handled, All data fills in when the service comes up after the page was opened, the drive mode can be named only while parked and the name shows on the Vehicle tab, only the Set level button zeroes the incline (gauge taps don't), the vendor gear call wins over the standard one, values the car marks unavailable are hidden, and a vendor service that stops answering for 15 s is reconnected; draws `live-*.png` and `live-tilt.png` |
+| GuardTest | a crash on a background thread (a car read, the report writer) is logged and stays in that thread instead of closing the app; a crash on the screen thread still goes to Android's normal handler |
+| TripTest | trip meters: distance from speed then odometer, drive time, fuel drops (refills and wobble ignored), economy only after 20 km and 2 L, This drive starting again with the ignition or after 30 minutes away, This tank on a fill-up while parked, Trip A only by hand, and all three kept across a restart |
+| ThemeTest | night look: waits 3 s before going dark and 20 s before going light, a flicker restarts the wait, a lost flag keeps the look; black background with warnings still amber; every tab rendered at night (night-*.png) and view tabs rebuilt when the look changes; the clock tap opens Automatic / Day / Night, parked only |
+| ObdTest | OBD backup with a fake ELM327: only set-up and mode 01 commands can be sent (fault-code clearing and the rest refused); answers read with or without headers, several modules, NO DATA, SEARCHING; supported-PID lists respected; boost against the outside pressure; ignition off, unplugged and plugged back in; in the app, the dongle fills only what the car leaves empty (car oil 97 beats dongle 100) and All data says what it gives (live-obd*.png) |
+| PerfTest | software draw time per tab (about 4 to 9 ms a frame here; the car uses its GPU) |
+| InsetsTest | if the car keeps its 80 px top bar and 100 px left rail, the dashboard and the All data views fit beside them; draws `insets-*.png` with the bars shaded red |
+| StressTest | garbage from the car (Infinity, negatives, 0xFF, wrong types, empty arrays): every screen shows "—" instead of nonsense; draws `stress-*.png` |
+
+The fake car service lives in `src/test/java/android/car` and `src/test/java/aptiv/support/car`. It is off for the other tests, so they still see "no car".
+
+Setup, once:
+- Put `android-all-28.jar` (Robolectric's `org.robolectric:android-all:9-robolectric-4913185-2`) here.
+- Build the androidx.test stubs: `javac -cp android-all-28.jar -d cls $(find axstub-src -name '*.java') && jar cf axstub.jar -C cls .`
+- The first `mvn test` needs internet to fetch Robolectric; after that `mvn -o test` works offline.
+
+Run: `mvn test`. Output folder: `mvn test -Dout.dir=/some/folder`.

@@ -1,0 +1,1 @@
+package androidx.test.platform.app; public final class InstrumentationRegistry { static android.app.Instrumentation i; static android.os.Bundle b; public static android.app.Instrumentation getInstrumentation(){return i;} public static void registerInstance(android.app.Instrumentation x, android.os.Bundle y){i=x;b=y;} public static android.os.Bundle getArguments(){return b;} }

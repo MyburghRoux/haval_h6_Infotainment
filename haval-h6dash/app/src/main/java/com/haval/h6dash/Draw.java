@@ -1,0 +1,258 @@
+package com.haval.h6dash;
+
+import android.graphics.Canvas;
+import android.graphics.LinearGradient;
+import android.graphics.Paint;
+import android.graphics.Path;
+import android.graphics.RadialGradient;
+import android.graphics.RectF;
+import android.graphics.Shader;
+import android.graphics.Typeface;
+
+/** Canvas helpers that mirror the SVG design (all coordinates in 1920x720 design units). */
+final class Draw {
+    static final Typeface LIGHT = Typeface.create("sans-serif-light", Typeface.NORMAL);
+    static final Typeface REG = Typeface.create("sans-serif", Typeface.NORMAL);
+    static final Typeface MED = Typeface.create("sans-serif-medium", Typeface.NORMAL);
+    static final Typeface BOLD = Typeface.create("sans-serif", Typeface.BOLD);
+    static final int L = 0, C = 1, R = 2;
+
+    final Paint fill = new Paint(Paint.ANTI_ALIAS_FLAG);
+    final Paint stroke = new Paint(Paint.ANTI_ALIAS_FLAG);
+    final Paint txt = new Paint(Paint.ANTI_ALIAS_FLAG | Paint.SUBPIXEL_TEXT_FLAG);
+    final Paint glow = new Paint(Paint.ANTI_ALIAS_FLAG);
+    private final RectF rf = new RectF();
+    private final Path path = new Path();
+
+    Draw() {
+        fill.setStyle(Paint.Style.FILL);
+        stroke.setStyle(Paint.Style.STROKE);
+        stroke.setStrokeCap(Paint.Cap.ROUND);
+        stroke.setStrokeJoin(Paint.Join.ROUND);
+    }
+
+    // ---------------------------------------------------------------- shapes
+    void rect(Canvas c, float x, float y, float w, float h, float r, int fillC) {
+        fill.setShader(null); fill.setColor(fillC);
+        rf.set(x, y, x + w, y + h); c.drawRoundRect(rf, r, r, fill);
+    }
+
+    void rectS(Canvas c, float x, float y, float w, float h, float r, int fillC, int strokeC, float sw) {
+        if (fillC != 0) rect(c, x, y, w, h, r, fillC);
+        stroke.setShader(null); stroke.setColor(strokeC); stroke.setStrokeWidth(sw);
+        rf.set(x, y, x + w, y + h); c.drawRoundRect(rf, r, r, stroke);
+    }
+
+    void circle(Canvas c, float x, float y, float r, int col) {
+        fill.setShader(null); fill.setColor(col); c.drawCircle(x, y, r, fill);
+    }
+
+    void ring(Canvas c, float x, float y, float r, int col, float sw) {
+        stroke.setShader(null); stroke.setColor(col); stroke.setStrokeWidth(sw); c.drawCircle(x, y, r, stroke);
+    }
+
+    void line(Canvas c, float x1, float y1, float x2, float y2, int col, float sw) {
+        stroke.setShader(null); stroke.setColor(col); stroke.setStrokeWidth(sw); c.drawLine(x1, y1, x2, y2, stroke);
+    }
+
+    /** Soft round glow (the SVG used radial gradients for these). */
+    void glow(Canvas c, float x, float y, float rx, float ry, int col, float alpha) {
+        if (rx <= 1 || ry <= 1) return;
+        int a = Math.max(0, Math.min(255, (int) (alpha * 255)));
+        int inner = (col & 0x00FFFFFF) | (a << 24);
+        c.save();
+        c.scale(1f, ry / rx, x, y);
+        glow.setShader(new RadialGradient(x, y, rx, new int[]{inner, (col & 0x00FFFFFF) | ((a / 3) << 24), col & 0x00FFFFFF},
+                new float[]{0f, 0.45f, 1f}, Shader.TileMode.CLAMP));
+        c.drawCircle(x, y, rx, glow);
+        c.restore();
+        glow.setShader(null);
+    }
+
+    /** Arc, angles in degrees with 0 = up and clockwise positive (as in the design). */
+    void arc(Canvas c, float cx, float cy, float r, float a0, float a1, int col, float sw) {
+        stroke.setShader(null); stroke.setColor(col); stroke.setStrokeWidth(sw);
+        rf.set(cx - r, cy - r, cx + r, cy + r);
+        c.drawArc(rf, a0 - 90, a1 - a0, false, stroke);
+    }
+
+    void arcGrad(Canvas c, float cx, float cy, float r, float a0, float a1, int c0, int c1, float sw) {
+        stroke.setShader(new LinearGradient(cx - r, cy, cx + r, cy, c0, c1, Shader.TileMode.CLAMP));
+        stroke.setStrokeWidth(sw);
+        rf.set(cx - r, cy - r, cx + r, cy + r);
+        c.drawArc(rf, a0 - 90, a1 - a0, false, stroke);
+        stroke.setShader(null);
+    }
+
+    static float px(float cx, float r, float a) { return (float) (cx + r * Math.cos(Math.toRadians(a - 90))); }
+    static float py(float cy, float r, float a) { return (float) (cy + r * Math.sin(Math.toRadians(a - 90))); }
+
+    /** Horizontal bar with a track; frac is clamped to 0..1, NaN draws only the track. */
+    void bar(Canvas c, float x, float y, float w, float h, double frac, int col) {
+        rect(c, x, y, w, h, h / 2, Pal.TRACK);
+        if (Double.isNaN(frac)) return;
+        float f = (float) Math.max(0, Math.min(1, frac));
+        if (f * w >= h) rect(c, x, y, w * f, h, h / 2, col);
+        else if (f > 0) rect(c, x, y, h, h, h / 2, col);
+    }
+
+    // ---------------------------------------------------------------- text
+    Paint tp(float size, int col, Typeface tf, float ls) {
+        txt.setTextSize(size); txt.setColor(col); txt.setTypeface(tf);
+        txt.setLetterSpacing(ls == 0 ? 0 : ls / size);
+        return txt;
+    }
+
+    /** Draws text with its baseline at y (like SVG). align: L, C or R. */
+    float text(Canvas c, float x, float y, String s, float size, int col, Typeface tf, int align) {
+        return text(c, x, y, s, size, col, tf, align, 0);
+    }
+
+    float text(Canvas c, float x, float y, String s, float size, int col, Typeface tf, int align, float ls) {
+        if (s == null) return 0;
+        Paint p = tp(size, col, tf, ls);
+        float w = p.measureText(s);
+        float xx = align == C ? x - w / 2 : align == R ? x - w : x;
+        c.drawText(s, xx, y, p);
+        return w;
+    }
+
+    float width(String s, float size, Typeface tf) { return tp(size, 0, tf, 0).measureText(s); }
+
+    /** Shrinks text to fit maxW. */
+    float textFit(Canvas c, float x, float y, String s, float size, float maxW, int col, Typeface tf, int align) {
+        float w = width(s, size, tf);
+        if (w > maxW && w > 0) size = size * maxW / w;
+        return text(c, x, y, s, size, col, tf, align);
+    }
+
+    // ---------------------------------------------------------------- composite pieces
+    void card(Canvas c, float x, float y, float w, float h, String title, String sub, int accent) {
+        rect(c, x, y, w, h, 24, Pal.CARD);
+        rectS(c, x, y, w, h, 24, 0, accent != 0 ? accent : Pal.EDGE, accent != 0 ? 1.5f : 1f);
+        if (title != null) text(c, x + 24, y + 38, title, 14, accent != 0 ? accent : Pal.DIM, MED, L, 2.5f);
+        if (sub != null) text(c, x + w - 24, y + 38, sub, 14, Pal.DIM, MED, R);
+    }
+
+    float chip(Canvas c, float x, float y, String label, int dot) {
+        float w = 44 + width(label, 15, MED);
+        rect(c, x, y, w, 36, 18, Pal.CARD);
+        rectS(c, x, y, w, 36, 18, 0, Pal.EDGE, 1);
+        circle(c, x + 18, y + 18, 4.5f, dot);
+        text(c, x + 30, y + 24, label, 15, Pal.TEXT, MED, L);
+        return w;
+    }
+
+    /** A pill button; returns its rect via out. */
+    void button(Canvas c, float x, float y, float w, float h, String label, boolean primary, RectF out) {
+        if (primary) { rect(c, x, y, w, h, h / 2.6f, Pal.AMB_FILL); rectS(c, x, y, w, h, h / 2.6f, 0, Pal.AMB, 1.5f); }
+        else { rect(c, x, y, w, h, h / 2.6f, Pal.CARD2); rectS(c, x, y, w, h, h / 2.6f, 0, Pal.EDGE, 1); }
+        text(c, x + w / 2, y + h / 2 + 7, label, 18, primary ? Pal.AMB2 : Pal.TEXT, MED, C);
+        if (out != null) out.set(x, y, x + w, y + h);
+    }
+
+    /**
+     * Top-down car, nose to the right. fShare/rShare 0..1 drive the axle glow
+     * (NaN = no torque reported). Fills wheel centres into wheels[8] (FL, FR, RL, RR as x,y pairs).
+     */
+    void carTop(Canvas c, float cx, float cy, float Lw, float Wd, double fShareD, double rShareD, float[] wheels) {
+        boolean known = !Double.isNaN(fShareD) && !Double.isNaN(rShareD);
+        float fs = known ? (float) fShareD : 0f, rs = known ? (float) rShareD : 0f;
+        int fc = Pal.AMB2, rc = Pal.BLUE;
+        float x0 = cx - Lw / 2, x1 = cx + Lw / 2, y0 = cy - Wd / 2, y1 = cy + Wd / 2;
+        float fa = x0 + Lw * 0.79f, ra = x0 + Lw * 0.21f;
+        float ww = Lw * 0.13f, wh = Wd * 0.17f;
+        if (known) {
+            glow(c, fa, cy, Lw * 0.26f * (0.5f + fs), Wd * 0.95f * (0.5f + fs), fc, 0.55f);
+            glow(c, ra, cy, Lw * 0.26f * (0.5f + rs), Wd * 0.95f * (0.5f + rs), rc, 0.55f);
+        }
+        float[][] wp = {{fa, y0}, {fa, y1}, {ra, y0}, {ra, y1}};
+        for (int i = 0; i < 4; i++) {
+            float wx = wp[i][0], wy = wp[i][1];
+            boolean front = i < 2;
+            int col = front ? fc : rc;
+            float sh = front ? fs : rs;
+            rect(c, wx - ww / 2, wy - wh / 2, ww, wh, wh * 0.28f, Pal.WHEEL);
+            rectS(c, wx - ww / 2, wy - wh / 2, ww, wh, wh * 0.28f, 0, known ? col : Pal.FAINT, 2.2f);
+            if (known) rect(c, wx - ww / 2 + 4, wy - wh / 2 + 4, ww - 8, wh - 8, wh * 0.2f, alpha(col, 0.25f + 0.6f * sh));
+            if (wheels != null) { wheels[i * 2] = wx; wheels[i * 2 + 1] = wy; }
+        }
+        float r = Wd * 0.30f, nose = Wd * 0.08f;
+        path.reset();
+        path.moveTo(x0 + r, y0);
+        path.lineTo(x1 - r - 10, y0 + nose * 0.4f);
+        path.quadTo(x1, y0 + nose, x1, y0 + r + nose);
+        path.lineTo(x1, y1 - r - nose);
+        path.quadTo(x1, y1 - nose, x1 - r - 10, y1 - nose * 0.4f);
+        path.lineTo(x0 + r, y1);
+        path.quadTo(x0, y1, x0, y1 - r);
+        path.lineTo(x0, y0 + r);
+        path.quadTo(x0, y0, x0 + r, y0);
+        path.close();
+        fill.setShader(new LinearGradient(x0, 0, x1, 0, new int[]{Pal.BODY1, Pal.BODY2, Pal.BODY1}, null, Shader.TileMode.CLAMP));
+        c.drawPath(path, fill);
+        fill.setShader(null);
+        stroke.setColor(Pal.BODY_EDGE); stroke.setStrokeWidth(2); c.drawPath(path, stroke);
+        // glass house
+        float gx0 = x0 + Lw * 0.20f, gx1 = x0 + Lw * 0.70f, gy0 = y0 + Wd * 0.14f, gy1 = y1 - Wd * 0.14f;
+        path.reset();
+        path.moveTo(gx0 + 14, gy0 + 6);
+        path.lineTo(gx1 - 30, gy0);
+        path.quadTo(gx1, gy0 + 10, gx1 + 6, cy);
+        path.quadTo(gx1, gy1 - 10, gx1 - 30, gy1);
+        path.lineTo(gx0 + 14, gy1 - 6);
+        path.quadTo(gx0, cy, gx0 + 14, gy0 + 6);
+        path.close();
+        fill.setColor(Pal.GLASS); c.drawPath(path, fill);
+        stroke.setStrokeWidth(1.5f); c.drawPath(path, stroke);
+        float rx0 = gx0 + Lw * 0.07f, rx1 = gx1 - Lw * 0.12f;
+        rect(c, rx0, gy0 + Wd * 0.07f, rx1 - rx0, (gy1 - gy0) - Wd * 0.14f, 18, Pal.BODY2);
+        rectS(c, rx0, gy0 + Wd * 0.07f, rx1 - rx0, (gy1 - gy0) - Wd * 0.14f, 18, 0, Pal.BODY_EDGE, 1.2f);
+        // hood lines
+        stroke.setColor(Pal.BODY_EDGE); stroke.setStrokeWidth(1.4f);
+        path.reset(); path.moveTo(gx1 + 30, y0 + Wd * 0.2f); path.quadTo(x1 - 30, cy - Wd * 0.12f, x1 - 18, cy - Wd * 0.18f); c.drawPath(path, stroke);
+        path.reset(); path.moveTo(gx1 + 30, y1 - Wd * 0.2f); path.quadTo(x1 - 30, cy + Wd * 0.12f, x1 - 18, cy + Wd * 0.18f); c.drawPath(path, stroke);
+        // mirrors
+        for (int s = 0; s < 2; s++) {
+            float yy = s == 0 ? y0 : y1; float sg = s == 0 ? -1 : 1;
+            path.reset(); path.moveTo(gx1 - 40, yy); path.rLineTo(14, sg * 16); path.rLineTo(22, 0); path.rLineTo(-6, -sg * 16); path.close();
+            fill.setColor(Pal.BODY2); c.drawPath(path, fill);
+            stroke.setStrokeWidth(1.2f); c.drawPath(path, stroke);
+        }
+        // driveline
+        float tx = x0 + Lw * 0.47f;
+        line(c, ra, cy, fa, cy, Pal.BODY_EDGE, 6);
+        int fcol = known ? alpha(fc, 0.35f + 0.6f * fs) : alpha(Pal.FAINT, 0.6f);
+        int rcol = known ? alpha(rc, 0.35f + 0.6f * rs) : alpha(Pal.FAINT, 0.6f);
+        line(c, tx, cy, fa, cy, fcol, 4);
+        line(c, ra, cy, tx, cy, rcol, 4);
+        line(c, fa, y0 + wh / 2, fa, y1 - wh / 2, fcol, 4);
+        line(c, ra, y0 + wh / 2, ra, y1 - wh / 2, rcol, 4);
+        if (known) {
+            for (int i = 0; i < 3; i++) {
+                float xx = tx + 40 + i * 34;
+                stroke.setColor(alpha(fc, 0.4f + 0.2f * i)); stroke.setStrokeWidth(3);
+                path.reset(); path.moveTo(xx, cy - 9); path.rLineTo(10, 9); path.rLineTo(-10, 9); c.drawPath(path, stroke);
+                xx = tx - 40 - i * 34;
+                stroke.setColor(alpha(rc, 0.4f + 0.2f * i));
+                path.reset(); path.moveTo(xx, cy - 9); path.rLineTo(-10, 9); path.rLineTo(10, 9); c.drawPath(path, stroke);
+            }
+        }
+        circle(c, tx, cy, 11, Pal.BODY1);
+        ring(c, tx, cy, 11, known ? fc : Pal.FAINT, 3);
+        circle(c, fa, cy, 7, known ? fc : Pal.FAINT);
+        circle(c, ra, cy, 7, known ? rc : Pal.FAINT);
+    }
+
+    static int alpha(int col, float a) {
+        int al = Math.max(0, Math.min(255, (int) (a * ((col >>> 24) & 0xFF))));
+        return (col & 0x00FFFFFF) | (al << 24);
+    }
+
+    // ---------------------------------------------------------------- formatting
+    static final String DASH = "—";
+    static String f0(double v) { return Double.isNaN(v) ? DASH : String.valueOf(Math.round(v)); }
+    static String f1(double v) { return Double.isNaN(v) ? DASH : String.format(java.util.Locale.US, "%.1f", v); }
+    static String f2(double v) { return Double.isNaN(v) ? DASH : String.format(java.util.Locale.US, "%.2f", v); }
+    static String grouped(double v) { return Double.isNaN(v) ? DASH : String.format(java.util.Locale.US, "%,d", Math.round(v)).replace(',', ' '); }
+}
