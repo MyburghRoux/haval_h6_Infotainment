@@ -102,6 +102,9 @@ final class Car {
     private volatile boolean running;
     private Thread poller;
     private long tick;
+    /** The tab on screen (MainActivity sets it). Values only that tab shows are read less often elsewhere. */
+    volatile int tab = 0;
+    static final int TAB_DRIVE = 0, TAB_TRAIL = 2, TAB_CLIMATE = 3;
     private volatile long lastData;
 
     Car(Context c) {
@@ -352,8 +355,12 @@ final class Car {
         gearCur = toInt(b.num(P_GEAR_CUR, 0));
         // 193/194 are torque levels from 0 to 100 per axle (FINDINGS calls them shares; the other open
         // H6 app on this unit reads them as percent). Anything else (255, 0xFFFF, -128) is "no value".
-        frontTq = sane(intToD(aptiv.live(F_TQ_FRONT)), 0, 100);
-        rearTq = sane(intToD(aptiv.live(F_TQ_REAR)), 0, 100);
+        // Every vendor read puts two lines in the car's log, so the 4 Hz torque split is only read that
+        // fast while the Drive tab shows it; elsewhere once a second is plenty.
+        if (slow || tab == TAB_DRIVE) {
+            frontTq = sane(intToD(aptiv.live(F_TQ_FRONT)), 0, 100);
+            rearTq = sane(intToD(aptiv.live(F_TQ_REAR)), 0, 100);
+        }
         if (!Double.isNaN(sp) || !Double.isNaN(rpm) || gearSel >= 0 || !Double.isNaN(frontTq)) lastData = System.currentTimeMillis();
         sprint.step(System.currentTimeMillis(), speedKmh);
         readSlots(false);
@@ -382,20 +389,26 @@ final class Car {
         night = toBool(b.num(P_NIGHT, 0));
         fuelLow = toBool(b.num(P_FUEL_LOW, 0));
 
-        diffFront = level(aptiv.live(F_DIFF_FRONT), 3); diffMid = level(aptiv.live(F_DIFF_MID), 3); diffRear = level(aptiv.live(F_DIFF_REAR), 3);
-        baroKpa = sane(baroToKpa(aptiv.live(F_BARO)), 30, 110);
+        // Values only some tabs show: once a second there, every 5 s elsewhere (trips, peaks and the
+        // report still see them).
+        boolean every5 = tick % 20 == 0;
+        boolean offRoad = every5 || tab == TAB_DRIVE || tab == TAB_TRAIL;
+        if (offRoad) {
+            diffFront = level(aptiv.live(F_DIFF_FRONT), 3); diffMid = level(aptiv.live(F_DIFF_MID), 3); diffRear = level(aptiv.live(F_DIFF_REAR), 3);
+            baroKpa = sane(baroToKpa(aptiv.live(F_BARO)), 30, 110);
+        }
         soc = sane(intToD(aptiv.live(F_SOC)), 0, 100);
         Integer dm = aptiv.live(F_DRIVE_MODE);
         if (dm == null) dm = aptiv.live(F_RE300_MODE);
         driveMode = dm == null || dm < 0 || dm >= 0xFF ? -1 : dm;   // 0xFF = signal invalid
-        for (int i = 0; i < 4; i++) {
+        for (int i = 0; i < 4 && offRoad; i++) {
             Integer p = aptiv.live(F_TP[i]);
             tyreRaw[i] = p == null || p == 0xFFFF ? 0 : p;
             tyreBar[i] = sane(tyreToBar(p), 0, 6);
             Integer t = aptiv.live(F_TT[i]);
             tyreC[i] = t == null ? Double.NaN : sane(t > 150 ? t - 40 : t, -40, 150);
         }
-        readClimate();
+        if (every5 || tab == TAB_CLIMATE) readClimate();
         readSlots(true);
         readEngine();
         peaks.note(speedKmh, rpm, slot[4], slot[0], slot[1], slot[2]);

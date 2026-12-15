@@ -69,10 +69,22 @@ final class CarBridge {
         connected = false;
     }
 
+    final Backoff backoff = new Backoff();
+
     /** Raw value object (Float/Integer/Boolean/Integer[]/...) or null when unavailable. */
     Object get(int id, int area) {
         Object p = prop;
         if (p == null) return null;
+        long k = Backoff.key(id, area), now = System.currentTimeMillis();
+        if (backoff.skip(k, now)) return null;
+        Object v = read(p, id, area);
+        if (v == FAILED) return null;            // the call broke: not the car saying "no value"
+        if (v == null) backoff.miss(k, now); else backoff.hit(k);
+        return v;
+    }
+    private static final Object FAILED = new Object();
+
+    private Object read(Object p, int id, int area) {
         try {
             Object cpv = null;
             Method m2 = mGet2;
@@ -92,7 +104,7 @@ final class CarBridge {
             if (cpv == null) return null;
             return cpv.getClass().getMethod("getValue").invoke(cpv);
         } catch (Throwable t) {
-            return null;
+            return FAILED;
         }
     }
 

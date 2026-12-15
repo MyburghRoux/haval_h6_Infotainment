@@ -6,10 +6,11 @@ public class AptivCarSettingFunction {
     public static volatile Integer GEAR;       // null: this firmware has no gear call
     public static volatile int initFailures;
     public static volatile boolean dead;       // service process gone: every call throws
+    public static volatile int reads;
     public static volatile int created;   // first N initFunction calls throw, like a cold service
     public AptivCarSettingFunction(AndroidCarClient a, AptivCarClient b) { created++; }
     public void initFunction() { if (initFailures > 0) { initFailures--; throw new IllegalStateException("not connected"); } }
-    public int getVehicleFunctionValue(int id) { if (dead) throw new IllegalStateException("DeadObjectException"); Integer v = VALUES.get(id); if (v == null) throw new IllegalArgumentException("no fn " + id); return v; }
+    public int getVehicleFunctionValue(int id) { reads++; if (dead) throw new IllegalStateException("DeadObjectException"); Integer v = VALUES.get(id); if (v == null) throw new IllegalArgumentException("no fn " + id); return v; }
     public int getVehicleGear() { Integer g = GEAR; if (g == null) throw new UnsupportedOperationException(); return g; }
     public int getVehicleFunctionState(int id) { Integer st = STATES.get(id); return st != null ? st : (VALUES.containsKey(id) ? 0x40 : 0); }   // NORMAL / NOT_EXIST
 }

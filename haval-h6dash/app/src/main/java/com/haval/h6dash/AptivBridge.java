@@ -82,7 +82,18 @@ final class AptivBridge {
         }
     }
 
-    Integer value(int fn) { return call(mGetVal, setting, fn); }
+    final Backoff backoff = new Backoff();
+
+    /** The value, or null. -128 is the vendor's own "not valid" (it logs a failure for it). */
+    Integer value(int fn) {
+        if (setting == null) return null;
+        long k = Backoff.key(fn, 0), now = System.currentTimeMillis();
+        if (backoff.skip(k, now)) return null;
+        Integer v = call(mGetVal, setting, fn);
+        if (v == null) return null;              // the call broke, or no such method: no verdict
+        if (v == -128) backoff.miss(k, now); else backoff.hit(k);
+        return v;
+    }
     Integer state(int fn) { return call(mGetState, setting, fn); }
     Integer hvacValue(int fn) { return call(mHvacVal, hvac, fn); }
 
@@ -205,6 +216,7 @@ final class AptivBridge {
 
     void drop() {
         setting = null; hvac = null; lastOk = 0; lastFail = 0;
+        backoff.clear();
         status = "vendor API stopped answering, reconnecting";
     }
 
