@@ -42,7 +42,7 @@ public class ThemeTest {
         AptivCarSettingFunction.GEAR = null;
         AptivCarSettingFunction.STATES.clear();
         AptivCarSettingFunction.dead = false;
-        CarPropertyManager.put(Car.P_SPEED, 0, 60f);
+        CarPropertyManager.put(Car.P_SPEED, 0, (float) (60 / Car.CAN_STEP_KMH));
         CarPropertyManager.put(Car.P_RPM, 0, 2100f);
         CarPropertyManager.put(Car.P_GEAR_SEL, 0, 8);
         CarPropertyManager.put(Car.P_OUTSIDE, 0, 24);
@@ -166,7 +166,7 @@ public class ThemeTest {
         a.onClock();
         pump(300);
         assertNull("no dialog while moving", org.robolectric.shadows.ShadowAlertDialog.getLatestAlertDialog());
-        CarPropertyManager.put(Car.P_SPEED, 0, 0f);
+        CarPropertyManager.put(Car.P_SPEED, 0, (float) (0 / Car.CAN_STEP_KMH));
         pump(800);
         Field hf = MainActivity.class.getDeclaredField("host"); hf.setAccessible(true);
         android.widget.FrameLayout host = (android.widget.FrameLayout) hf.get(a);

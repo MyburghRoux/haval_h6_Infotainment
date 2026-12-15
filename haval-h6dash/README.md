@@ -216,7 +216,7 @@ value, and the report says whether state words are in use.
 
 | Screen value | Source | Confidence |
 |---|---|---|
-| Speed | `PERF_VEHICLE_SPEED` 291504647, taken as km/h (how GWM's own launcher reads it) until 8 seconds of driving above 20 km/h with GPS shows it's m/s; the answer is kept. Falls back to GPS speed. Expect it 2 to 4 km/h under the cluster, which reads high on purpose; GPS will agree with the app | high, present in recon; unit checks itself |
+| Speed | `PERF_VEHICLE_SPEED` 291504647. On this H6 it carries the raw CAN count, 0.05625 km/h a step (on a 2026-12-15 drive the car said 409 while GPS said 22.7 km/h). Taken that way until 8 seconds of driving above 12 km/h with GPS shows it is plain km/h or m/s instead; the answer is kept. Falls back to GPS speed | high, measured on the car; unit checks itself |
 | RPM | `ENGINE_RPM` 291504901 | high, present |
 | Gear | The vendor's gear call (0 P, 1 R, 2 N, 3 D, 4 M), which the stock GWM launcher uses, when the firmware has it; else `GEAR_SELECTION` 289408000. `CURRENT_GEAR` 289408001 adds the number in manual | high, present. Reverse also hands the screen to the car's own camera |
 | Fuel % | `FUEL_LEVEL` 291504903 ÷ `INFO_FUEL_CAPACITY` 291504388 | medium: capacity may be absent, then shown as raw |
