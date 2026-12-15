@@ -15,3 +15,6 @@ shizuku_inspect/
 
 # Logs pulled from the car (contain GPS positions); keep local
 car-logs/
+
+# Full copies of the car's own apps (GWM/Aptiv code): local only
+recon/dump-*/

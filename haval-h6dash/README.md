@@ -125,7 +125,8 @@ the app never wrote anything.
 hotspot, backs up the installed H6 Dash, installs `H6Dash.apk` and records the car's log;
 `popup` captures the AC pop-up's window, `pull` copies drive logs, settings and the car's own
 apps (read-only), `report` summarises the session (`tools/analyze_session.py`), and
-`rollback` puts the previous H6 Dash back. `tools/find_popup.sh` decompiles the copied apps
+`rollback` puts the previous H6 Dash back, and `dump` (part of `go`) copies every GWM/Aptiv app and
+the vendor framework jars to `../recon/dump-<date>/` (local only, not in git). `tools/find_popup.sh` decompiles the copied apps
 and lists where the AC pop-up is likely made.
 
 **Drive log:** while connected to the car, H6 Dash writes one CSV line a second to

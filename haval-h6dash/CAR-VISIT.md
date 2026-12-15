@@ -12,7 +12,9 @@ logs hold GPS positions).
 1. **Connect** (you): engine running, phone hotspot on, Mac and head unit both on it. If the
    head unit was switched off since last time, turn root ADB back on in Engineering Mode.
 2. **Install and record** (Mac, 1 minute): `tools/car.sh go` finds the unit, backs up the
-   installed H6 Dash, installs the new one, launches it and starts recording the car's log.
+   installed H6 Dash, installs the new one, launches it, starts recording the car's log, and
+   starts copying every GWM/Aptiv app off the unit in the background (to `../recon/dump-<date>/`,
+   kept out of git), so later research doesn't need the car.
 3. **Climate controls** (you, 5 minutes). Climate tab, tap **Controls OFF** to turn them on.
    Tap each, wait for the line above the buttons (green = the car confirmed, amber = sent but
    no change, red = not sent), and note whether the car's own AC pop-up appears:
