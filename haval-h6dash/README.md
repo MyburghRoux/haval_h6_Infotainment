@@ -119,6 +119,21 @@ the app never wrote anything.
    pick "No, swap the two sides" (kept in the app only; seat heat and ventilation
    swap with it).
 
+## Car visits: tools/car.sh
+
+`CAR-VISIT.md` is the step-by-step for a visit. `tools/car.sh go` finds the head unit on the
+hotspot, backs up the installed H6 Dash, installs `H6Dash.apk` and records the car's log;
+`popup` captures the AC pop-up's window, `pull` copies drive logs, settings and the car's own
+apps (read-only), `report` summarises the session (`tools/analyze_session.py`), and
+`rollback` puts the previous H6 Dash back. `tools/find_popup.sh` decompiles the copied apps
+and lists where the AC pop-up is likely made.
+
+**Drive log:** while connected to the car, H6 Dash writes one CSV line a second to
+`Android/data/com.haval.h6dash/files/drive/` on the head unit: raw and scaled speed, the
+display-speed property 291504648, GPS speed, rpm, gears, torque split and its state, drive
+mode, climate, and the last control result. No position is recorded. One file per start,
+the last 20 kept.
+
 ## Climate controls (new, test on the car first)
 
 On the Climate tab, **Controls OFF / ON** (bottom right) turns them on; the choice is kept.
@@ -313,7 +328,7 @@ gauge instead of pitch, the IMU is mounted turned, so use **Swap axes**.
 - `renders/`: each tab rendered at 1920×720: `demo-*` (demo data), `nocar-*` (no car),
   `live-*` (a simulated car feeding real values through the app's read path) and
   `stress-*` (garbage values, which should show as "—") and `night-*` (the night look).
-- `tools/render-test/`: the 65 off-car tests behind those renders; see its README.
+- `tools/render-test/`: the 68 off-car tests behind those renders; see its README.
 - `concepts/full-set/`: the six approved concept screens.
 - `RESEARCH.md`: related projects and what's useful from them.
 

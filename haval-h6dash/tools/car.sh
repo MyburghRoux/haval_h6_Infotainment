@@ -1,0 +1,173 @@
+#!/usr/bin/env bash
+# One script for a visit to the car: find the head unit on the hotspot, back up and update
+# H6 Dash, record the car's log, catch the AC pop-up, pull what's needed for research, report.
+#
+#   tools/car.sh check     before leaving: APK signed right, tests' last result, adb present
+#   tools/car.sh find      scan the hotspot for the head unit and connect (remembers the IP)
+#   tools/car.sh install   back up the installed H6 Dash, install H6Dash.apk, launch it
+#   tools/car.sh start     start recording the car's whole log in the background
+#   tools/car.sh popup     10 s of screenshots + window lists: press an AC button meanwhile
+#   tools/car.sh pull      drive logs, settings, and the car's own apps (read-only copies)
+#   tools/car.sh stop      stop recording
+#   tools/car.sh report    summary of this session (tools/analyze_session.py)
+#   tools/car.sh go        find + install + start, the usual first step at the car
+#   tools/car.sh rollback  put back the H6 Dash that was installed before this session
+#
+# Nothing here changes a setting on the car: it installs H6 Dash and reads.
+# Sessions go to ../car-logs/session-<date-time>/ (gitignored: logs hold GPS positions).
+set -uo pipefail
+HERE="$(cd "$(dirname "$0")" && pwd)"
+APP="$(cd "$HERE/.." && pwd)"
+LOGS="$(cd "$APP/.." && pwd)/car-logs"
+PKG=com.haval.h6dash
+mkdir -p "$LOGS"
+IPF="$LOGS/.car-ip"; SESSF="$LOGS/.session"
+
+say() { printf '==> %s\n' "$*"; }
+die() { printf '!! %s\n' "$*" >&2; exit 1; }
+ip() { [ -f "$IPF" ] && cat "$IPF" || echo "${CAR_IP:-172.20.10.4}"; }
+dev() { echo "$(ip):5555"; }
+A() { adb -s "$(dev)" "$@"; }
+session() {
+  if [ -f "$SESSF" ] && [ -d "$(cat "$SESSF")" ]; then cat "$SESSF"; return; fi
+  local s="$LOGS/session-$(date +%Y%m%d-%H%M)"; mkdir -p "$s"; echo "$s" > "$SESSF"; echo "$s"
+}
+connected() { A get-state >/dev/null 2>&1; }
+
+cmd_check() {
+  local ok=1
+  command -v adb >/dev/null || { echo "!! adb missing (brew install android-platform-tools)"; ok=0; }
+  [ -f "$APP/H6Dash.apk" ] || { echo "!! $APP/H6Dash.apk missing"; ok=0; }
+  local BT; BT="$(ls -d /opt/homebrew/share/android-commandlinetools/build-tools/* 2>/dev/null | sort -V | tail -1)"
+  if [ -n "$BT" ] && [ -f "$APP/H6Dash.apk" ]; then
+    if "$BT/apksigner" verify --print-certs "$APP/H6Dash.apk" 2>/dev/null | grep -q c8a2e9bccf597c2fb6dc66bee293fc13f2fc47ec77bc6b2b0d52c11f51192ab8; then
+      echo "ok  H6Dash.apk is signed with the platform key ($(stat -f %z "$APP/H6Dash.apk") bytes, $(stat -f %Sm "$APP/H6Dash.apk"))"
+    else echo "!! H6Dash.apk is not signed with the platform key"; ok=0; fi
+  fi
+  local R="$APP/tools/render-test/target/surefire-reports"
+  if [ -d "$R" ]; then
+    cat "$R"/*.txt 2>/dev/null | grep "Tests run" | awk -F'[:,]' '{r+=$2;f+=$4;e+=$6} END {printf "ok  last test run: %d tests, %d failed, %d errors\n", r, f, e}'
+  fi
+  local newer; newer="$(find "$APP/app/src" -newer "$APP/H6Dash.apk" -name '*.java' | head -3)"
+  [ -n "$newer" ] && { echo "!! source changed after H6Dash.apk was built:"; echo "$newer"; ok=0; }
+  [ $ok = 1 ] && echo "ok  ready for the car" || return 1
+}
+
+cmd_find() {
+  local me mask net
+  me="$(ipconfig getifaddr en0 2>/dev/null)"; [ -n "$me" ] || die "no Wi-Fi address: join the phone's hotspot first"
+  net="${me%.*}"
+  say "Mac is $me; scanning $net.1-254 for the head unit (adb port 5555)"
+  local found=""
+  for i in $(seq 1 254); do
+    [ "$net.$i" = "$me" ] && continue
+    ( nc -z -G 1 "$net.$i" 5555 >/dev/null 2>&1 && echo "$net.$i" ) &
+    [ $((i % 64)) = 0 ] && wait
+  done > "$LOGS/.scan"; wait
+  found="$(sort -u "$LOGS/.scan" | head -5)"; rm -f "$LOGS/.scan"
+  [ -n "$found" ] || die "nothing answers on port 5555: is the head unit on the hotspot with root ADB on (Engineering Mode)?"
+  for h in $found; do
+    adb connect "$h:5555" >/dev/null 2>&1
+    if [ "$(adb -s "$h:5555" shell getprop ro.product.device 2>/dev/null | tr -d '\r')" = "gwmv3" ]; then
+      echo "$h" > "$IPF"; say "head unit at $h ($(adb -s "$h:5555" shell getprop ro.product.model | tr -d '\r'))"; return 0
+    fi
+  done
+  die "found $found but none is the GWM head unit"
+}
+
+cmd_install() {
+  connected || cmd_find
+  local s; s="$(session)"
+  A root >/dev/null 2>&1; sleep 2; adb connect "$(dev)" >/dev/null 2>&1; A wait-for-device
+  local p; p="$(A shell pm path $PKG 2>/dev/null | tr -d '\r' | sed -n 's/^package://p' | head -1)"
+  if [ -n "$p" ]; then
+    A pull "$p" "$s/backup-H6Dash.apk" >/dev/null && say "backed up the installed H6 Dash to $s/backup-H6Dash.apk"
+    A shell dumpsys package $PKG | grep -E "versionName|lastUpdateTime" | tr -d '\r' > "$s/backup-version.txt"
+  else say "H6 Dash isn't installed yet"; fi
+  say "installing $APP/H6Dash.apk"
+  A install -r "$APP/H6Dash.apk" || die "install failed (signing key?)"
+  local uid; uid="$(A shell dumpsys package $PKG | grep -m1 -o 'userId=[0-9]*' | tr -d '\r')"
+  [ "$uid" = "userId=1000" ] && say "running as system uid 1000: car access OK" || echo "!! installed as $uid, not 1000"
+  A shell am start -n $PKG/.MainActivity >/dev/null && say "H6 Dash launched"
+}
+
+cmd_start() {
+  connected || cmd_find
+  local s; s="$(session)"
+  [ -f "$s/.logcat.pid" ] && kill -0 "$(cat "$s/.logcat.pid")" 2>/dev/null && { say "already recording to $s/logcat.txt"; return; }
+  A logcat -d -v threadtime > "$s/logcat-before.txt" 2>/dev/null
+  say "saved what the car already had ($(wc -l < "$s/logcat-before.txt" | tr -d ' ') lines)"
+  ( while true; do
+      adb connect "$(dev)" >/dev/null 2>&1
+      echo "=== $(date) attach ===" >> "$s/logcat.txt"
+      adb -s "$(dev)" logcat -v threadtime -T 1 >> "$s/logcat.txt" 2>&1
+      echo "=== $(date) link lost ===" >> "$s/logcat.txt"; sleep 5
+    done ) > /dev/null 2>&1 &
+  echo $! > "$s/.logcat.pid"
+  say "recording the car's log to $s/logcat.txt (reconnects by itself; tools/car.sh stop ends it)"
+}
+
+cmd_popup() {
+  connected || cmd_find
+  local s; s="$(session)/popup-$(date +%H%M%S)"; mkdir -p "$s"
+  A shell dumpsys window windows | tr -d '\r' > "$s/windows-before.txt"
+  A shell dumpsys activity activities | tr -d '\r' | grep -E "mResumedActivity|mFocusedActivity" > "$s/activity-before.txt"
+  say "press an AC button on the dash now (10 s)"
+  for i in $(seq 1 10); do
+    A shell dumpsys window windows | tr -d '\r' > "$s/windows-$i.txt"
+    A exec-out screencap -p > "$s/screen-$i.png" 2>/dev/null
+    sleep 0.5
+  done
+  A shell dumpsys activity activities | tr -d '\r' | grep -E "mResumedActivity|mFocusedActivity" > "$s/activity-after.txt"
+  say "saved to $s; windows that appeared:"
+  grep -ohE "Window\{[0-9a-f]+ u0 [^}]+\}" "$s"/windows-[0-9]*.txt | sed -E 's/Window\{[0-9a-f]+ u0 //; s/\}//' | sort -u > "$s/.after"
+  grep -ohE "Window\{[0-9a-f]+ u0 [^}]+\}" "$s/windows-before.txt" | sed -E 's/Window\{[0-9a-f]+ u0 //; s/\}//' | sort -u > "$s/.before"
+  comm -13 "$s/.before" "$s/.after" | sed 's/^/    /'
+}
+
+cmd_pull() {
+  connected || cmd_find
+  local s; s="$(session)"; mkdir -p "$s/drive" "$s/apks" "$s/state"
+  A pull "/sdcard/Android/data/$PKG/files/drive/." "$s/drive/" >/dev/null 2>&1 && say "drive logs: $(ls "$s/drive" | wc -l | tr -d ' ') file(s)"
+  for ns in system global secure; do A shell settings list $ns | tr -d '\r' > "$s/state/settings-$ns.txt"; done
+  A shell getprop | tr -d '\r' > "$s/state/getprop.txt"
+  A shell dumpsys window windows | tr -d '\r' > "$s/state/windows.txt"
+  A shell pm list packages -f | tr -d '\r' > "$s/state/packages.txt"
+  # The car's own apps, for the AC pop-up (system UI), cameras (vehicle/AVM, camera service) and dashcam.
+  for p in com.gwmv3.systemui com.android.systemui com.gwmv3.vehicle com.aptiv.camera com.gwmv3.dvr com.gwmv3.launcher; do
+    local path; path="$(A shell pm path $p 2>/dev/null | tr -d '\r' | sed -n 's/^package://p' | head -1)"
+    [ -n "$path" ] || continue
+    A pull "$path" "$s/apks/$p.apk" >/dev/null 2>&1 && say "copied $p ($path)"
+    local dir; dir="$(dirname "$path")"
+    A shell ls "$dir/oat/arm64" 2>/dev/null | tr -d '\r' | grep -q . && A pull "$dir/oat" "$s/apks/$p-oat" >/dev/null 2>&1
+  done
+  say "saved to $s"
+}
+
+cmd_stop() {
+  local s; s="$(session)"
+  if [ -f "$s/.logcat.pid" ]; then
+    local pid; pid="$(cat "$s/.logcat.pid")"
+    pkill -P "$pid" 2>/dev/null; kill "$pid" 2>/dev/null; rm -f "$s/.logcat.pid"
+    pkill -f "adb -s $(dev) logcat -v threadtime -T 1" 2>/dev/null
+    say "stopped recording ($(wc -l < "$s/logcat.txt" 2>/dev/null | tr -d ' ') lines in $s/logcat.txt)"
+  else say "not recording"; fi
+}
+
+cmd_report() { python3 -I "$HERE/analyze_session.py" "${1:-$(session)}"; }
+
+cmd_rollback() {
+  connected || cmd_find
+  local b; b="$(session)/backup-H6Dash.apk"
+  [ -f "$b" ] || die "no backup in this session"
+  A install -r -d "$b" && say "put back the earlier H6 Dash" && A shell am start -n $PKG/.MainActivity >/dev/null
+}
+
+case "${1:-}" in
+  check) cmd_check ;; find) cmd_find ;; install) cmd_install ;; start) cmd_start ;;
+  popup) cmd_popup ;; pull) cmd_pull ;; stop) cmd_stop ;; report) shift; cmd_report "$@" ;;
+  rollback) cmd_rollback ;;
+  go) cmd_find && cmd_install && cmd_start ;;
+  new) rm -f "$SESSF"; say "next command starts a new session" ;;
+  *) sed -n '2,17p' "$0" | sed 's/^# \{0,1\}//'; exit 1 ;;
+esac
