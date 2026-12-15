@@ -135,6 +135,7 @@ cmd_pull() {
   for ns in system global secure; do A shell settings list $ns | tr -d '\r' > "$s/state/settings-$ns.txt"; done
   A shell getprop | tr -d '\r' > "$s/state/getprop.txt"
   A shell dumpsys window windows | tr -d '\r' > "$s/state/windows.txt"
+  A shell dumpsys sensorservice | tr -d '\r' > "$s/state/sensors.txt"
   A shell pm list packages -f | tr -d '\r' > "$s/state/packages.txt"
   # The car's own apps, for the AC pop-up (system UI), cameras (vehicle/AVM, camera service) and dashcam.
   for p in com.gwmv3.systemui com.android.systemui com.gwmv3.vehicle com.aptiv.camera com.gwmv3.dvr com.gwmv3.launcher; do

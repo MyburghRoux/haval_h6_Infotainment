@@ -14,6 +14,8 @@ logs hold GPS positions).
 - [ ] Test every climate control (step 3).
 - [ ] Catch the AC pop-up (step 4) and find what makes it.
 - [ ] Short drive to check speed against GPS and the cluster (step 5).
+- [ ] Tilt: was wrong at a standstill on the first drive (old maths assumed the sensor
+      lines up with the screen). New maths is mounting-proof; check it (step 5).
 
 ## Before leaving
 - `tools/car.sh check`: the APK is signed with the platform key, the last test run passed,
@@ -41,8 +43,11 @@ logs hold GPS positions).
    - Power off, then on
 4. **AC pop-up** (Mac + you, 1 minute): `tools/car.sh popup`, then within 10 seconds press a
    physical AC button (fan up). Run it once more and turn the temperature knob.
-5. **Short drive** (you, 5 to 10 minutes): one pull from a stop to 60 km/h or more and some
-   steady driving. Glance at the Drive tab's speed against the cluster, and the Perf tab.
+5. **Short drive** (you, 5 to 10 minutes). Before setting off, on the flattest ground you can
+   find: Trail tab, **Set level here**. Then one pull from a stop to 60 km/h or more, a few
+   firm stops in a straight line (this teaches the app which way is forward), and some
+   steady driving. Stop once nose-up on a slope (a driveway) and once with one side higher
+   (a kerb): the Trail tab should show nose up and the high side, roughly right in size. Glance at the Drive tab's speed against the cluster, and the Perf tab.
    The app records a line a second on the head unit for checking afterwards.
 6. **Collect** (Mac, 2 minutes): `tools/car.sh pull`, `tools/car.sh stop`,
    `tools/car.sh report`, then `tools/find_popup.sh` on the copied system apps.

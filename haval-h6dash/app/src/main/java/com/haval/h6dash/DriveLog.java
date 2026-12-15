@@ -24,7 +24,7 @@ final class DriveLog {
     static final String HEADER = "time,speed_raw,speed_kmh,speed_display_raw,gps_kmh,speed_unit,rpm,gear_sel,gear_cur,"
             + "torque_front,torque_rear,torque_state,drive_mode,drive_mode_state,outside_c,fuel_pct,odo_km,"
             + "hvac_power,ac,auto,recirc,fan,t_driver,t_pass,airflow,seat_heat_d,seat_heat_p,"
-            + "controls_on,last_control";
+            + "controls_on,last_control,pitch,roll,grav_x,grav_y,grav_z,acc_x,acc_y,acc_z,tilt";
 
     private final File dir;
     private BufferedWriter w;
@@ -58,6 +58,10 @@ final class DriveLog {
             i(b, c.airflow); o(b, c.seatHeatD); o(b, c.seatHeatP);
             i(b, c.controls.enabled() ? 1 : 0);
             s(b, c.controls.lastAt != 0 && System.currentTimeMillis() - c.controls.lastAt < 1500 ? c.controls.last : "");
+            n(b, c.pitch); n(b, c.roll);
+            for (int k = 0; k < 3; k++) n(b, c.haveGrav ? c.grav[k] : Double.NaN);
+            for (int k = 0; k < 3; k++) n(b, c.haveAcc ? c.acc[k] : Double.NaN);
+            s(b, c.tiltNote());
             w.write(b.append('\n').toString());
             if (++lines % 10 == 0) w.flush();
         } catch (Throwable t) {
