@@ -29,7 +29,7 @@ final class TrailPage extends Page {
         boolean justZeroed = System.currentTimeMillis() - zeroedAt < 1500;
         // Right-hand drive: incline on the driver's side (right), the rest shifted left.
         c.save(); c.translate(1440, 0);
-        d.card(c, 40, top, 400, bot - top, "INCLINE", car.demo ? "demo values" : car.tiltSensor ? (justZeroed ? "level set" : null) : "no tilt sensor", 0);
+        d.card(c, 40, top, 400, bot - top, "INCLINE", car.demo ? "demo values" : car.tiltSensor ? (justZeroed ? "level set" : car.levelKnown() ? null : "set level on flat ground") : "no tilt sensor", 0);
         incline(c, d, 160, 222, car.pitch, car.maxPitch, true);
         incline(c, d, 160, 438, car.roll, car.maxRoll, false);
         if (car.tiltSensor && !car.demo) {

@@ -138,6 +138,18 @@ def main(d):
                     (' (front %.0f to %.0f)' % (min(tq), max(tq))) if tq else ''))
         dm = Counter(r['drive_mode'] for r in data)
         rows.append('- drive mode values: ' + ', '.join('%s %d s' % kv for kv in dm.most_common(5)))
+        if 'pitch' in data[0]:
+            still = [r for r in data if fl(r['speed_kmh']) is not None and fl(r['speed_kmh']) < 1 and fl(r['pitch']) is not None]
+            if still:
+                pp = [fl(r['pitch']) for r in still]; rr = [fl(r['roll']) for r in still]
+                rows.append('- tilt while stopped (%d s): pitch median %.1f (%.1f to %.1f), roll median %.1f (%.1f to %.1f)'
+                            % (len(still), statistics.median(pp), min(pp), max(pp), statistics.median(rr), min(rr), max(rr)))
+                g = [(fl(r['grav_x']), fl(r['grav_y']), fl(r['grav_z'])) for r in still if fl(r['grav_x']) is not None]
+                if g:
+                    rows.append('- gravity as the sensor reports it while stopped (x/y/z, m/s2): median %.2f / %.2f / %.2f'
+                                % tuple(statistics.median(v[i] for v in g) for i in range(3)))
+            notes = Counter(r.get('tilt', '') for r in data)
+            rows.append('- tilt setup: ' + ', '.join('%s %d s' % kv for kv in notes.most_common(3)))
     else:
         rows.append('- no drive/*.csv in this folder (tools/car.sh pull copies them)')
     rep += section('Drive log', rows)

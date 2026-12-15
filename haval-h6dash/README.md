@@ -289,7 +289,7 @@ value, and the report says whether state words are in use.
 | Altitude | NMEA GGA mean-sea-level height, else `Location.getAltitude()` (GPS ellipsoid height, labelled "m GPS"); "m last fix" once GPS drops, "m est." from the barometer when there is no GPS height at all | high: same listener Engineering Mode uses |
 | Heading | GPS bearing when moving faster than 1.5 m/s | high |
 | Satellites | `GnssStatus` callback, used-in-fix count | high |
-| Pitch / roll | Android gravity sensor, else accelerometer (ASM330LHH IMU) | unknown until on the car; card says "no tilt sensor" if Android doesn't expose it |
+| Pitch / roll | Android gravity sensor, else accelerometer (ASM330LHH IMU, Aptiv sensor driver) | read wrong on the first drive with the old maths (which assumed the sensor's axes match the screen); now independent of how the sensor is mounted, not yet checked on the car |
 | Vehicle tab | every readable Aptiv setting function, grouped as the car's own settings app groups them. A row shows "—" when nothing comes back, and "not on this car" or "not available now" when the car returns a number but its own availability code says it isn't real, so a missing feature never reads as Off or Open | high, read-only |
 | Camera tab | Camera2 list; the 360 and reversing views run in the car's EVS service, so the list may be empty | expected empty |
 
@@ -313,13 +313,29 @@ moving, a tap shows "You can do this once the car is parked".
 
 ## If tilt reads wrong
 
-Park on level ground and press **Set level here** under the gauges (it only
-shows when the car has a tilt sensor; a tap anywhere else on the card does
-nothing, so a stray touch on a slope can't move the level). Each gauge also
-shows the steepest angle seen since the last time you set the level, so press
-it once before a climb to start the max values fresh. If nose-up shows as
-nose-down, use **Invert pitch** on All data. If climbing a slope moves the roll
-gauge instead of pitch, the IMU is mounted turned, so use **Swap axes**.
+The app doesn't assume how the motion sensor sits in the dash. It needs two
+directions, and works both out:
+
+- **Up**: press **Set level here** on flat ground (the card says "set level on
+  flat ground" until there is a level). Until then it uses the average
+  direction of gravity over 2 minutes of driving above 15 km/h, since roads
+  average out level.
+- **Forward**: learned while driving. Each second the car speeds up or brakes
+  by more than 1 m/s² in a straight line (GPS heading steady), the push the
+  sensor feels is a sample of forward. After 12 samples that agree it's used,
+  and it keeps refining. Until then forward is guessed from the usual
+  mountings (screen layout, or the car layout sensor drivers use).
+
+Pitch is then the lean of gravity along forward (nose up +), roll the lean
+along right (left side down +). The button only works on the button (a stray
+tap on the card can't move the level). Each gauge shows the steepest angle
+since the level was last set. If nose-up shows as nose-down, use **Invert
+pitch** on All data; if a climb moves the roll gauge, **Swap pitch/roll**.
+The drive log records pitch, roll and the raw sensor values every second, and
+the report's tilt line says where up and forward came from.
+
+The motion sensor can't tell leaning from the car's own push: braking at
+0.3 g reads as about 17° nose down. Read the gauges stopped or crawling.
 
 ## Files
 
@@ -329,7 +345,7 @@ gauge instead of pitch, the IMU is mounted turned, so use **Swap axes**.
 - `renders/`: each tab rendered at 1920×720: `demo-*` (demo data), `nocar-*` (no car),
   `live-*` (a simulated car feeding real values through the app's read path) and
   `stress-*` (garbage values, which should show as "—") and `night-*` (the night look).
-- `tools/render-test/`: the 68 off-car tests behind those renders; see its README.
+- `tools/render-test/`: the 74 off-car tests behind those renders; see its README.
 - `concepts/full-set/`: the six approved concept screens.
 - `RESEARCH.md`: related projects and what's useful from them.
 

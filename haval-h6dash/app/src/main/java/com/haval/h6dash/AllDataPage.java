@@ -261,7 +261,7 @@ final class AllDataPage extends Page {
         style(tDemo, car.demo ? "Demo data: on" : "Demo data: off", car.demo);
         style(tPitch, car.prefs.getBoolean("invert.pitch", false) ? "Pitch inverted" : "Invert pitch", car.prefs.getBoolean("invert.pitch", false));
         style(tRoll, car.prefs.getBoolean("invert.roll", false) ? "Roll inverted" : "Invert roll", car.prefs.getBoolean("invert.roll", false));
-        style(tSwap, car.prefs.getBoolean("swap.tilt", false) ? "Axes swapped" : "Swap axes", car.prefs.getBoolean("swap.tilt", false));
+        style(tSwap, car.prefs.getBoolean("swap.tilt", false) ? "Pitch/roll swapped" : "Swap pitch/roll", car.prefs.getBoolean("swap.tilt", false));
         style(tChanged, changedOnly ? "Changed only: on" : "Changed only: off", changedOnly);
     }
 
@@ -427,6 +427,11 @@ final class AllDataPage extends Page {
                 b.append("speed ").append(r1(car.speedKmh)).append(" km/h (car unit: ").append(car.speedUnitNote()).append("), GPS speed ").append(r1(car.gpsSpeedKmh)).append(" km/h, rpm ").append(r1(car.rpm)).append(", gear ").append(car.gearSel).append('/').append(car.gearCur)
                  .append(", drive mode ").append(car.driveMode).append(car.driveMode >= 0 ? " (" + car.modeName(car.driveMode) + ")" : "").append(", altitude ").append(r1(car.altM)).append(" m, baro ").append(r1(car.baroKpa)).append(" kPa")
                  .append(", pitch ").append(r1(car.pitch)).append(", roll ").append(r1(car.roll)).append('\n');
+                double[] up = car.tiltUp(), fw = car.tiltForward(up);
+                b.append("tilt: ").append(car.tiltNote()).append(", gravity ").append(r1(car.grav[0])).append('/').append(r1(car.grav[1])).append('/').append(r1(car.grav[2]))
+                 .append(", raw ").append(r1(car.acc[0])).append('/').append(r1(car.acc[1])).append('/').append(r1(car.acc[2]))
+                 .append(", up ").append(r1(up[0])).append('/').append(r1(up[1])).append('/').append(r1(up[2]))
+                 .append(", forward ").append(r1(fw[0])).append('/').append(r1(fw[1])).append('/').append(r1(fw[2])).append('\n');
                 b.append('\n').append("kind\tid\tarea\tname\tvalue\tmarked\tstate\n");
                 for (Entry e : todo) {
                     String v = read(e);

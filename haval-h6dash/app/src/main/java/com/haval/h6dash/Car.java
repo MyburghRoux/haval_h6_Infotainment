@@ -16,6 +16,7 @@ import android.util.Log;
 
 import java.util.ArrayList;
 import java.util.List;
+import java.util.Locale;
 
 /**
  * Everything the screens show, as one snapshot. A background thread polls the
@@ -379,6 +380,7 @@ final class Car {
         }
         if (!Double.isNaN(sp) || !Double.isNaN(rpm) || gearSel >= 0 || !Double.isNaN(frontTq)) lastData = System.currentTimeMillis();
         sprint.step(System.currentTimeMillis(), speedKmh);
+        learnTilt(System.currentTimeMillis());
         readSlots(false);
         if (climateDirty && !demo) { climateDirty = false; readClimate(); }
         if (!slow) return;
@@ -717,11 +719,23 @@ final class Car {
 
     // ------------------------------------------------------------------ incline + GPS
     private SensorManager sm;
-    private final float[] grav = new float[3];
-    private boolean haveGrav;
+    final float[] grav = new float[3];          // smoothed gravity as the sensor reports it
+    final float[] acc = new float[3];           // raw accelerometer, lightly smoothed (gravity + the car's push)
+    boolean haveGrav, haveAcc, gravSensor;
+    String tiltSensorName = "";
+    private final Tilt.ForwardLearner fwdL = new Tilt.ForwardLearner();
+    private final Tilt.LevelLearner levelL = new Tilt.LevelLearner();
+    private double learnSpeed = Double.NaN, learnHeading = Double.NaN;
+    private long learnAt, fwdSavedN;
     private final SensorEventListener tiltL = new SensorEventListener() {
         public void onSensorChanged(SensorEvent e) {
-            float a = e.sensor.getType() == Sensor.TYPE_GRAVITY ? 0.25f : 0.06f;   // low-pass harder on raw accel
+            boolean isGrav = e.sensor.getType() == Sensor.TYPE_GRAVITY;
+            if (!isGrav) {
+                if (!haveAcc) { System.arraycopy(e.values, 0, acc, 0, 3); haveAcc = true; }
+                for (int i = 0; i < 3; i++) acc[i] += 0.3f * (e.values[i] - acc[i]);
+                if (gravSensor) return;              // gravity comes from its own sensor
+            }
+            float a = isGrav ? 0.25f : 0.06f;   // low-pass harder on raw accel
             if (!haveGrav) { System.arraycopy(e.values, 0, grav, 0, 3); haveGrav = true; }
             for (int i = 0; i < 3; i++) grav[i] += a * (e.values[i] - grav[i]);
             computeTilt();
@@ -729,18 +743,77 @@ final class Car {
         public void onAccuracyChanged(Sensor s, int a) {}
     };
 
+    private double[] pref3(String k) {
+        if (!prefs.contains(k + ".x")) return null;
+        return Tilt.unit(new double[] { prefs.getFloat(k + ".x", 0f), prefs.getFloat(k + ".y", 0f), prefs.getFloat(k + ".z", 0f) });
+    }
+    private void put3(String k, double[] v) {
+        prefs.edit().putFloat(k + ".x", (float) v[0]).putFloat(k + ".y", (float) v[1]).putFloat(k + ".z", (float) v[2]).apply();
+    }
+    private static double[] d3(float[] f) { return new double[] { f[0], f[1], f[2] }; }
+
+    /** Up: "Set level here" (zero.*), else the driving average (auto.*), else the sensor axis nearest gravity. */
+    double[] tiltUp() {
+        double[] u = pref3("zero");
+        if (u == null) u = pref3("auto");
+        return u != null ? u : Tilt.snap(d3(grav));
+    }
+    double[] tiltForward(double[] up) {
+        double[] f = pref3("fwd");
+        if (f == null || Tilt.unit(Tilt.reject(f, up)) == null) f = Tilt.guessForward(up);
+        // "Swap pitch/roll" turns forward a quarter turn about up, for a sensor turned 90 degrees.
+        if (prefs.getBoolean("swap.tilt", false)) f = Tilt.cross(Tilt.unit(Tilt.reject(f, up)), up);
+        return f;
+    }
+
     private void computeTilt() {
-        double gx = grav[0], gy = grav[1], gz = grav[2];
-        double zx = prefs.getFloat("zero.x", 0f), zy = prefs.getFloat("zero.y", 9.81f), zz = prefs.getFloat("zero.z", 0f);
-        // The IMU may be mounted turned 90 degrees: "Swap axes" on All data trades x and z.
-        if (prefs.getBoolean("swap.tilt", false)) { double t = gx; gx = gz; gz = t; t = zx; zx = zz; zz = t; }
-        // Screen faces the driver: device z points to the back of the car, x to the right.
-        double p = -(Math.toDegrees(Math.atan2(gz, gy)) - Math.toDegrees(Math.atan2(zz, zy)));
-        double r = Math.toDegrees(Math.atan2(gx, gy)) - Math.toDegrees(Math.atan2(zx, zy));
+        double[] up = tiltUp();
+        double[] pr = Tilt.angles(d3(grav), up, tiltForward(up));
+        double p = pr[0], r = pr[1];
         if (prefs.getBoolean("invert.pitch", false)) p = -p;
         if (prefs.getBoolean("invert.roll", false)) r = -r;
         pitch = wrap(p); roll = wrap(r);
         notePeaks();
+    }
+
+    /** Where the level and forward came from, for the card, reports and the drive log. */
+    String tiltNote() {
+        if (!tiltSensor) return "no tilt sensor";
+        String lv = prefs.contains("zero.x") ? "level set" : prefs.contains("auto.x") ? "level from driving" : "no level yet";
+        String fw = prefs.contains("fwd.x") ? "forward learned" : "forward guessed";
+        return lv + "; " + fw + "; " + (gravSensor ? "gravity" : "accelerometer") + " sensor " + tiltSensorName;
+    }
+    boolean levelKnown() { return prefs.contains("zero.x") || prefs.contains("auto.x"); }
+
+    /** Once a second while driving: learn forward from speeding up / braking, and level from the average. */
+    void learnTilt(long now) {
+        if (!tiltSensor || !haveGrav || demo || now - learnAt < 1000) return;
+        double dt = (now - learnAt) / 1000.0, v = speedKmh;
+        boolean fresh = now - gpsSpeedAt < 3000;
+        double hd = fresh ? headingDeg : Double.NaN;
+        if (learnAt != 0 && dt < 1.6 && !Double.isNaN(v) && !Double.isNaN(learnSpeed) && v > 5 && learnSpeed > 5) {
+            double turn = Double.isNaN(hd) || Double.isNaN(learnHeading) ? 0 : Math.abs(wrap(hd - learnHeading));
+            double[] up = tiltUp();
+            if (turn < 5 && haveAcc && fwdL.add(d3(acc), gravSensor ? d3(grav) : null, up, (v - learnSpeed) / 3.6 / dt)) {
+                double[] f = fwdL.forward();
+                if (f != null && fwdL.n - fwdSavedN >= 10) {
+                    boolean first = !prefs.contains("fwd.x");
+                    put3("fwd", f); fwdSavedN = fwdL.n;
+                    if (first) Log.i(Pal.TAG, String.format(Locale.US, "tilt: forward learned (%.2f, %.2f, %.2f) from %d s, agreement %.2f",
+                            f[0], f[1], f[2], fwdL.n, fwdL.agreement()));
+                    computeTilt();
+                }
+            }
+            if (v > 15 && !prefs.contains("zero.x")) {
+                levelL.add(d3(grav));
+                double[] u = levelL.up();
+                if (u != null && levelL.n % 60 == 0) {
+                    if (!prefs.contains("auto.x")) Log.i(Pal.TAG, String.format(Locale.US, "tilt: level from driving (%.2f, %.2f, %.2f)", u[0], u[1], u[2]));
+                    put3("auto", u); computeTilt();
+                }
+            }
+        }
+        learnAt = now; learnSpeed = v; learnHeading = hd;
     }
 
     /** Car speed units: 0 = not yet checked (taken as CAN steps), 1 = km/h, 2 = m/s, 3 = CAN steps. */
@@ -795,6 +868,7 @@ final class Car {
     void zeroTilt() {
         if (!haveGrav) return;
         prefs.edit().putFloat("zero.x", grav[0]).putFloat("zero.y", grav[1]).putFloat("zero.z", grav[2]).apply();
+        Log.i(Pal.TAG, String.format(Locale.US, "tilt: level set at (%.2f, %.2f, %.2f)", grav[0], grav[1], grav[2]));
         maxPitch = maxRoll = Double.NaN;
         computeTilt();
     }
@@ -893,9 +967,15 @@ final class Car {
     void startSensors() {
         try {
             sm = (SensorManager) ctx.getSystemService(Context.SENSOR_SERVICE);
-            Sensor s = sm == null ? null : sm.getDefaultSensor(Sensor.TYPE_GRAVITY);
-            if (s == null && sm != null) s = sm.getDefaultSensor(Sensor.TYPE_ACCELEROMETER);
-            tiltSensor = s != null && sm.registerListener(tiltL, s, SensorManager.SENSOR_DELAY_UI);
+            Sensor gs = sm == null ? null : sm.getDefaultSensor(Sensor.TYPE_GRAVITY);
+            Sensor as = sm == null ? null : sm.getDefaultSensor(Sensor.TYPE_ACCELEROMETER);
+            gravSensor = gs != null && sm.registerListener(tiltL, gs, SensorManager.SENSOR_DELAY_UI);
+            boolean accOn = as != null && sm.registerListener(tiltL, as, SensorManager.SENSOR_DELAY_UI);
+            tiltSensor = gravSensor || accOn;
+            Sensor s = gravSensor ? gs : as;
+            tiltSensorName = s == null ? "" : s.getName() + " (" + s.getVendor() + ")";
+            Log.i(Pal.TAG, "tilt: " + (gs == null ? "no gravity sensor" : "gravity " + gs.getName() + "/" + gs.getVendor())
+                    + ", " + (as == null ? "no accelerometer" : "accelerometer " + as.getName() + "/" + as.getVendor() + " range " + as.getMaximumRange()));
         } catch (Throwable t) { tiltSensor = false; Log.w(Pal.TAG, "tilt: " + t); }
         try { startGps(); } catch (Throwable t) { Log.w(Pal.TAG, "gps: " + t); }
     }
@@ -906,6 +986,6 @@ final class Car {
         try { if (lm != null && gnssCb != null) lm.unregisterGnssStatusCallback((android.location.GnssStatus.Callback) gnssCb); } catch (Throwable ignore) {}
         try { if (lm != null && nmeaL != null) lm.removeNmeaListener((android.location.OnNmeaMessageListener) nmeaL); } catch (Throwable ignore) {}
         gnssCb = null; nmeaL = null;
-        haveGrav = false;
+        haveGrav = false; haveAcc = false;
     }
 }
