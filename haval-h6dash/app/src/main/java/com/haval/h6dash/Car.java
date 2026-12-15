@@ -77,6 +77,9 @@ final class Car {
     /** Read the climate again on the next tick (after a control, so the tab catches up at once). */
     void climateNow() { climateDirty = true; }
     volatile Integer seatHeatD, seatHeatP, seatVentD, seatVentP, wheelHeat;
+    /** False once the car says the feature isn't fitted (its state word: NOT_EXIST). This H6 has
+     *  neither seat ventilation nor a heated wheel (logs of 2026-12-01 and 2026-12-15). */
+    volatile boolean ventFitted = true, wheelHeatFitted = true;
     // phone-style sensors
     volatile double altM = Double.NaN, headingDeg = Double.NaN, gpsSpeedKmh = Double.NaN;
     volatile double pitch = Double.NaN, roll = Double.NaN;
@@ -450,7 +453,12 @@ final class Car {
         seatHeatD = level(aptiv.live(F_SEAT_HEAT_D), 3); seatHeatP = level(aptiv.live(F_SEAT_HEAT_P), 3);
         seatVentD = level(aptiv.live(F_SEAT_VENT_D), 3); seatVentP = level(aptiv.live(F_SEAT_VENT_P), 3);
         wheelHeat = level(aptiv.live(F_WHEEL_HEAT), 3);
+        ventFitted = fitted(F_SEAT_VENT_D) || fitted(F_SEAT_VENT_P);
+        wheelHeatFitted = fitted(F_WHEEL_HEAT);
     }
+
+    /** Fitted unless the car's own state word says the function doesn't exist on this car. */
+    private boolean fitted(int fn) { return !"not on this car".equals(aptiv.stateNote(fn)); }
 
     private void readSlots(boolean slow) {
         for (int i = 0; i < Slots.KEYS.length; i++) {

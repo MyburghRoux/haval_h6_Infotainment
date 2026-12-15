@@ -171,6 +171,35 @@ public class ControlsTest {
         ac.pause().stop().destroy();
     }
 
+    /** This H6: no seat ventilation, no heated wheel. The car says so (state NOT_EXIST), so they're hidden and never sent. */
+    @Test public void notFittedIsHidden() throws Exception {
+        AptivCarSettingFunction.VALUES.remove(Car.F_SEAT_VENT_D);
+        AptivCarSettingFunction.VALUES.remove(Car.F_SEAT_VENT_P);
+        AptivCarSettingFunction.VALUES.remove(Car.F_WHEEL_HEAT);
+        Intent i = new Intent().putExtra("demo", false).putExtra("tab", 3);
+        ActivityController<MainActivity> ac = Robolectric.buildActivity(MainActivity.class, i).setup();
+        MainActivity a = ac.get();
+        Car car = carOf(a);
+        ClimatePage p = (ClimatePage) pagesOf(a).get(3);
+        long until = System.currentTimeMillis() + 15000;
+        while (System.currentTimeMillis() < until && (car.ventFitted || car.wheelHeatFitted)) pump(200);
+        assertFalse("ventilation not fitted", car.ventFitted);
+        assertFalse("wheel heat not fitted", car.wheelHeatFitted);
+        car.controls.setEnabled(true);
+        render(a, "live-climate-controls-h6.png");
+        p.tap(1300, 250);    // where the Wheel heat tile would be
+        p.tap(1790, 550);    // where the driver's ventilation bars would be
+        p.tap(1790, 470);    // seat heat still works
+        waitDone(car);
+        assertEquals(AptivCarSettingFunction.SENT.toString(), 1, AptivCarSettingFunction.SENT.size());
+        assertTrue(AptivCarSettingFunction.SENT.get(0).startsWith("setting 64="));
+        car.controls.setting("Wheel heat on", Car.F_WHEEL_HEAT, 1);
+        assertTrue(car.controls.last, car.controls.last.contains("not fitted"));
+        assertEquals(1, AptivCarSettingFunction.SENT.size());
+        car.controls.setEnabled(false);
+        ac.pause().stop().destroy();
+    }
+
     private static void waitDone(Car car) throws Exception {
         long end = System.currentTimeMillis() + 5000;
         pump(100);
