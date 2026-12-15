@@ -25,6 +25,8 @@ import java.util.List;
 final class Car {
 
     // ---- android.car property ids (verified on the H6 by haval-monitor) ----
+    /** PERF_VEHICLE_SPEED_DISPLAY: listed by this unit (2026-12-01); recorded in the drive log to see if it's the cluster's figure. */
+    static final int P_SPEED_DISPLAY = 291504648;
     static final int P_SPEED = 291504647, P_RPM = 291504901, P_COOLANT = 291504897, P_OIL = 291504900;
     static final int P_OUTSIDE = 291505923, P_FUEL = 291504903, P_FUEL_CAP = 291504388, P_RANGE = 291504904;
     static final int P_ODO = 291504644, P_GEAR_SEL = 289408000, P_GEAR_CUR = 289408001, P_IGN = 289408009;
@@ -57,6 +59,8 @@ final class Car {
     // ---- snapshot (written by the poll thread, read by the UI) ----
     volatile double speedKmh = Double.NaN, rpm = Double.NaN, outsideC = Double.NaN, cabinC = Double.NaN;
     volatile double fuelPct = Double.NaN, rangeKm = Double.NaN, odoKm = Double.NaN;
+    /** The car's speed number before scaling, and the display-speed property, both for the drive log. */
+    volatile double speedRaw = Double.NaN, speedDisplayRaw = Double.NaN;
     volatile int airflow = -1;
     volatile double frontTq = Double.NaN, rearTq = Double.NaN, baroKpa = Double.NaN, soc = Double.NaN;
     final double[] slot = {Double.NaN, Double.NaN, Double.NaN, Double.NaN, Double.NaN, Double.NaN};
@@ -73,6 +77,7 @@ final class Car {
     /** The car's own set-temperature steps (fn 38/39), which Controls steps up and down. */
     volatile Integer tIdxDriver, tIdxPass;
     final Controls controls = new Controls(this);
+    DriveLog driveLog;
     private volatile boolean climateDirty;
     /** Read the climate again on the next tick (after a control, so the tab catches up at once). */
     void climateNow() { climateDirty = true; }
@@ -127,6 +132,7 @@ final class Car {
         for (Trip t : trips) t.load(prefs);
         demoTrips();
         sprint.load(prefs);
+        driveLog = new DriveLog(ctx);
         peaks.since = System.currentTimeMillis();
         demoPerf();
         obd = new Obd(obdForTests != null ? obdForTests : new Obd.BtConnector());
@@ -287,7 +293,7 @@ final class Car {
         if (!demo) obd.start();
     }
 
-    void stop() { running = false; if (poller != null) poller.interrupt(); obd.stop(); saveTripsNow(); }
+    void stop() { running = false; if (poller != null) poller.interrupt(); obd.stop(); saveTripsNow(); driveLog.flush(); }
 
     /** Activity gone: let go of the car service binding (the vendor clients have no public release). */
     void release() { stop(); bridge.disconnect(); }
@@ -353,6 +359,7 @@ final class Car {
         boolean slow = tick % 4 == 0;      // ~1 Hz for slow-moving values
         CarBridge b = bridge;
         double sp = b.num(P_SPEED, 0);
+        speedRaw = sp;
         // On this H6 (ZA, 2026-12-15 drive) PERF_VEHICLE_SPEED carries the raw CAN count, 0.05625 km/h a
         // step: the car said 409 while GPS said 22.7 km/h. Other firmware may give km/h or AOSP's m/s, so
         // a few seconds of GPS speed settle it (learnSpeedUnit) and the answer is kept.
@@ -393,6 +400,7 @@ final class Car {
         double cr = clusterRangeKm(aptiv.live(F_CLUSTER_RANGE));
         if (!Double.isNaN(cr)) rangeKm = cr;
         if (!demo) learnSpeedUnit(sp);
+        speedDisplayRaw = b.num(P_SPEED_DISPLAY, 0);
         odoKm = sane(b.num(P_ODO, 0), 0, 2000000);
         ignition = toInt(b.num(P_IGN, 0));
         parkBrake = toBool(b.num(P_PBRAKE, 0));
@@ -425,6 +433,7 @@ final class Car {
         if (sprint.dirty) { SharedPreferences.Editor e = prefs.edit(); sprint.save(e); e.apply(); }
         if (!Double.isNaN(outsideC) || !Double.isNaN(odoKm)) lastData = System.currentTimeMillis();
         try { stepTrips(System.currentTimeMillis()); } catch (Throwable t) { Log.w(Pal.TAG, "trip: " + t); }
+        if (!demo && lastData != 0) driveLog.write(this);
     }
 
     private void readClimate() {
