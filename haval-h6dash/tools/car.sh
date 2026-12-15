@@ -9,9 +9,11 @@
 #   tools/car.sh popup     10 s of screenshots + window lists: press an AC button meanwhile
 #   tools/car.sh pull      drive logs, settings, and the car's own apps (read-only copies)
 #   tools/car.sh dump      copy every GWM/Aptiv app and the vendor framework jars (background)
+#   tools/car.sh fulldump  copy the whole head unit: /system, /vendor, /product as tar files,
+#                          plus partition table, mounts and properties (background, root adb)
 #   tools/car.sh stop      stop recording
 #   tools/car.sh report    summary of this session (tools/analyze_session.py)
-#   tools/car.sh go        find + install + start + dump, the usual first step at the car
+#   tools/car.sh go        find + install + start + dump + fulldump, the usual first step at the car
 #   tools/car.sh rollback  put back the H6 Dash that was installed before this session
 #
 # Nothing here changes a setting on the car: it installs H6 Dash and reads.
@@ -165,6 +167,30 @@ cmd_dump() {
   say "copying the car's GWM/Aptiv apps and vendor jars to $D in the background ($(grep -ciE 'gwm|aptiv|iflytek|beantech|citos|redbend|hanvon|carplay|androidauto|car' "$D/packages.txt") packages); 'done' appears in pulled.txt when finished"
 }
 
+# The whole head unit as it is on disk, for research at home: every partition the system runs
+# from, streamed as tar over adb (read-only: tar only reads). Several GB over the hotspot, so it
+# runs in the background; progress and 'done' go to progress.txt.
+cmd_fulldump() {
+  connected || cmd_find
+  A root >/dev/null 2>&1; sleep 2; adb connect "$(dev)" >/dev/null 2>&1; A wait-for-device
+  local D; D="$(cd "$LOGS/.." && pwd)/recon/dump-$(date +%Y%m%d)/full"; mkdir -p "$D"
+  A shell cat /proc/partitions | tr -d '\r' > "$D/partitions.txt"
+  A shell mount | tr -d '\r' > "$D/mounts.txt"
+  A shell getprop | tr -d '\r' > "$D/getprop.txt"
+  A shell ls -l /dev/block/by-name /dev/block/platform/*/by-name 2>/dev/null | tr -d '\r' > "$D/by-name.txt"
+  A shell df -h | tr -d '\r' > "$D/df.txt"
+  ( for part in system vendor product odm; do
+      A shell "[ -d /$part ] && [ -n \"\$(ls /$part 2>/dev/null)\" ]" || continue
+      [ -s "$D/$part.tar" ] && continue
+      echo "$(date +%T) $part start" >> "$D/progress.txt"
+      adb -s "$(dev)" exec-out "tar -cf - /$part 2>/dev/null" > "$D/$part.tar.part" \
+        && mv "$D/$part.tar.part" "$D/$part.tar"
+      echo "$(date +%T) $part $(du -h "$D/$part.tar" 2>/dev/null | cut -f1)" >> "$D/progress.txt"
+    done
+    echo "done $(date)" >> "$D/progress.txt" ) > /dev/null 2>&1 &
+  say "copying the whole head unit to $D in the background (sizes: $(grep -E ' /(system|vendor|product)$' "$D/df.txt" | awk '{printf "%s %s ", $6, $3}')); watch progress.txt"
+}
+
 cmd_stop() {
   local s; s="$(session)"
   if [ -f "$s/.logcat.pid" ]; then
@@ -187,8 +213,8 @@ cmd_rollback() {
 case "${1:-}" in
   check) cmd_check ;; find) cmd_find ;; install) cmd_install ;; start) cmd_start ;;
   popup) cmd_popup ;; pull) cmd_pull ;; stop) cmd_stop ;; report) shift; cmd_report "$@" ;;
-  rollback) cmd_rollback ;; dump) cmd_dump ;;
-  go) cmd_find && cmd_install && cmd_start && cmd_dump ;;
+  rollback) cmd_rollback ;; dump) cmd_dump ;; fulldump) cmd_fulldump ;;
+  go) cmd_find && cmd_install && cmd_start && cmd_dump && cmd_fulldump ;;
   new) rm -f "$SESSF"; say "next command starts a new session" ;;
   *) sed -n '2,17p' "$0" | sed 's/^# \{0,1\}//'; exit 1 ;;
 esac
