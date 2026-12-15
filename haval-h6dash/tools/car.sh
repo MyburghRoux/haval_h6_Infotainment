@@ -8,9 +8,10 @@
 #   tools/car.sh start     start recording the car's whole log in the background
 #   tools/car.sh popup     10 s of screenshots + window lists: press an AC button meanwhile
 #   tools/car.sh pull      drive logs, settings, and the car's own apps (read-only copies)
+#   tools/car.sh dump      copy every GWM/Aptiv app and the vendor framework jars (background)
 #   tools/car.sh stop      stop recording
 #   tools/car.sh report    summary of this session (tools/analyze_session.py)
-#   tools/car.sh go        find + install + start, the usual first step at the car
+#   tools/car.sh go        find + install + start + dump, the usual first step at the car
 #   tools/car.sh rollback  put back the H6 Dash that was installed before this session
 #
 # Nothing here changes a setting on the car: it installs H6 Dash and reads.
@@ -144,6 +145,26 @@ cmd_pull() {
   say "saved to $s"
 }
 
+# Every app from GWM, Aptiv and their suppliers, plus the framework jars that hold the vendor
+# API, into ../recon/dump-<date>/ (gitignored). Read-only copies, for decompiling on the Mac.
+cmd_dump() {
+  connected || cmd_find
+  local D; D="$(cd "$LOGS/.." && pwd)/recon/dump-$(date +%Y%m%d)"; mkdir -p "$D/apps" "$D/framework"
+  A shell pm list packages -f | tr -d '\r' > "$D/packages.txt"
+  ( grep -E "^package:/(system|vendor|product)/" "$D/packages.txt" \
+      | grep -iE "gwm|aptiv|iflytek|beantech|citos|redbend|hanvon|carplay|androidauto|car" \
+      | sed -E 's/^package:(.*)=(.*)$/\1 \2/' \
+      | while read -r path pkg; do
+          [ -f "$D/apps/$pkg.apk" ] && continue
+          adb -s "$(dev)" pull "$path" "$D/apps/$pkg.apk" >/dev/null 2>&1 && echo "$pkg"
+        done > "$D/pulled.txt"
+    for j in $(adb -s "$(dev)" shell ls /system/framework 2>/dev/null | tr -d '\r' | grep -iE "aptiv|gwm|car|vehicle" ); do
+      adb -s "$(dev)" pull "/system/framework/$j" "$D/framework/$j" >/dev/null 2>&1
+    done
+    echo "done $(date)" >> "$D/pulled.txt" ) > /dev/null 2>&1 &
+  say "copying the car's GWM/Aptiv apps and vendor jars to $D in the background ($(grep -ciE 'gwm|aptiv|iflytek|beantech|citos|redbend|hanvon|carplay|androidauto|car' "$D/packages.txt") packages); 'done' appears in pulled.txt when finished"
+}
+
 cmd_stop() {
   local s; s="$(session)"
   if [ -f "$s/.logcat.pid" ]; then
@@ -166,8 +187,8 @@ cmd_rollback() {
 case "${1:-}" in
   check) cmd_check ;; find) cmd_find ;; install) cmd_install ;; start) cmd_start ;;
   popup) cmd_popup ;; pull) cmd_pull ;; stop) cmd_stop ;; report) shift; cmd_report "$@" ;;
-  rollback) cmd_rollback ;;
-  go) cmd_find && cmd_install && cmd_start ;;
+  rollback) cmd_rollback ;; dump) cmd_dump ;;
+  go) cmd_find && cmd_install && cmd_start && cmd_dump ;;
   new) rm -f "$SESSF"; say "next command starts a new session" ;;
   *) sed -n '2,17p' "$0" | sed 's/^# \{0,1\}//'; exit 1 ;;
 esac
