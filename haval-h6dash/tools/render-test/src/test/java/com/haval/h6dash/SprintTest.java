@@ -206,7 +206,7 @@ public class SprintTest {
         for (;;) {
             double s = (System.currentTimeMillis() - start) / 1000.0;
             double v = Math.min(110, 25 * s);
-            CarPropertyManager.put(Car.P_SPEED, 0, (float) v);
+            CarPropertyManager.put(Car.P_SPEED, 0, (float) (v / Car.CAN_STEP_KMH));
             CarPropertyManager.put(Car.P_RPM, 0, (float) (800 + 45 * v));
             if (s > 2.4 && s < 2.6) shoot(a, "live-perf-timing.png");
             if (v >= 110 && s > 5) break;

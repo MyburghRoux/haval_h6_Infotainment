@@ -167,10 +167,14 @@ public class DecodeTest {
         android.content.Context ctx = RuntimeEnvironment.getApplication();
         ctx.getSharedPreferences("h6dash", 0).edit().clear().commit();
         Car c = new Car(ctx);
-        org.junit.Assert.assertEquals("km/h, not yet checked against GPS", c.speedUnitNote());
+        org.junit.Assert.assertEquals("0.05625 km/h steps, not yet checked against GPS", c.speedUnitNote());
+        // Real numbers from the 2026-12-15 drive: the car said 409 while GPS said 22.7 km/h.
+        org.junit.Assert.assertEquals(23.0, 409 * c.speedScale(), 0.1);
+        for (int k = 0; k < 8; k++) { c.gpsSpeedKmh = 22.7; c.gpsSpeedAt = System.currentTimeMillis(); c.learnSpeedUnit(409); }
+        org.junit.Assert.assertEquals("0.05625 km/h steps, checked against GPS", c.speedUnitNote());
         // GPS 60 km/h, car says 16.7: m/s
         for (int k = 0; k < 7; k++) { c.gpsSpeedKmh = 60; c.gpsSpeedAt = System.currentTimeMillis(); c.learnSpeedUnit(16.7); }
-        org.junit.Assert.assertEquals("seven agreeing seconds aren't enough", "km/h, not yet checked against GPS", c.speedUnitNote());
+        org.junit.Assert.assertEquals("seven agreeing seconds aren't enough", "0.05625 km/h steps, checked against GPS", c.speedUnitNote());
         c.learnSpeedUnit(16.7);
         org.junit.Assert.assertEquals("m/s, checked against GPS", c.speedUnitNote());
         org.junit.Assert.assertEquals("kept for the next start", "m/s, checked against GPS", new Car(ctx).speedUnitNote());

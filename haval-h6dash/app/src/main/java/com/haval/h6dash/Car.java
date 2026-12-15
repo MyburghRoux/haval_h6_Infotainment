@@ -110,7 +110,7 @@ final class Car {
         aptiv = new AptivBridge(ctx);
         prefs = ctx.getSharedPreferences("h6dash", Context.MODE_PRIVATE);
         demo = prefs.getBoolean("demo", false);
-        speedInMs = prefs.getInt("speed.unit", 0) == 2;
+        speedUnit = prefs.getInt("speed.unit", 0);
         rangeInM = prefs.getBoolean("range.m", false);
         for (Trip t : trips) t.load(prefs);
         demoTrips();
@@ -341,9 +341,10 @@ final class Car {
         boolean slow = tick % 4 == 0;      // ~1 Hz for slow-moving values
         CarBridge b = bridge;
         double sp = b.num(P_SPEED, 0);
-        // GWM's own launcher reads PERF_VEHICLE_SPEED as km/h, not AOSP's m/s. Start from km/h and
-        // let a few seconds of GPS speed settle it either way (learnSpeedUnit).
-        speedKmh = sane(Math.abs(sp) * (speedInMs ? 3.6 : 1.0), 0, 300);
+        // On this H6 (ZA, 2026-12-15 drive) PERF_VEHICLE_SPEED carries the raw CAN count, 0.05625 km/h a
+        // step: the car said 409 while GPS said 22.7 km/h. Other firmware may give km/h or AOSP's m/s, so
+        // a few seconds of GPS speed settle it (learnSpeedUnit) and the answer is kept.
+        speedKmh = sane(Math.abs(sp) * speedScale(), 0, 300);
         rpm = sane(b.num(P_RPM, 0), 0, 9000);
         // The stock GWM launcher takes the gear from the vendor API; the standard prop is the fallback.
         int ag = fromAptivGear(aptiv.gear());
@@ -704,28 +705,42 @@ final class Car {
         notePeaks();
     }
 
-    private boolean speedInMs, rangeInM;
-    private int votesMs, votesKmh;
+    /** Car speed units: 0 = not yet checked (taken as CAN steps), 1 = km/h, 2 = m/s, 3 = CAN steps. */
+    static final int SPEED_UNSET = 0, SPEED_KMH = 1, SPEED_MS = 2, SPEED_STEPS = 3;
+    static final double CAN_STEP_KMH = 0.05625;
+    private int speedUnit;
+    private boolean rangeInM;
+    private int votesUnit, votes;
     volatile long gpsSpeedAt;
+
+    static double scaleOf(int unit) {
+        return unit == SPEED_KMH ? 1.0 : unit == SPEED_MS ? 3.6 : CAN_STEP_KMH;
+    }
+    double speedScale() { return scaleOf(speedUnit); }
 
     /** Once a second while moving with a fresh GPS speed: which unit makes the car's number agree with GPS? */
     void learnSpeedUnit(double raw) {
         double g = gpsSpeedKmh;
-        if (Double.isNaN(raw) || raw < 3 || Double.isNaN(g) || g < 20 || System.currentTimeMillis() - gpsSpeedAt > 3000) return;
-        double r = g / raw;
-        if (r > 3.0 && r < 4.3) { votesMs++; votesKmh = 0; }
-        else if (r > 0.8 && r < 1.3) { votesKmh++; votesMs = 0; }
-        else { votesMs = 0; votesKmh = 0; return; }
-        boolean ms = votesMs >= 8, kmh = votesKmh >= 8;
-        if ((ms && !speedInMs) || (kmh && speedInMs)) {
-            speedInMs = ms;
-            prefs.edit().putInt("speed.unit", ms ? 2 : 1).apply();
-            Log.i(Pal.TAG, "speed unit set from GPS: " + (ms ? "m/s" : "km/h") + " (car " + raw + ", GPS " + g + " km/h)");
+        if (Double.isNaN(raw) || raw < 3 || Double.isNaN(g) || g < 12 || System.currentTimeMillis() - gpsSpeedAt > 3000) return;
+        int u = SPEED_UNSET;
+        for (int c : new int[] { SPEED_KMH, SPEED_MS, SPEED_STEPS }) {
+            double r = raw * scaleOf(c) / g;     // 1.0 when this unit matches GPS
+            if (r > 0.75 && r < 1.3) u = c;
+        }
+        if (u == SPEED_UNSET) { votes = 0; votesUnit = SPEED_UNSET; return; }
+        if (u != votesUnit) { votesUnit = u; votes = 0; }
+        if (++votes >= 8 && u != speedUnit) {
+            speedUnit = u;
+            prefs.edit().putInt("speed.unit", u).apply();
+            Log.i(Pal.TAG, "speed unit set from GPS: " + unitName(u) + " (car " + raw + ", GPS " + g + " km/h)");
         }
     }
+    private static String unitName(int u) {
+        return u == SPEED_KMH ? "km/h" : u == SPEED_MS ? "m/s" : "0.05625 km/h steps";
+    }
     String speedUnitNote() {
-        int u = prefs.getInt("speed.unit", 0);
-        return u == 2 ? "m/s, checked against GPS" : u == 1 ? "km/h, checked against GPS" : "km/h, not yet checked against GPS";
+        return speedUnit == SPEED_UNSET ? "0.05625 km/h steps, not yet checked against GPS"
+                : unitName(speedUnit) + ", checked against GPS";
     }
 
     /** Rolling faster than walking pace (real data only): typing and list dialogs wait until parked. */

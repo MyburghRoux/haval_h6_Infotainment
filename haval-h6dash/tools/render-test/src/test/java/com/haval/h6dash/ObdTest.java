@@ -213,7 +213,7 @@ public class ObdTest {
         AptivCarSettingFunction.GEAR = null;
         AptivCarSettingFunction.STATES.clear();
         AptivCarSettingFunction.dead = false;
-        CarPropertyManager.put(Car.P_SPEED, 0, 60f);
+        CarPropertyManager.put(Car.P_SPEED, 0, (float) (60 / Car.CAN_STEP_KMH));
         CarPropertyManager.put(Car.P_RPM, 0, 2100f);
         CarPropertyManager.put(Car.P_GEAR_SEL, 0, 8);
         CarPropertyManager.put(Car.P_OUTSIDE, 0, 24);
@@ -361,7 +361,7 @@ public class ObdTest {
         AptivCarSettingFunction.GEAR = null;
         AptivCarSettingFunction.STATES.clear();
         AptivCarSettingFunction.dead = false;
-        CarPropertyManager.put(Car.P_SPEED, 0, 0f);             // parked
+        CarPropertyManager.put(Car.P_SPEED, 0, (float) (0 / Car.CAN_STEP_KMH));             // parked
         CarPropertyManager.put(Car.P_RPM, 0, 800f);
         CarPropertyManager.put(Car.P_GEAR_SEL, 0, 4);
         CarPropertyManager.put(Car.P_ODO, 0, 61234f);
@@ -408,7 +408,7 @@ public class ObdTest {
         try (FileOutputStream fo = new FileOutputStream(new File(OUT, "live-obd-codes.png"))) { bm.compress(Bitmap.CompressFormat.PNG, 100, fo); }
         // while moving the button only says to wait
         int before = Collections.frequency(new ArrayList<String>(fc.elm.sent), "03");
-        CarPropertyManager.put(Car.P_SPEED, 0, 60f);
+        CarPropertyManager.put(Car.P_SPEED, 0, (float) (60 / Car.CAN_STEP_KMH));
         pump(800);
         btn.performClick();
         pump(2500);

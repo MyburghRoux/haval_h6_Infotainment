@@ -12,3 +12,6 @@ node_modules/
 
 # Shizuku inspection scratch
 shizuku_inspect/
+
+# Logs pulled from the car (contain GPS positions); keep local
+car-logs/

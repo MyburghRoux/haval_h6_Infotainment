@@ -48,7 +48,7 @@ public class LiveTest {
         AptivCarSettingFunction.STATES.clear();
         AptivCarSettingFunction.dead = false;
 
-        CarPropertyManager.put(Car.P_SPEED, 0, 60f);       // km/h, as GWM's own launcher reads it
+        CarPropertyManager.put(Car.P_SPEED, 0, (float) (60 / Car.CAN_STEP_KMH));       // raw CAN steps, as this H6 sends them
         CarPropertyManager.put(Car.P_RPM, 0, 2100f);
         CarPropertyManager.put(Car.P_GEAR_SEL, 0, 8);      // D
         CarPropertyManager.put(Car.P_GEAR_CUR, 0, 0x40);   // 3rd
@@ -165,7 +165,7 @@ public class LiveTest {
         assertTrue("reads/s " + perSec, perSec < 200);
 
         // A value change shows up on the next tick.
-        CarPropertyManager.put(Car.P_SPEED, 0, 100f);
+        CarPropertyManager.put(Car.P_SPEED, 0, (float) (100 / Car.CAN_STEP_KMH));
         pump(800);
         assertEquals(100.0, car.speedKmh, 0.1);
 
@@ -328,7 +328,7 @@ public class LiveTest {
         pump(300);
         assertNull("no dialog while moving", org.robolectric.shadows.ShadowAlertDialog.getLatestAlertDialog());
         // parked: it opens
-        CarPropertyManager.put(Car.P_SPEED, 0, 0f);
+        CarPropertyManager.put(Car.P_SPEED, 0, (float) (0 / Car.CAN_STEP_KMH));
         pump(800);
         assertFalse(car.moving());
         a.onModeChip(1);
@@ -381,7 +381,7 @@ public class LiveTest {
         a.askClimateSides();
         pump(300);
         assertNull("no dialog while moving", org.robolectric.shadows.ShadowAlertDialog.getLatestAlertDialog());
-        CarPropertyManager.put(Car.P_SPEED, 0, 0f);
+        CarPropertyManager.put(Car.P_SPEED, 0, (float) (0 / Car.CAN_STEP_KMH));
         pump(800);
         a.askClimateSides();
         pump(300);

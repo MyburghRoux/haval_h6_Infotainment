@@ -146,3 +146,15 @@ Home Assistant projects, which needs the phone app's account and a region that w
 - No public project that uses `aptiv.support.car` or the `com.gwmv3.*` apps on
   the H6. The repo's FINDINGS.md is ahead of what's public.
 - No public list of the H6's vendor property ids for coolant or boost.
+
+## Speed on the car (2026-12-15)
+
+The first drive with H6 Dash showed speed that was wrong and jumped about. The head
+unit's own log (`VHAL.TRANSLATER: vhal receive speed message`) next to its GPS
+speed (`$GNVTG`) showed why: `PERF_VEHICLE_SPEED` ran about 17.8 times the GPS
+speed across the whole drive (300 at 16.3 km/h, 409 at 22.7 km/h, 0 when stopped).
+That is the raw CAN count at 0.05625 km/h a step, a common scale for wheel-speed
+signals, not km/h as the launcher notes above say. H6 Dash took it as km/h, so it
+showed numbers like 251 km/h, and anything over 300 was thrown out and replaced by
+GPS speed, which made it jump between the two. The app now starts from 0.05625 km/h
+steps and still lets GPS pick km/h or m/s if another firmware sends those.
