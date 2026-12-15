@@ -133,6 +133,8 @@ With controls on, the same tiles change the car:
   screen (value 19).
 - **Seat heat / ventilation**: tap a bar for that level; tap the lit top bar again for off
   (functions 64 to 67). **Wheel heat** tile: on/off (function 149).
+  Seat ventilation and Wheel heat are hidden, and never sent, when the car says they
+  aren't fitted (its NOT_EXIST state); this H6 has neither.
 
 Each change is logged (`adb logcat -s H6Dash` shows `control: sent …` and `confirmed by the
 car` or `car did not confirm`) and read back for up to 4 seconds; the result shows above the

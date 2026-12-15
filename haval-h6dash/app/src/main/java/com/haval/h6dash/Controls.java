@@ -49,6 +49,13 @@ final class Controls {
             default: return false;
         }
     }
+    /** Not sent when the car says the feature isn't fitted. */
+    boolean fitted(int fn) {
+        if (fn == Car.F_WHEEL_HEAT) return car.wheelHeatFitted;
+        if (fn == Car.F_SEAT_VENT_D || fn == Car.F_SEAT_VENT_P) return car.ventFitted;
+        return true;
+    }
+
     static boolean allowedSetting(int fn, int v) {
         for (int s : SEAT_FNS) if (s == fn) return v >= 0 && v <= 3;
         return fn == Car.F_WHEEL_HEAT && (v == 0 || v == 1);
@@ -75,6 +82,7 @@ final class Controls {
     /** Set a seat heat/ventilation level or the steering wheel heat. */
     void setting(final String name, final int fn, final int v) {
         if (!allowedSetting(fn, v)) { refuse(name); return; }
+        if (!fitted(fn)) { report(name + ": not fitted to this car", -1); return; }
         send(name, new Op() {
             public String go(AptivBridge a) { return a.sendSetting(fn, v); }
             public boolean took(AptivBridge a) { Integer r = a.value(fn); return r != null && (fn == Car.F_WHEEL_HEAT ? (r != 0) == (v != 0) : r == v); }

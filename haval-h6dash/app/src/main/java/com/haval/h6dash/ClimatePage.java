@@ -52,6 +52,7 @@ final class ClimatePage extends Page {
         Controls k = car.controls;
         for (int i = 0; i < pills.length; i++) {
             if (!pills[i].contains(x, y)) continue;
+            if (i == 7 && !car.wheelHeatFitted) continue;
             Integer v = pillValue(i);
             boolean to = v == null || v == 0;
             if (PILL_ACTIONS[i] >= 0) k.toggle(PILL_NAMES[i], PILL_ACTIONS[i], to);
@@ -85,7 +86,7 @@ final class ClimatePage extends Page {
                 return true;
             }
             for (int i = 0; i < 3; i++) {
-                boolean heat = heatSeg[s][i].contains(x, y), vent = ventSeg[s][i].contains(x, y);
+                boolean heat = heatSeg[s][i].contains(x, y), vent = car.ventFitted && ventSeg[s][i].contains(x, y);
                 if (!heat && !vent) continue;
                 Integer cur = heat ? (carDriver ? car.seatHeatD : car.seatHeatP) : (carDriver ? car.seatVentD : car.seatVentP);
                 int lvl = cur != null && cur == i + 1 ? 0 : i + 1;   // tapping the current level turns it off
@@ -110,12 +111,15 @@ final class ClimatePage extends Page {
         // Right-hand drive: the driver's panel is on the right. If the car's "driver" zone turned
         // out to be the left seat on this unit, the driver swapped them on this page.
         boolean sw = car.climateSidesSwapped();
-        zone(c, d, 0, 1460, top, bot, "DRIVER", sw ? car.tPass : car.tDriver, sw ? car.seatHeatP : car.seatHeatD, sw ? car.seatVentP : car.seatVentD, ctl);
-        zone(c, d, 1, 40, top, bot, "PASSENGER", sw ? car.tDriver : car.tPass, sw ? car.seatHeatD : car.seatHeatP, sw ? car.seatVentD : car.seatVentP, ctl);
+        zone(c, d, 0, 1460, top, bot, "DRIVER", sw ? car.tPass : car.tDriver, sw ? car.seatHeatP : car.seatHeatD, sw ? car.seatVentP : car.seatVentD, ctl, car.ventFitted);
+        zone(c, d, 1, 40, top, bot, "PASSENGER", sw ? car.tDriver : car.tPass, sw ? car.seatHeatD : car.seatHeatP, sw ? car.seatVentD : car.seatVentP, ctl, car.ventFitted);
 
         // centre card
         d.card(c, 476, top, 968, bot - top, "CLIMATE", car.hvacPower == null ? "not reported" : car.hvacPower == 1 ? "on" : "off", 0);
+        // Wheel heat only when the car has it (this H6 doesn't).
+        int n = car.wheelHeatFitted ? 8 : 7;
         for (int i = 0; i < 8; i++) {
+            if (i >= n) { pills[i].setEmpty(); continue; }
             float x = 500 + (i % 4) * 232, y = top + 60 + (i / 4) * 80;
             pill(c, d, x, y, 220, 66, PILL_NAMES[i], pillValue(i), ctl, pills[i]);
         }
@@ -152,7 +156,7 @@ final class ClimatePage extends Page {
         d.button(c, 972, bot - 80, 448, 60, ctl ? "Controls ON  (tap to turn off)" : "Controls OFF  (tap to turn on)", ctl, ctlBtn);
     }
 
-    private void zone(Canvas c, Draw d, int s, float x, float top, float bot, String title, double t, Integer heat, Integer vent, boolean ctl) {
+    private void zone(Canvas c, Draw d, int s, float x, float top, float bot, String title, double t, Integer heat, Integer vent, boolean ctl, boolean ventFitted) {
         d.card(c, x, top, 420, bot - top, title, null, 0);
         float cx = x + 210;
         d.glow(c, cx, top + 200, 170, 140, Pal.GLOW, Double.isNaN(t) ? 0.2f : 0.55f);
@@ -165,7 +169,9 @@ final class ClimatePage extends Page {
             stepBtn(c, d, x + 420 - 16 - 84, top + 284, "+", plus[s]);
         } else { minus[s].setEmpty(); plus[s].setEmpty(); }
         levels(c, d, x + 24, top + 380, "Seat heat", heat, Pal.WARN, heatSeg[s]);
-        levels(c, d, x + 24, top + 460, "Seat ventilation", vent, Pal.BLUE, ventSeg[s]);
+        // Seat ventilation only when the car has it (this H6 doesn't).
+        if (ventFitted) levels(c, d, x + 24, top + 460, "Seat ventilation", vent, Pal.BLUE, ventSeg[s]);
+        else for (RectF r : ventSeg[s]) r.setEmpty();
     }
 
     private static void stepBtn(Canvas c, Draw d, float x, float y, String label, RectF out) {
