@@ -70,6 +70,12 @@ final class Car {
     // climate
     volatile Integer hvacPower, ac, auto, recirc, dual, frontDef, rearDef;
     volatile double tDriver = Double.NaN, tPass = Double.NaN, fan = Double.NaN;
+    /** The car's own set-temperature steps (fn 38/39), which Controls steps up and down. */
+    volatile Integer tIdxDriver, tIdxPass;
+    final Controls controls = new Controls(this);
+    private volatile boolean climateDirty;
+    /** Read the climate again on the next tick (after a control, so the tab catches up at once). */
+    void climateNow() { climateDirty = true; }
     volatile Integer seatHeatD, seatHeatP, seatVentD, seatVentP, wheelHeat;
     // phone-style sensors
     volatile double altM = Double.NaN, headingDeg = Double.NaN, gpsSpeedKmh = Double.NaN;
@@ -364,6 +370,7 @@ final class Car {
         if (!Double.isNaN(sp) || !Double.isNaN(rpm) || gearSel >= 0 || !Double.isNaN(frontTq)) lastData = System.currentTimeMillis();
         sprint.step(System.currentTimeMillis(), speedKmh);
         readSlots(false);
+        if (climateDirty && !demo) { climateDirty = false; readClimate(); }
         if (!slow) return;
 
         outsideC = sane(b.num(P_OUTSIDE, 0), -50, 70);
@@ -429,6 +436,7 @@ final class Car {
         // Temperatures: vendor step index (°C = 16 + 0.5 * idx) is the real setpoint;
         // the standard float prop is a decoupled layer, used only as a last resort.
         Integer iD = aptiv.hvacValue(H_T_DRIVER), iP = aptiv.hvacValue(H_T_PASS);
+        tIdxDriver = iD; tIdxPass = iP;
         double cD = aptiv.tempForIndex(iD), cP = aptiv.tempForIndex(iP);
         tDriver = !Double.isNaN(cD) ? cD : setpoint(iD, b.num(P_VT_DRIVER, A_DRIVER), tenths(aptiv.hvacValue(H_T10_DRIVER), stdSet(b, A_DRIVER)));
         tPass = !Double.isNaN(cP) ? cP : setpoint(iP, b.num(P_VT_PASS, A_PASS), tenths(aptiv.hvacValue(H_T10_PASS), stdSet(b, A_PASS)));

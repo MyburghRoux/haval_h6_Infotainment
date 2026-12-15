@@ -8,9 +8,9 @@ import java.lang.reflect.Method;
 import java.lang.reflect.Modifier;
 
 /**
- * READ-ONLY bridge to the APTIV vendor API (aptiv.support.car.*), the same
- * objects the car's own com.gwmv3.vehicle app builds. Only the get* methods
- * are ever looked up; there are no setters in this class on purpose.
+ * Bridge to the APTIV vendor API (aptiv.support.car.*), the same objects the car's own
+ * com.gwmv3.vehicle app builds. Reads are open; the three write calls at the bottom are
+ * package-private and only Controls calls them, through its allow-list (FINDINGS 2b/2c).
  */
 final class AptivBridge {
 
@@ -206,6 +206,46 @@ final class AptivBridge {
             last = i;
         }
         return distinct >= 10 && at18 != null && at18 == 4 ? t : null;
+    }
+
+    // ------------------------------------------------------------------ writes (Controls only)
+    private volatile Method mHvacAction, mHvacSet, mSettingSet;
+
+    /** setHvacFunctionAction(action, onoff 1/0). Null when sent, else why not. */
+    String sendHvacAction(int action, int onoff) {
+        Object h = hvac;
+        if (h == null) return "climate API not ready";
+        try {
+            Method m = mHvacAction;
+            if (m == null) m = mHvacAction = h.getClass().getMethod("setHvacFunctionAction", int.class, int.class);
+            m.invoke(h, action, onoff);
+            return null;
+        } catch (Throwable t) { return CarBridge.why(t); }
+    }
+
+    /** setHvacFunctionValue(fn, value). Null when sent, else why not. */
+    String sendHvacValue(int fn, int value) {
+        Object h = hvac;
+        if (h == null) return "climate API not ready";
+        try {
+            Method m = mHvacSet;
+            if (m == null) m = mHvacSet = h.getClass().getMethod("setHvacFunctionValue", int.class, int.class);
+            m.invoke(h, fn, value);
+            return null;
+        } catch (Throwable t) { return CarBridge.why(t); }
+    }
+
+    /** setVehicleFunctionValue(fn, value). Null when sent, else why not. */
+    String sendSetting(int fn, int value) {
+        Object s = setting;
+        if (s == null) return "vendor API not ready";
+        try {
+            Method m = mSettingSet;
+            if (m == null) m = mSettingSet = s.getClass().getMethod("setVehicleFunctionValue", int.class, int.class);
+            m.invoke(s, fn, value);
+            backoff.hit(Backoff.key(fn, 0));
+            return null;
+        } catch (Throwable t) { return CarBridge.why(t); }
     }
 
     // If the vendor service dies, every call starts failing. Once nothing has worked for 15 s

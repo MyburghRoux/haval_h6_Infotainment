@@ -1,18 +1,23 @@
 # haval-h6dash — H6 Dash
 
-A native, read-only dashboard for the 2021 Haval H6 head unit (APTIV gwmv3,
+A native dashboard for the 2021 Haval H6 head unit (APTIV gwmv3,
 Android 9, 1920×720). Eight tabs, laid out for right-hand drive (the driver's
 information sits on the right): **Drive, Trip, Trail, Climate, Camera, Vehicle, All data, Perf**.
 
 It matches the approved concept screens in `concepts/full-set/`.
 
-**It never writes to the car.** It reads standard `android.car` properties and the
-Aptiv vendor functions (`getVehicleFunctionValue/State`, `getHvacFunctionValue`,
-`getVehicleGear`, and the `toTemperatureValue` converter, which only converts a number),
-the same read path `haval-monitor` already proved on this unit. It doesn't set a
-property, a vendor function, an HVAC value or a GWM feature flag anywhere. Buttons
-such as "Open climate controls", "Open in car" and "Open dashcam" open the car's
-own apps.
+It reads standard `android.car` properties and the Aptiv vendor functions
+(`getVehicleFunctionValue/State`, `getHvacFunctionValue`, `getVehicleGear`, and the
+`toTemperatureValue` converter), the same read path `haval-monitor` already proved on
+this unit.
+
+**It writes to the car only through Climate controls** (see below), which are off until
+the driver turns them on. Those go through one allow-list (`Controls.java`): the climate
+calls the car's own app makes, and seat and steering-wheel heat. Nothing else is written:
+no car properties, no system settings, no GWM feature flags, no shell commands, and the
+OBD dongle still refuses to clear fault codes. `WriteGuardTest` fails the build if a write
+appears anywhere else. Buttons such as "Open climate controls", "Open in car" and "Open
+dashcam" open the car's own apps.
 
 ## Install (5 minutes)
 
@@ -113,6 +118,31 @@ the app never wrote anything.
    wrong way round. If they're swapped, tap either seat panel while parked and
    pick "No, swap the two sides" (kept in the app only; seat heat and ventilation
    swap with it).
+
+## Climate controls (new, test on the car first)
+
+On the Climate tab, **Controls OFF / ON** (bottom right) turns them on; the choice is kept.
+With controls on, the same tiles change the car:
+
+- **Power, A/C, Auto, Recirculate, Dual zone, Front/Rear defrost**: tap to switch
+  (vendor climate actions 7, 2, 3, 4, 5, 10, 11).
+- **Temperature**: − / + on each side, half a degree a tap (vendor climate values 38/39,
+  in the car's own steps; 16 to 32 °C).
+- **Fan**: tap a bar for that speed, 1 to 7 (value 40). Turning the fan off is Power.
+- **Air direction**: tap to step through face, face and feet, feet, feet and screen,
+  screen (value 19).
+- **Seat heat / ventilation**: tap a bar for that level; tap the lit top bar again for off
+  (functions 64 to 67). **Wheel heat** tile: on/off (function 149).
+
+Each change is logged (`adb logcat -s H6Dash` shows `control: sent …` and `confirmed by the
+car` or `car did not confirm`) and read back for up to 4 seconds; the result shows above the
+buttons in green (car confirmed), amber (sent, not confirmed) or red (not sent). In demo
+mode nothing is sent. If the climate sides were swapped, the controls follow the swap. With
+controls on, only a seat panel's title row asks which side is the driver's.
+
+Untested on the car so far: the calls are the ones FINDINGS decoded from the car's own
+climate app, but whether each one moves the car, and whether the car's AC pop-up appears
+when H6 Dash changes something, is what the first test will show.
 
 ## Trip
 
@@ -232,7 +262,7 @@ value, and the report says whether state words are in use.
 | Tyre pressure / temperature | Aptiv fn 160–163 / 164–167 | named, scale unconfirmed: Pa (another H6 reports 225090 for 2.25 bar), tenths of a kPa, kPa or bar×10 are recognised; 65535 is the car's "no value" and shows a dash; if the number fits none of those, the car's raw number shows, dimmed, marked "raw" |
 | Battery SOC | Aptiv fn 225 | named |
 | Drive mode chip | Aptiv fn 57 (fn 294 on some trims) | named; the numbers' meaning isn't in any app on the unit, so the chip says "Mode N". Tap it while parked to name that number after the car's own display (Eco, Sport, Snow…); the name is kept in the app only and also shows on the Vehicle tab's Driving mode row. The list mentions that another H6 app reads 0 as standard, 1 as sport and 6 as eco (see RESEARCH.md) |
-| Climate toggles | Aptiv HVAC 2 A/C, 3 Auto, 4 Recirc (1 and 2 both count as recirculating), 5 Dual, 7 Power, 10/11 defrost (the car's own climate app reads these); the standard HVAC props only while the vendor climate API isn't ready, because FINDINGS shows that layer is the AOSP sample VHAL | high |
+| Climate toggles (read; see Climate controls for writes) | Aptiv HVAC 2 A/C, 3 Auto, 4 Recirc (1 and 2 both count as recirculating), 5 Dual, 7 Power, 10/11 defrost (the car's own climate app reads these); the standard HVAC props only while the vendor climate API isn't ready, because FINDINGS shows that layer is the AOSP sample VHAL | high |
 | Set temperatures | Aptiv HVAC 38 / 39 step index, turned into °C by the car's own converter (`AptivCarHvacFunction.toTemperatureValue`, which only converts and sends nothing) when it agrees that 18 °C is step 4, otherwise by °C = 16 + 0.5 × index; All data's report says which. If 38 / 39 are silent: HVAC 16 / 17 in tenths of a degree (215 = 21.5 °C, what the stock launcher reads on another H6). Last resort: `HVAC_TEMPERATURE_SET` 358614275 | high |
 | Fan | Aptiv HVAC 40, else HVAC 18 (0 to 7, the stock launcher's channel), else `HVAC_FAN_SPEED` 356517120 | high |
 | Airflow (under Fan) | Aptiv HVAC 19, else `HVAC_FAN_DIRECTION` 356517121: 0 face, 1 face and feet, 2 feet, 3 feet and windscreen, 4 windscreen, 7 automatic (the other H6 app's decompile of the stock launcher). Anything else shows nothing | named |
@@ -281,7 +311,7 @@ gauge instead of pitch, the IMU is mounted turned, so use **Swap axes**.
 - `renders/`: each tab rendered at 1920×720: `demo-*` (demo data), `nocar-*` (no car),
   `live-*` (a simulated car feeding real values through the app's read path) and
   `stress-*` (garbage values, which should show as "—") and `night-*` (the night look).
-- `tools/render-test/`: the 59 off-car tests behind those renders; see its README.
+- `tools/render-test/`: the 65 off-car tests behind those renders; see its README.
 - `concepts/full-set/`: the six approved concept screens.
 - `RESEARCH.md`: related projects and what's useful from them.
 

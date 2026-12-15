@@ -11,6 +11,8 @@ public class AptivCarSettingFunction {
     public AptivCarSettingFunction(AndroidCarClient a, AptivCarClient b) { created++; }
     public void initFunction() { if (initFailures > 0) { initFailures--; throw new IllegalStateException("not connected"); } }
     public int getVehicleFunctionValue(int id) { reads++; if (dead) throw new IllegalStateException("DeadObjectException"); Integer v = VALUES.get(id); if (v == null) throw new IllegalArgumentException("no fn " + id); return v; }
+    public static final java.util.List<String> SENT = new java.util.concurrent.CopyOnWriteArrayList<String>();
+    public void setVehicleFunctionValue(int id, int value) { SENT.add("setting " + id + "=" + value); VALUES.put(id, value); }
     public int getVehicleGear() { Integer g = GEAR; if (g == null) throw new UnsupportedOperationException(); return g; }
     public int getVehicleFunctionState(int id) { Integer st = STATES.get(id); return st != null ? st : (VALUES.containsKey(id) ? 0x40 : 0); }   // NORMAL / NOT_EXIST
 }
