@@ -1,0 +1,118 @@
+package com.haval.h6dash;
+
+import android.util.Log;
+
+import java.util.concurrent.ExecutorService;
+import java.util.concurrent.Executors;
+import java.util.concurrent.ThreadFactory;
+
+/**
+ * Everything H6 Dash sends to the car goes through here, and only what is on this list:
+ * the climate calls the car's own app makes (FINDINGS 2b) and seat/wheel heat (2c).
+ * Off until the driver turns it on (kept across restarts). Each send is logged, then read
+ * back for up to 4 seconds, so a test drive shows which calls the car really takes.
+ */
+final class Controls {
+    // Climate toggles: the vendor climate action call (id, 1/0); the same id reads the state back.
+    static final int[] ACTIONS = { Car.H_POWER, Car.H_AC, Car.H_AUTO, Car.H_RECIRC, Car.H_DUAL, Car.H_FRONT_DEF, Car.H_REAR_DEF };
+    // Climate levels: the vendor climate value call (id, value), with the allowed range.
+    static final int AIRFLOW_MAX = 4, FAN_MAX = 7, TEMP_IDX_MAX = 32;   // 16.0 .. 32.0 °C in half degrees
+    // Seat and wheel heat: the vendor function value call (id, level).
+    static final int[] SEAT_FNS = { Car.F_SEAT_HEAT_D, Car.F_SEAT_HEAT_P, Car.F_SEAT_VENT_D, Car.F_SEAT_VENT_P };
+
+    private final Car car;
+    private final ExecutorService ex = Executors.newSingleThreadExecutor(new ThreadFactory() {
+        public Thread newThread(Runnable r) { Thread t = new Thread(r, "h6dash-controls"); t.setDaemon(true); return t; }
+    });
+    /** Last result, for the Climate tab: text, when, and whether the car confirmed it. */
+    volatile String last = "";
+    volatile long lastAt;
+    volatile int lastOk;   // 1 confirmed, 0 sent but not confirmed (yet), -1 not sent
+    volatile int sent;     // count, for tests
+    long verifyMs = 4000, stepMs = 250;
+
+    Controls(Car car) { this.car = car; }
+
+    boolean enabled() { return car.prefs.getBoolean("controls.on", false); }
+    void setEnabled(boolean on) {
+        car.prefs.edit().putBoolean("controls.on", on).apply();
+        Log.i(Pal.TAG, "control: controls turned " + (on ? "on" : "off"));
+        report(on ? "Controls on: taps on this tab now change the car" : "Controls off", on ? 1 : 0);
+    }
+
+    static boolean allowedAction(int id) { for (int a : ACTIONS) if (a == id) return true; return false; }
+    static boolean allowedValue(int fn, int v) {
+        switch (fn) {
+            case Car.H_T_DRIVER: case Car.H_T_PASS: return v >= 0 && v <= TEMP_IDX_MAX;
+            case Car.H_FAN: return v >= 1 && v <= FAN_MAX;
+            case Car.H_AIRFLOW: return v >= 0 && v <= AIRFLOW_MAX;
+            default: return false;
+        }
+    }
+    static boolean allowedSetting(int fn, int v) {
+        for (int s : SEAT_FNS) if (s == fn) return v >= 0 && v <= 3;
+        return fn == Car.F_WHEEL_HEAT && (v == 0 || v == 1);
+    }
+
+    /** Turn a climate toggle on or off. */
+    void toggle(final String name, final int action, final boolean on) {
+        if (!allowedAction(action)) { refuse(name); return; }
+        send(name + (on ? " on" : " off"), new Op() {
+            public String go(AptivBridge a) { return a.sendHvacAction(action, on ? 1 : 0); }
+            public boolean took(AptivBridge a) { Integer v = a.hvacValue(action); return v != null && (v != 0) == on; }
+        });
+    }
+
+    /** Set a climate level (temperature step, fan speed, air direction). */
+    void value(final String name, final int fn, final int v) {
+        if (!allowedValue(fn, v)) { refuse(name); return; }
+        send(name, new Op() {
+            public String go(AptivBridge a) { return a.sendHvacValue(fn, v); }
+            public boolean took(AptivBridge a) { Integer r = a.hvacValue(fn); return r != null && r == v; }
+        });
+    }
+
+    /** Set a seat heat/ventilation level or the steering wheel heat. */
+    void setting(final String name, final int fn, final int v) {
+        if (!allowedSetting(fn, v)) { refuse(name); return; }
+        send(name, new Op() {
+            public String go(AptivBridge a) { return a.sendSetting(fn, v); }
+            public boolean took(AptivBridge a) { Integer r = a.value(fn); return r != null && (fn == Car.F_WHEEL_HEAT ? (r != 0) == (v != 0) : r == v); }
+        });
+    }
+
+    private interface Op { String go(AptivBridge a); boolean took(AptivBridge a); }
+
+    private void refuse(String name) {
+        Log.w(Pal.TAG, "control: refused (not on the list): " + name);
+        report(name + ": not allowed", -1);
+    }
+
+    private void send(final String what, final Op op) {
+        if (!enabled()) { report("Controls are off", -1); return; }
+        if (car.demo) { report(what + ": demo mode, nothing sent", -1); return; }
+        report(what + ": sending", 0);
+        ex.execute(new Runnable() { public void run() {
+            AptivBridge a = car.aptiv;
+            String err = op.go(a);
+            if (err != null) {
+                Log.w(Pal.TAG, "control: " + what + " not sent: " + err);
+                report(what + ": not sent (" + err + ")", -1);
+                return;
+            }
+            sent++;
+            Log.i(Pal.TAG, "control: sent " + what);
+            long end = System.currentTimeMillis() + verifyMs;
+            boolean ok = false;
+            while (!ok && System.currentTimeMillis() < end) {
+                try { Thread.sleep(stepMs); } catch (InterruptedException e) { return; }
+                ok = op.took(a);
+            }
+            Log.i(Pal.TAG, "control: " + what + (ok ? " confirmed by the car" : " sent, car did not confirm in " + verifyMs / 1000 + " s"));
+            report(what + (ok ? ": car confirmed" : ": sent, car didn't confirm"), ok ? 1 : 0);
+            car.climateNow();
+        }});
+    }
+
+    private void report(String s, int ok) { last = s; lastOk = ok; lastAt = System.currentTimeMillis(); }
+}

@@ -1,0 +1,209 @@
+package com.haval.h6dash;
+
+import android.car.hardware.property.CarPropertyManager;
+import android.content.Intent;
+import android.graphics.Bitmap;
+import android.graphics.Canvas;
+import android.view.View;
+import aptiv.support.car.AptivCarHvacFunction;
+import aptiv.support.car.AptivCarSettingFunction;
+import org.junit.After;
+import org.junit.Before;
+import org.junit.Test;
+import org.junit.runner.RunWith;
+import org.robolectric.Robolectric;
+import org.robolectric.RobolectricTestRunner;
+import org.robolectric.android.controller.ActivityController;
+import org.robolectric.annotation.Config;
+import org.robolectric.annotation.GraphicsMode;
+import org.robolectric.annotation.LooperMode;
+import org.robolectric.shadows.ShadowLooper;
+import java.io.File;
+import java.io.FileOutputStream;
+import java.lang.reflect.Field;
+import java.util.List;
+import static org.junit.Assert.*;
+
+/**
+ * Climate controls: off until the driver turns them on; only calls on the allow-list go out;
+ * each one is read back, and a car that doesn't take it is reported as such.
+ */
+@RunWith(RobolectricTestRunner.class)
+@Config(sdk = 30, qualifiers = "w1920dp-h720dp-land-mdpi", manifest = Config.NONE)
+@GraphicsMode(GraphicsMode.Mode.NATIVE)
+@LooperMode(LooperMode.Mode.PAUSED)
+public class ControlsTest {
+    static final String OUT = System.getProperty("out.dir", "/tmp/work/renders");
+
+    @Before public void carOn() {
+        android.car.Car.available = true;
+        CarPropertyManager.VALUES.clear();
+        AptivCarSettingFunction.VALUES.clear();
+        AptivCarSettingFunction.STATES.clear();
+        AptivCarSettingFunction.SENT.clear();
+        AptivCarSettingFunction.dead = false;
+        AptivCarSettingFunction.GEAR = null;
+        AptivCarHvacFunction.VALUES.clear();
+        AptivCarHvacFunction.SENT.clear();
+        AptivCarHvacFunction.ignore = false;
+        CarPropertyManager.put(Car.P_SPEED, 0, 0f);
+        CarPropertyManager.put(Car.P_ODO, 0, 61234f);
+        AptivCarSettingFunction.VALUES.put(Car.F_SEAT_HEAT_D, 2);
+        AptivCarSettingFunction.VALUES.put(Car.F_SEAT_HEAT_P, 0);
+        AptivCarSettingFunction.VALUES.put(Car.F_SEAT_VENT_D, 0);
+        AptivCarSettingFunction.VALUES.put(Car.F_SEAT_VENT_P, 0);
+        AptivCarSettingFunction.VALUES.put(Car.F_WHEEL_HEAT, 0);
+        AptivCarHvacFunction.VALUES.put(Car.H_POWER, 1);
+        AptivCarHvacFunction.VALUES.put(Car.H_AC, 1);
+        AptivCarHvacFunction.VALUES.put(Car.H_T_DRIVER, 8);   // 20 °C
+        AptivCarHvacFunction.VALUES.put(Car.H_T_PASS, 10);    // 21 °C
+        AptivCarHvacFunction.VALUES.put(Car.H_FAN, 3);
+        AptivCarHvacFunction.VALUES.put(Car.H_AIRFLOW, 1);
+    }
+
+    @After public void carOff() { android.car.Car.available = false; AptivCarHvacFunction.ignore = false; }
+
+    @Test public void allowList() {
+        assertTrue(Controls.allowedAction(Car.H_AC));
+        assertFalse("drive mode is not a climate action", Controls.allowedAction(Car.F_DRIVE_MODE));
+        assertTrue(Controls.allowedValue(Car.H_FAN, 7));
+        assertFalse("fan 0 goes through Power, not the fan level", Controls.allowedValue(Car.H_FAN, 0));
+        assertFalse(Controls.allowedValue(Car.H_FAN, 8));
+        assertFalse(Controls.allowedValue(Car.H_T_DRIVER, 33));
+        assertFalse(Controls.allowedValue(Car.H_AC, 1));
+        assertTrue(Controls.allowedSetting(Car.F_SEAT_HEAT_D, 3));
+        assertFalse(Controls.allowedSetting(Car.F_SEAT_HEAT_D, 4));
+        assertFalse("only climate and seats are on the list", Controls.allowedSetting(Car.F_DRIVE_MODE, 1));
+        assertTrue(Controls.allowedSetting(Car.F_WHEEL_HEAT, 1));
+        assertFalse(Controls.allowedSetting(Car.F_WHEEL_HEAT, 2));
+    }
+
+    @Test public void climateControlsEndToEnd() throws Exception {
+        Intent i = new Intent().putExtra("demo", false).putExtra("tab", 3);
+        ActivityController<MainActivity> ac = Robolectric.buildActivity(MainActivity.class, i).setup();
+        MainActivity a = ac.get();
+        Car car = carOf(a);
+        ClimatePage p = (ClimatePage) pagesOf(a).get(3);
+        long until = System.currentTimeMillis() + 15000;
+        while (System.currentTimeMillis() < until && (car.tIdxDriver == null || !car.aptiv.hvacReady())) pump(200);
+        car.controls.verifyMs = 1500;
+        render(a, null);
+
+        // off by default: the A/C tile does nothing
+        assertFalse(car.controls.enabled());
+        p.tap(840, 170);
+        assertTrue(AptivCarHvacFunction.SENT.isEmpty());
+
+        // a refused call never reaches the car, even with controls on
+        p.tap(1200, 574);
+        assertTrue(car.controls.enabled());
+        car.controls.toggle("Drive mode", Car.F_DRIVE_MODE, true);
+        assertTrue(car.controls.last, car.controls.last.contains("not allowed"));
+        assertTrue(AptivCarHvacFunction.SENT.isEmpty());
+
+        // A/C (on) -> off, confirmed by the car
+        render(a, null);
+        p.tap(840, 170);
+        waitDone(car);
+        assertEquals("action 2=0", AptivCarHvacFunction.SENT.get(0));
+        assertEquals(1, car.controls.lastOk);
+        assertTrue(car.controls.last, car.controls.last.startsWith("A/C off: car confirmed"));
+        pump(600);
+        assertEquals(Integer.valueOf(0), car.ac);
+
+        // fan bar 5
+        p.tap(1030, 340);
+        waitDone(car);
+        assertTrue(AptivCarHvacFunction.SENT.contains("value 40=5"));
+        // driver +: step 8 (20 °C) -> 9 (20.5 °C)
+        p.tap(1820, 340);
+        waitDone(car);
+        assertTrue(AptivCarHvacFunction.SENT.toString(), AptivCarHvacFunction.SENT.contains("value 38=9"));
+        // air direction: face and feet -> feet
+        p.tap(1200, 440);
+        waitDone(car);
+        assertTrue(AptivCarHvacFunction.SENT.contains("value 19=2"));
+        // driver seat heat: level 2 -> tap the third bar -> 3; tap it again -> off
+        pump(1200);
+        p.tap(1790, 480);
+        waitDone(car);
+        assertTrue(AptivCarSettingFunction.SENT.contains("setting 64=3"));
+        pump(1200);
+        p.tap(1790, 480);
+        waitDone(car);
+        assertTrue(AptivCarSettingFunction.SENT.toString(), AptivCarSettingFunction.SENT.contains("setting 64=0"));
+        // wheel heat tile
+        p.tap(1300, 250);
+        waitDone(car);
+        assertTrue(AptivCarSettingFunction.SENT.contains("setting 149=1"));
+
+        // the car takes the call but nothing changes: say so
+        AptivCarHvacFunction.ignore = true;
+        p.tap(1070, 250);   // rear defrost
+        waitDone(car);
+        assertEquals(0, car.controls.lastOk);
+        assertTrue(car.controls.last, car.controls.last.contains("didn't confirm"));
+        AptivCarHvacFunction.ignore = false;
+
+        // swapped sides: the right panel shows (and now sets) the car's passenger zone
+        car.setClimateSidesSwapped(true);
+        pump(1200);
+        p.tap(1820, 340);
+        waitDone(car);
+        assertTrue(AptivCarHvacFunction.SENT.toString(), AptivCarHvacFunction.SENT.contains("value 39=11"));
+        car.setClimateSidesSwapped(false);
+
+        // with controls on, the panel's title row still asks about the sides
+        render(a, "live-climate-controls.png");
+
+        // demo mode never sends
+        int before = AptivCarHvacFunction.SENT.size();
+        car.demo = true;
+        car.controls.toggle("A/C", Car.H_AC, true);
+        assertTrue(car.controls.last, car.controls.last.contains("demo"));
+        assertEquals(before, AptivCarHvacFunction.SENT.size());
+        car.demo = false;
+
+        // off again: kept across restarts
+        p.tap(1200, 574);
+        assertFalse(car.controls.enabled());
+        assertFalse(new Car(a).controls.enabled());
+        ac.pause().stop().destroy();
+    }
+
+    private static void waitDone(Car car) throws Exception {
+        long end = System.currentTimeMillis() + 5000;
+        pump(100);
+        while (System.currentTimeMillis() < end && car.controls.last.endsWith(": sending")) pump(100);
+        assertFalse("still sending: " + car.controls.last, car.controls.last.endsWith(": sending"));
+    }
+
+    private static void render(MainActivity a, String name) throws Exception {
+        pump(300);
+        View root = a.getWindow().getDecorView();
+        root.measure(View.MeasureSpec.makeMeasureSpec(1920, View.MeasureSpec.EXACTLY), View.MeasureSpec.makeMeasureSpec(720, View.MeasureSpec.EXACTLY));
+        root.layout(0, 0, 1920, 720);
+        Bitmap bm = Bitmap.createBitmap(1920, 720, Bitmap.Config.ARGB_8888);
+        root.draw(new Canvas(bm));
+        if (name == null) return;
+        new File(OUT).mkdirs();
+        try (FileOutputStream fo = new FileOutputStream(new File(OUT, name))) { bm.compress(Bitmap.CompressFormat.PNG, 100, fo); }
+    }
+
+    private static Car carOf(MainActivity a) throws Exception {
+        Field f = MainActivity.class.getDeclaredField("car");
+        f.setAccessible(true);
+        return (Car) f.get(a);
+    }
+
+    @SuppressWarnings("unchecked")
+    private static List<Page> pagesOf(MainActivity a) throws Exception {
+        Field f = MainActivity.class.getDeclaredField("pages");
+        f.setAccessible(true);
+        return (List<Page>) f.get(a);
+    }
+
+    private static void pump(long ms) throws Exception {
+        for (long t = 0; t < ms; t += 100) { Thread.sleep(100); ShadowLooper.idleMainLooper(100, java.util.concurrent.TimeUnit.MILLISECONDS); }
+    }
+}
