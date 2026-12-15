@@ -4,6 +4,17 @@ Everything on the Mac side is one script, `tools/car.sh`. It installs H6 Dash an
 changes no setting on the car. Sessions are saved in `../car-logs/` (kept out of git, since the
 logs hold GPS positions).
 
+## To do next visit
+- [ ] **Full head unit dump**: `/system`, `/vendor`, `/product` as tar files, plus partitions,
+      mounts and properties (`tools/car.sh fulldump`, started by `go`). Several GB over the
+      hotspot, so it runs in the background through the whole visit; check
+      `../recon/dump-<date>/full/progress.txt` says `done` before leaving the car.
+      Local only, not in git (GWM's code).
+- [ ] Install the update (speed fix, log fixes, climate controls, drive log).
+- [ ] Test every climate control (step 3).
+- [ ] Catch the AC pop-up (step 4) and find what makes it.
+- [ ] Short drive to check speed against GPS and the cluster (step 5).
+
 ## Before leaving
 - `tools/car.sh check`: the APK is signed with the platform key, the last test run passed,
   and no code changed after the APK was built.
@@ -14,7 +25,7 @@ logs hold GPS positions).
 2. **Install and record** (Mac, 1 minute): `tools/car.sh go` finds the unit, backs up the
    installed H6 Dash, installs the new one, launches it, starts recording the car's log, and
    starts copying every GWM/Aptiv app off the unit in the background (to `../recon/dump-<date>/`,
-   kept out of git), so later research doesn't need the car.
+   kept out of git), plus the full head unit dump, so later research doesn't need the car.
 3. **Climate controls** (you, 5 minutes). Climate tab, tap **Controls OFF** to turn them on.
    Tap each, wait for the line above the buttons (green = the car confirmed, amber = sent but
    no change, red = not sent), and note whether the car's own AC pop-up appears:
