@@ -304,6 +304,7 @@ public class MainActivity extends Activity implements DashView.Host {
         if (i == current) return;
         if (current >= 0 && resumed) pages.get(current).onHide();
         current = i;
+        car.tab = i;
         car.prefs.edit().putInt("tab", i).apply();
         Page p = pages.get(i);
         mountView(p);
