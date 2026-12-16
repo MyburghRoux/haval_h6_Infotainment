@@ -72,7 +72,8 @@ public class WriteGuardTest {
         "getProperty", "getValue", "initFunction", "getVehicleFunctionValue", "getVehicleFunctionState",
         "getHvacFunctionValue", "getHvacFunctionState", "getVehicleGear", "toTemperatureValue",
         "getAptivAvmManager", "getAptivRvcManager", "isLiveFrameSupported", "getLatestLiveFrame",
-        "getVehicleFunctionValueArray"));
+        "getVehicleFunctionValueArray",
+        "createInsecureRfcommSocket"));   // Bluetooth: the dongle's channel-1 socket
     static final Pattern LOOKUP = Pattern.compile("get(?:Declared)?Method\\(\\s*\"(\\w+)\"");
 
     @Test public void onlyKnownMethodsAreLookedUp() throws Exception {

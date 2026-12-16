@@ -123,6 +123,7 @@ final class Car {
     final CarBridge bridge;
     /** OBD backup through a Bluetooth ELM327 dongle, when one has been chosen. */
     final Obd obd;
+    private boolean oilObd;
     /** Tests put a fake dongle here before the app starts. */
     static Obd.Connector obdForTests;
     /** Which gauges currently come from the OBD dongle. */
@@ -175,6 +176,37 @@ final class Car {
     static final int TRIP_DRIVE = 0, TRIP_TANK = 1, TRIP_A = 2;
     final Trip[] trips = {new Trip("drive"), new Trip("tank"), new Trip("a")};
     private final Trip[] demo3 = {new Trip("demo.drive"), new Trip("demo.tank"), new Trip("demo.a")};
+    // From the engine ECU over the dongle (GWM mode 22). FUEL_LEVEL is a placeholder on this H6 (it reads
+    // the tank capacity), and the car gives no range: litres from the ECU fill both.
+    volatile double fuelL = Double.NaN, boostTgtBar = Double.NaN, wastegatePct = Double.NaN, knockMax = Double.NaN,
+            misfires = Double.NaN, acKpa = Double.NaN, per100Used = Double.NaN;
+    volatile boolean fuelObd, rangeEst;
+    /** Used for range until this tank has enough driving to learn the car's own consumption. */
+    static final double DEFAULT_PER100 = 13;
+
+    private void readGwm() {
+        if (demo) { fuelObd = false; return; }
+        fuelL = sane(obd.gwm(Elm.G_FUEL_L), 0, 200);
+        fuelObd = !Double.isNaN(fuelL);
+        if (fuelObd) fuelPct = Math.min(100, fuelL / tankL * 100);
+        Trip t = trips[TRIP_TANK];
+        double km = t.km(), used = t.litres(tankL);
+        per100Used = km >= 30 && used >= 2 ? sane(used / km * 100, 3, 40) : Double.NaN;
+        if (fuelObd && Double.isNaN(clusterRangeKm(aptiv.live(F_CLUSTER_RANGE)))) {
+            rangeEst = Double.isNaN(per100Used);
+            rangeKm = fuelL * 100 / (rangeEst ? DEFAULT_PER100 : per100Used);
+        } else rangeEst = false;
+        double tg = obd.gwm(Elm.G_BOOST_TGT), baro = !Double.isNaN(baroKpa) ? baroKpa : obd.value(Elm.PID_BARO);
+        if (Double.isNaN(baro)) baro = 100;
+        boostTgtBar = Double.isNaN(tg) ? Double.NaN : sane((tg - baro) / 100, -1.2, 3.5);
+        wastegatePct = sane(obd.gwm(Elm.G_WASTEGATE), 0, 110);
+        double k = Double.NaN;
+        for (String id : Elm.G_KNOCK) { double v = obd.gwm(id); if (!Double.isNaN(v) && (Double.isNaN(k) || Math.abs(v) > Math.abs(k))) k = v; }
+        knockMax = k;
+        misfires = obd.gwm(Elm.G_MISFIRES);
+        acKpa = sane(obd.gwm(Elm.G_AC), 0, 4000);
+    }
+
     volatile double tankL = 61;            // litres; INFO_FUEL_CAPACITY when the car gives it
     volatile boolean tankAssumed = true;   // true: the 61 L of a 2021 H6, not read from the car
     private long lastTripStep, lastTripSave;
@@ -384,6 +416,9 @@ final class Car {
         // a few seconds of GPS speed settle it (learnSpeedUnit) and the answer is kept.
         speedKmh = sane(Math.abs(sp) * speedScale(), 0, 300);
         rpm = sane(b.num(P_RPM, 0), 0, 9000);
+        // ENGINE_RPM reads 0 on this H6 (ZA, 2026-12-16) even with the engine running: the dongle's is real.
+        double obdRpm = sane(obd.value(Elm.PID_RPM), 0, 9000);
+        if (!Double.isNaN(obdRpm) && (Double.isNaN(rpm) || rpm == 0)) rpm = obdRpm;
         // The stock GWM launcher takes the gear from the vendor API; the standard prop is the fallback.
         int ag = fromAptivGear(aptiv.gear());
         gearSel = ag != -1 ? ag : toInt(b.num(P_GEAR_SEL, 0));
@@ -419,6 +454,7 @@ final class Car {
         // The cluster's own range figure wins when the car offers it, so the app agrees with the dash.
         double cr = clusterRangeKm(aptiv.live(F_CLUSTER_RANGE));
         if (!Double.isNaN(cr)) rangeKm = cr;
+        readGwm();
         if (!demo) learnSpeedUnit(sp);
         speedDisplayRaw = b.num(P_SPEED_DISPLAY, 0);
         odoKm = sane(b.num(P_ODO, 0), 0, 2000000);
@@ -509,16 +545,21 @@ final class Car {
                 v = sane(bridge.num(P_COOLANT, 0), -40, 160);      // absent on the test unit, kept in case
                 if (!Double.isNaN(v)) { coolantSeen = true; slotMapped[i] = true; }
             } else if (i == 1) {
-                v = sane(bridge.num(P_OIL, 0), -40, 180);
+                // ENGINE_OIL_TEMP is off on this H6 (ZA, 2026-12-16: 101 against the engine ECU's 93):
+                // the dongle's reading goes first, the car's only when there's no dongle.
+                v = demo ? Double.NaN : obd.slot(1, baroKpa);
+                oilObd = !Double.isNaN(v);
+                if (oilObd) slotMapped[i] = true;
+                else v = sane(bridge.num(P_OIL, 0), -40, 180);
             } else {
                 v = Double.NaN;
             }
-            boolean fromObd = false;
+            boolean fromObd = i == 1 && m == null && slow && oilObd;
             if (m == null && slow && Double.isNaN(v) && !demo) {   // the car's own value (or the driver's choice) wins; the dongle fills gaps
                 double o = obd.slot(i, baroKpa);
                 if (!Double.isNaN(o)) { v = o; fromObd = true; slotMapped[i] = true; }
             }
-            slotObd[i] = fromObd;
+            if (i != 1 || m != null || slow) slotObd[i] = fromObd;
             slot[i] = v;
         }
     }

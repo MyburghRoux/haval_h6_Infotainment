@@ -123,6 +123,8 @@ public class MainActivity extends Activity implements DashView.Host {
         if (i == null) return;
         if (i.hasExtra("demo")) car.setDemo(i.getBooleanExtra("demo", false));
         if (i.hasExtra("tab")) car.prefs.edit().putInt("tab", i.getIntExtra("tab", 0)).apply();
+        if (i.hasExtra("obdaddr")) car.setObd(i.getStringExtra("obdaddr"), i.getStringExtra("obdname"));
+        if (i.hasExtra("obddump")) car.obd.requestDump(i.getStringExtra("obddump"));
         if (i.hasExtra("dumpall")) car.dumpAll(i.getStringExtra("dumpall"));
     }
 
