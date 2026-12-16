@@ -11,6 +11,9 @@
 #   tools/car.sh dump      copy every GWM/Aptiv app and the vendor framework jars (background)
 #   tools/car.sh fulldump  copy the whole head unit: /system, /vendor, /product as tar files,
 #                          plus partition table, mounts and properties (background, root adb)
+#   tools/car.sh popuptest yes   CHANGES THE CAR, only after the user agrees: switches off the car's
+#                          climate screen (one screen of com.gwmv3.vehicle) for one pop-up capture,
+#                          then switches it back on and checks; also put back on exit or Ctrl-C
 #   tools/car.sh stop      stop recording
 #   tools/car.sh report    summary of this session (tools/analyze_session.py)
 #   tools/car.sh go        find + install + start + dump + fulldump, the usual first step at the car
@@ -128,6 +131,27 @@ cmd_popup() {
   comm -13 "$s/.before" "$s/.after" | sed 's/^/    /'
 }
 
+# Idea from github.com/bobaoapae/haval-app-tool-multimidia (Coffee OS units): with the car's
+# climate app disabled, the physical buttons still work and the pop-up's launch just fails. On
+# gwmv3 the climate screen is one activity inside the main vehicle app, so only that component is
+# switched off, never the app. Disabled components survive a reboot: the trap and the check after
+# put it back, and `car.sh popuptest restore` does it by hand.
+HVAC_ACT="com.gwmv3.vehicle/.screen.hvac.HvacActivity"
+hvac_disabled() { A shell dumpsys package com.gwmv3.vehicle | tr -d '\r' | grep -A40 "disabledComponents:" | grep -q "screen.hvac.HvacActivity"; }
+cmd_popuptest() {
+  connected || cmd_find
+  if [ "${1:-}" = restore ]; then A shell pm enable "$HVAC_ACT"; hvac_disabled && say "STILL DISABLED" || say "climate screen on"; return; fi
+  [ "${1:-}" = yes ] || { say "this switches off the car's climate screen for one test; run 'car.sh popuptest yes' once agreed"; return 1; }
+  trap 'A shell pm enable "$HVAC_ACT" >/dev/null 2>&1' EXIT INT TERM
+  A shell pm disable "$HVAC_ACT" | tr -d '\r'
+  hvac_disabled && say "climate screen switched off" || say "note: could not confirm it is off"
+  cmd_popup
+  A shell pm enable "$HVAC_ACT" | tr -d '\r'; trap - EXIT INT TERM
+  if hvac_disabled; then say "WARNING: climate screen still off; run: tools/car.sh popuptest restore"; return 1; fi
+  A shell am start -a com.gwmv3.vehicle.HVAC >/dev/null 2>&1 && sleep 2 && A shell input keyevent KEYCODE_BACK
+  say "climate screen back on (opened it once to check)"
+}
+
 cmd_pull() {
   connected || cmd_find
   local s; s="$(session)"; mkdir -p "$s/drive" "$s/apks" "$s/state"
@@ -213,7 +237,7 @@ cmd_rollback() {
 
 case "${1:-}" in
   check) cmd_check ;; find) cmd_find ;; install) cmd_install ;; start) cmd_start ;;
-  popup) cmd_popup ;; pull) cmd_pull ;; stop) cmd_stop ;; report) shift; cmd_report "$@" ;;
+  popup) cmd_popup ;; popuptest) shift; cmd_popuptest "$@" ;; pull) cmd_pull ;; stop) cmd_stop ;; report) shift; cmd_report "$@" ;;
   rollback) cmd_rollback ;; dump) cmd_dump ;; fulldump) cmd_fulldump ;;
   go) cmd_find && cmd_install && cmd_start && cmd_dump && cmd_fulldump ;;
   new) rm -f "$SESSF"; say "next command starts a new session" ;;

@@ -43,6 +43,11 @@ logs hold GPS positions).
    - Power off, then on
 4. **AC pop-up** (Mac + you, 1 minute): `tools/car.sh popup`, then within 10 seconds press a
    physical AC button (fan up). Run it once more and turn the temperature knob.
+   If the pop-up turns out to be the car's climate screen (`com.gwmv3.vehicle/.screen.hvac.HvacActivity`),
+   and only once you say yes: `tools/car.sh popuptest yes` switches that one screen off, captures
+   again while you press the AC button, then switches it back on and checks. This is the trick
+   a Coffee OS project (bobaoapae/haval-app-tool-multimidia) found: physical buttons still
+   work, the pop-up just fails to open. If it works, H6 Dash can do it only while it's open.
 5. **Short drive** (you, 5 to 10 minutes). Before setting off, on the flattest ground you can
    find: Trail tab, **Set level here**. Then one pull from a stop to 60 km/h or more, a few
    firm stops in a straight line (this teaches the app which way is forward), and some
