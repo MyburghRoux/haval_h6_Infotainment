@@ -18,3 +18,6 @@ car-logs/
 
 # Full copies of the car's own apps (GWM/Aptiv code): local only
 recon/dump-*/
+
+# Signing keys (the public AOSP test platform key the head unit trusts): local only
+keys/
