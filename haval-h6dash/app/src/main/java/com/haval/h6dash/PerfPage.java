@@ -82,6 +82,15 @@ final class PerfPage extends Page {
                 Double.isNaN(car.fuelLh) ? Draw.DASH : approx + Draw.f1(car.fuelLh),
                 Double.isNaN(per100) ? Draw.DASH : approx + Draw.f1(per100)};
         String[] unit = {"%", "%", "g/s", "L/h", "L/100 km"};
+        // The 2.0T's ECU gives no airflow or fuel rate over OBD; its own engine values fill those rows.
+        boolean gwm = Double.isNaN(car.airGs) && Double.isNaN(car.fuelLh)
+                && !(Double.isNaN(car.wastegatePct) && Double.isNaN(car.knockMax) && Double.isNaN(car.misfires));
+        if (gwm) {
+            lab = new String[]{"Engine load", "Throttle", "Wastegate", "Knock retard", "Misfires"};
+            val = new String[]{Draw.f0(car.engLoad), Draw.f0(car.throttle), Draw.f0(car.wastegatePct),
+                    Double.isNaN(car.knockMax) ? Draw.DASH : Draw.f1(Math.abs(car.knockMax)), Draw.f0(car.misfires)};
+            unit = new String[]{"%", "%", "% open", "° max", "count"};
+        }
         double[] bar = {car.engLoad, car.throttle, Double.NaN, Double.NaN, Double.NaN};
         for (int i = 0; i < lab.length; i++) {
             float y = top + 64 + i * 74;
@@ -96,6 +105,7 @@ final class PerfPage extends Page {
         if (car.demo) foot = "Made-up numbers while demo data is on.";
         else if (!dongle) foot = "Choose a Bluetooth OBD dongle on All data to fill these.";
         else if (Double.isNaN(per100) && !Double.isNaN(car.fuelLh)) foot = "Economy shows above 5 km/h.";
+        else if (gwm) foot = "Engine ECU values (GWM), read over the dongle.";
         else foot = car.fuelFromAir ? "≈ fuel worked out from airflow." : "Fuel from the engine's own fuel rate.";
         d.text(c, x + 24, top + h - 30, foot, 14, Pal.FAINT, Draw.MED, Draw.L);
     }

@@ -148,23 +148,21 @@ final class DrivePage extends Page {
         d.text(c, 556 + w, y2 + 130, "km", 18, Pal.DIM, Draw.MED, Draw.L);
         double fp = car.fuelPct;
         boolean low = (car.fuelLow != null && car.fuelLow == 1) || (!Double.isNaN(fp) && fp < 12);
-        d.text(c, 824, y2 + 38, Double.isNaN(fp) ? Draw.DASH : Math.round(fp) + "%", 16, low ? Pal.WARN2 : Pal.TEXT, Draw.MED, Draw.R);
+        // range worked out at a default consumption until this tank has taught it the car's own
+        d.text(c, 824, y2 + 38, (car.rangeEst ? "est. · " : "") + (Double.isNaN(fp) ? Draw.DASH : Math.round(fp) + "%"), 16, low ? Pal.WARN2 : Pal.TEXT, Draw.MED, Draw.R);
+        if (car.fuelObd) d.text(c, 824, y2 + 130, Draw.f1(car.fuelL) + " L", 18, Pal.DIM, Draw.MED, Draw.R);
         d.bar(c, 550, y2 + 160, 274, 8, Double.isNaN(fp) ? Double.NaN : fp / 100, low ? Pal.WARN : Pal.GREEN);
     }
 
     private void battery(Canvas c, Draw d, float y2, float bot) {
-        d.card(c, 864, y2, 322, bot - y2, "BATTERY", car.slotObd[5] ? "volts: OBD" : null, 0);
-        double v = car.slot[5], soc = car.soc;
-        if (!Double.isNaN(v)) {
-            float w = d.text(c, 888, y2 + 130, Draw.f1(v), 64, Pal.TEXT, Draw.LIGHT, Draw.L);
-            d.text(c, 894 + w, y2 + 130, "V", 18, Pal.DIM, Draw.MED, Draw.L);
-            d.text(c, 1162, y2 + 38, Double.isNaN(soc) ? "" : "SOC " + Math.round(soc) + "%", 16, Pal.GREEN, Draw.MED, Draw.R);
-        } else {
-            float w = d.text(c, 888, y2 + 130, Draw.f0(soc), 64, Double.isNaN(soc) ? Pal.FAINT : Pal.TEXT, Draw.LIGHT, Draw.L);
-            d.text(c, 894 + w, y2 + 130, "% charge", 18, Pal.DIM, Draw.MED, Draw.L);
-            if (!car.slotMapped[5]) d.text(c, 1162, y2 + 38, "volts: see All data", 14, Pal.FAINT, Draw.MED, Draw.R);
-        }
-        d.bar(c, 888, y2 + 160, 274, 8, Double.isNaN(soc) ? Double.NaN : soc / 100, soc < 60 ? Pal.WARN : Pal.GREEN);
+        // The 12 V battery: this H6 is the 2.0T petrol, so there is no high-voltage charge to show.
+        double v = car.slot[5];
+        d.card(c, 864, y2, 322, bot - y2, "BATTERY", car.slotObd[5] ? "OBD" : car.slotMapped[5] ? null : "volts: see All data", 0);
+        float w = d.text(c, 888, y2 + 130, Double.isNaN(v) ? Draw.DASH : Draw.f1(v), 64, Double.isNaN(v) ? Pal.FAINT : Pal.TEXT, Draw.LIGHT, Draw.L);
+        d.text(c, 894 + w, y2 + 130, "V", 18, Pal.DIM, Draw.MED, Draw.L);
+        // 11.8 V flat .. 14.8 V charging; under 12.2 with the engine off is low
+        boolean lowV = !Double.isNaN(v) && v < 12.2;
+        d.bar(c, 888, y2 + 160, 274, 8, Double.isNaN(v) ? Double.NaN : Math.max(0, Math.min(1, (v - 11.8) / 3.0)), lowV ? Pal.WARN : Pal.GREEN);
     }
 
     private void temps(Canvas c, Draw d, float top) {
@@ -227,6 +225,6 @@ final class DrivePage extends Page {
         } else {
             d.text(c, gx, gy - 18, Draw.DASH, 40, Pal.FAINT, Draw.REG, Draw.C);
         }
-        d.text(c, gx, gy + 6, "bar", 14, Pal.DIM, Draw.MED, Draw.C);
+        d.text(c, gx, gy + 6, Double.isNaN(car.boostTgtBar) ? "bar" : "bar · target " + Draw.f1(car.boostTgtBar), 14, Pal.DIM, Draw.MED, Draw.C);
     }
 }

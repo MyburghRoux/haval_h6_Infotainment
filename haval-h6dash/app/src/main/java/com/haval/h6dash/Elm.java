@@ -21,25 +21,108 @@ final class Elm {
 
     static final int PID_COOLANT = 0x05, PID_MAP = 0x0B, PID_INTAKE = 0x0F, PID_BARO = 0x33, PID_VOLTS = 0x42, PID_OIL = 0x5C;
     /** Engine detail for the Perf tab: calculated load, airflow, throttle position, fuel rate. */
-    static final int PID_LOAD = 0x04, PID_MAF = 0x10, PID_THROTTLE = 0x11, PID_FUEL_RATE = 0x5E;
+    static final int PID_RPM = 0x0C, PID_LOAD = 0x04, PID_MAF = 0x10, PID_THROTTLE = 0x11, PID_FUEL_RATE = 0x5E;
     /** PIDs read each round, gauges first. Baro is read now and then (it hardly changes). */
-    static final int[] POLL = {PID_COOLANT, PID_MAP, PID_INTAKE, PID_VOLTS, PID_OIL, PID_LOAD, PID_THROTTLE, PID_MAF, PID_FUEL_RATE};
+    /** Asked every round: they move fast. */
+    static final int[] FAST = {PID_RPM, PID_MAP, PID_THROTTLE, PID_LOAD};
+    /** One of these per round, in turn. -1 is the GWM oil temperature (mode 22). */
+    static final int[] SLOW = {PID_COOLANT, -1, PID_INTAKE, -1, PID_VOLTS, -1, PID_MAF, PID_FUEL_RATE, PID_OIL};
+    static final int[] POLL = {PID_RPM, PID_COOLANT, PID_MAP, PID_INTAKE, PID_VOLTS, PID_OIL, PID_LOAD, PID_THROTTLE, PID_MAF, PID_FUEL_RATE};
     /** Fault-code reads: stored codes (mode 03) and pending codes (mode 07). Nothing that clears them. */
     static final String STORED = "03", PENDING = "07";
+
+    /** GWM mode-22 identifiers by ECU, as Car Scanner's Haval H6 gen.3 profile reads them (from its log). */
+    static final String[][] GWM_22 = {
+        // engine (OBDb generic Haval set, plus Car Scanner's; F500 from Car Scanner)
+        {"7E0", "002F", "00A6", "0106", "0107", "010F", "0111", "0112", "0113", "0114", "0132", "0152", "0154", "016A",
+                "016D", "0170", "0171", "0172", "0173", "0174", "0175", "0176", "0177", "017F", "0180", "0181", "0182",
+                "0183", "11A0", "11A6", "1200", "1201", "1202", "1203", "1204", "1205", "1206", "1207", "1208", "121E",
+                "12C5", "1469", "1602", "1603", "1611", "1612", "1702", "210C", "FD19", "F500"},
+        // 7-speed DCT
+        {"7E1", "6901", "6902", "6903", "690B", "690C", "690D", "6915", "6925", "6926", "6932", "6933", "6934", "69BC",
+                "69BD", "6A0A", "6A1A", "D126"},
+        {"76C", "0210"},           // tyre pressures and temperatures
+        {"782", "6303"},           // wheel speeds
+        {"763", "A012", "A019"},   // climate: evaporator, cabin
+    };
 
     /** True for a command the app is allowed to send. */
     static boolean allowed(String cmd) {
         if (cmd == null) return false;
         String c = cmd.trim().toUpperCase(Locale.US).replace(" ", "");
+        if (c.equals(HDR_ENGINE) || c.equals(HDR_ALL)) return true;   // address the engine ECU only (which ECU to read from)
         if (c.startsWith("AT")) {
             for (String a : AT_OK) if (a.equals(c)) return true;
             return false;
         }
         if (c.equals(STORED) || c.equals(PENDING)) return true;   // read fault codes; 04 (clear) is not here
-        return c.matches("01[0-9A-F]{2}");   // mode 01, one PID
+        for (String r : READ_22) if (r.equals(c)) return true;   // GWM ReadDataByIdentifier, a fixed list
+        // mode 01, one PID, optionally with "expect 1 answer" (1) so the ELM returns at once
+        return c.matches("01[0-9A-F]{2}1?");
+    }
+
+    /**
+     * The one-off dump's wider list, still reads only: headers on, picking which ECU to ask (ATSH 7xx),
+     * vehicle info (mode 09) and ReadDataByIdentifier (mode 22). Never 04 (clear codes), 2E (write),
+     * 2F (actuate), 31 (routines), 10 (session) or 27 (security).
+     */
+    static boolean allowedDump(String cmd) {
+        if (allowed(cmd)) return true;
+        if (cmd == null) return false;
+        String c = cmd.trim().toUpperCase(Locale.US).replace(" ", "");
+        return c.equals("ATH1") || c.matches("ATSH7[0-9A-F]{2}") || c.matches("01[0-9A-F]{2}") || c.matches("09[0-9A-F]{2}") || c.matches("22[0-9A-F]{4}");
     }
 
     static String pidCmd(int pid) { return String.format(Locale.US, "01%02X", pid & 0xFF); }
+
+    /** The quick form: "expect one answer", so the ELM doesn't sit out its timeout waiting for more. */
+    static String pidCmdFast(int pid) { return pidCmd(pid) + "1"; }
+
+    static final String HDR_ENGINE = "ATSH7E0", HDR_ALL = "ATSH7DF";
+    /**
+     * GWM engine-ECU values (7E0, mode 22) H6 Dash reads, as the 2021 H6 2.0T answered them on 2026-12-16.
+     * Scaling from OBDb's generic Haval set. Others it lists (odometer, oil pressure, 1602 oil) are refused
+     * by this ECU (7F 22 31). The DCT (7E1) doesn't answer at all.
+     */
+    static final String G_OIL = "0107", G_FUEL_L = "0106", G_BOOST = "010F", G_BOOST_TGT = "0112", G_WASTEGATE = "1612",
+            G_MISFIRES = "017F", G_AC = "210C";
+    static final String[] G_KNOCK = {"0170", "0171", "0172", "0173"};
+    static final String[] GWM = {G_OIL, G_FUEL_L, G_BOOST_TGT, G_WASTEGATE, G_BOOST, "0170", "0171", "0172", "0173", G_MISFIRES, G_AC};
+    static final String[] READ_22 = new String[GWM.length];
+    static { for (int i = 0; i < GWM.length; i++) READ_22[i] = "22" + GWM[i]; }
+    static final String OIL_22 = "22" + G_OIL;
+
+    /** A GWM value from its answer ("62" + id + data), in its unit (°C, L, kPa, %, °, count), or NaN. */
+    static double gwm(String id, String cleaned) {
+        if (cleaned == null || id == null) return Double.NaN;
+        String head = "62" + id;
+        for (String l : cleaned.split("\\n")) {
+            int at = l.indexOf(head);
+            if (at < 0) continue;
+            String hex = l.substring(at + head.length());
+            try {
+                if (id.startsWith("017") && id.compareTo("0173") <= 0) {   // knock retard, signed byte, x0.75°
+                    if (hex.length() < 2) continue;
+                    return (byte) Integer.parseInt(hex.substring(0, 2), 16) * 0.75;
+                }
+                if (hex.length() < 4) continue;
+                int u = Integer.parseInt(hex.substring(0, 4), 16);
+                switch (id) {
+                    case G_OIL: return u * 0.023437 - 273.15;           // °C
+                    case G_FUEL_L: return u / 10.0;                     // litres
+                    case G_BOOST: case G_BOOST_TGT: return u / 128.0;   // kPa, absolute
+                    case "1611": case G_WASTEGATE: return u * 1953 / 250000.0;   // % open
+                    case G_MISFIRES: return u;                          // count
+                    case G_AC: return u * 0.2;                          // kPa
+                    default: return Double.NaN;
+                }
+            } catch (NumberFormatException e) { /* next line */ }
+        }
+        return Double.NaN;
+    }
+
+    /** Oil °C from a 22 0107 answer, or NaN. */
+    static double oil22(String cleaned) { return gwm(G_OIL, cleaned); }
 
     /** An answer with the prompt, echo, "SEARCHING..." and spacing taken out; lines kept apart by \n. */
     static String clean(String raw) {
@@ -80,7 +163,7 @@ final class Elm {
     static int len(int pid) {
         switch (pid) {
             case 0x00: case 0x20: case 0x40: return 4;
-            case PID_VOLTS: case PID_MAF: case PID_FUEL_RATE: return 2;
+            case PID_RPM: case PID_VOLTS: case PID_MAF: case PID_FUEL_RATE: return 2;
             default: return 1;
         }
     }
@@ -91,6 +174,7 @@ final class Elm {
         switch (pid) {
             case PID_COOLANT: case PID_INTAKE: case PID_OIL: return b[0] - 40;
             case PID_MAP: case PID_BARO: return b[0];
+            case PID_RPM: return (256 * b[0] + b[1]) / 4.0;                   // rpm
             case PID_VOLTS: return (256 * b[0] + b[1]) / 1000.0;
             case PID_LOAD: case PID_THROTTLE: return b[0] * 100.0 / 255.0;   // %
             case PID_MAF: return (256 * b[0] + b[1]) / 100.0;                // g/s

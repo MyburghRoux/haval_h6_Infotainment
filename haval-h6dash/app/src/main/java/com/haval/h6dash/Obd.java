@@ -31,7 +31,7 @@ final class Obd {
 
     static final UUID SPP = UUID.fromString("00001101-0000-1000-8000-00805F9B34FB");
     /** A value older than this is no longer shown. */
-    static final long STALE_MS = 6000;
+    static final long STALE_MS = 15000;   // slow values come round every ~5 s
 
     static final int OFF = 0, CONNECTING = 1, NO_CAR = 2, LIVE = 3, CANT_REACH = 4;
 
@@ -45,6 +45,64 @@ final class Obd {
     volatile java.util.List<String> dtcStored = java.util.Collections.emptyList(), dtcPending = java.util.Collections.emptyList();
     volatile long dtcAt;
     private volatile boolean dtcWanted;
+    private volatile String dumpWanted;
+
+    /** Log every value the car answers over OBD (read only), on the next round. */
+    void requestDump(String label) { dumpWanted = label == null ? "obd" : label; }
+
+    private String askDump(Link l, String cmd, long timeout) throws IOException {
+        if (!Elm.allowedDump(cmd)) throw new IllegalArgumentException("not a read command: " + cmd);
+        l.send(cmd + "\r");
+        return Elm.clean(l.answer(timeout));
+    }
+
+    /** The dump: supported mode-01 PIDs, mode 09, and GWM mode-22 values, with ECU headers. Ends with ATZ. */
+    private void dump(Link l, String label) throws IOException {
+        String t = "obd dump " + label + " ";
+        long t0 = System.currentTimeMillis();
+        int n = 0;
+        askDump(l, "ATSH7DF", 1500);   // mode 01 only answers on the functional address
+        askDump(l, "ATH1", 1500);
+        boolean[] sup = new boolean[0x100];
+        sup[0] = true;
+        for (int base = 0; base < 0x100; base += 0x20) {
+            if (!sup[base]) break;
+            String cmd = String.format(java.util.Locale.US, "01%02X", base);
+            String a = askDump(l, cmd, 3000);
+            Log.i(Pal.TAG, t + "7DF " + cmd + " = " + a.replace("\n", " | "));
+            n++;
+            // Any ECU's bitmap counts: headers on, so find "41xx" anywhere in each line.
+            for (String ln : a.split("\n")) {
+                int at = ln.indexOf(String.format(java.util.Locale.US, "41%02X", base));
+                if (at < 0 || ln.length() < at + 12) continue;
+                try {
+                    long bits = Long.parseLong(ln.substring(at + 4, at + 12), 16);
+                    for (int i = 0; i < 32; i++) if (((bits >> (31 - i)) & 1) == 1 && base + i + 1 < 0x100) sup[base + i + 1] = true;
+                } catch (NumberFormatException ignore) {}
+            }
+        }
+        for (int pid = 1; pid < 0x100; pid++) {
+            if (!sup[pid] || pid % 0x20 == 0) continue;
+            String cmd = String.format(java.util.Locale.US, "01%02X", pid);
+            Log.i(Pal.TAG, t + "7DF " + cmd + " = " + askDump(l, cmd, 2000).replace("\n", " | "));
+            n++;
+        }
+        for (String cmd : new String[]{"0900", "0902", "0904", "0906", "090A"}) {
+            Log.i(Pal.TAG, t + "7DF " + cmd + " = " + askDump(l, cmd, 3000).replace("\n", " | "));
+            n++;
+        }
+        for (String[] ecu : Elm.GWM_22) {
+            askDump(l, "ATSH" + ecu[0], 1500);
+            for (int i = 1; i < ecu.length; i++) {
+                Log.i(Pal.TAG, t + ecu[0] + " 22" + ecu[i] + " = " + askDump(l, "22" + ecu[i], 2500).replace("\n", " | "));
+                n++;
+            }
+        }
+        // ATZ puts the header and everything else back; the next round starts over.
+        for (String c : Elm.INIT) ask(l, c, c.equals("ATZ") ? 3000 : 1500);
+        hasKnown = false;
+        Log.i(Pal.TAG, t + "done, " + n + " requests in " + (System.currentTimeMillis() - t0) + " ms");
+    }
 
     /** Ask for the fault codes. They are read in the next round, if the car is answering. */
     void requestCodes() {
@@ -211,36 +269,81 @@ final class Obd {
                 hasKnown = true;
                 String p = ask(l, "ATDPN", 1500);
                 protocol = p.split("\n")[0];
+                // 11-bit CAN (6, A6 when found automatically): the GWM oil read works there. Mode 01 stays on
+                // the functional address: the H6's engine ECU answers 7F 01 11 (not supported) to 01 sent to 7E0.
+                gwmOn = protocol.equals("6") || protocol.equals("A6");
+                gwmMiss = 0;
                 Log.i(Pal.TAG, "obd: connected, protocol " + protocol + ", coolant " + has[0x05] + " map " + has[0x0B]
                         + " intake " + has[0x0F] + " volts " + has[0x42] + " oil " + has[0x5C]);
             }
             int got = 0;
-            for (int pid : Elm.POLL) {
+            for (int pid : Elm.FAST) {
                 if (!has[pid] || !alive(g)) continue;
                 if (read(l, pid)) got++;
             }
+            // one slow value per round; a full turn takes a couple of seconds, well inside STALE_MS
+            for (int tries = 0; tries < Elm.SLOW.length && alive(g); tries++) {
+                int pid = Elm.SLOW[slowAt++ % Elm.SLOW.length];
+                if (pid == -1) {
+                    if (!gwmOn) continue;
+                    // two GWM values per turn, on the engine ECU's own address, then back to 7DF for mode 01
+                    ask(l, Elm.HDR_ENGINE, 1000);
+                    try {
+                        for (int k = 0; k < 2; k++) {
+                            int n = gwmAt++ % Elm.GWM.length;
+                            String id = Elm.GWM[n];
+                            double v = Elm.gwm(id, ask(l, "22" + id, 1000));
+                            if (!Double.isNaN(v)) { synchronized (val) { gwmVal[n] = v; gwmTime[n] = System.currentTimeMillis(); } got++; gwmMiss = 0; }
+                            else if (++gwmMiss > 3 * Elm.GWM.length) gwmOn = false;   // this car doesn't answer any of them
+                        }
+                    } finally { ask(l, Elm.HDR_ALL, 1000); }
+                    break;
+                }
+                if (!has[pid]) continue;
+                if (read(l, pid)) got++;
+                break;
+            }
             if (has[Elm.PID_BARO] && round - lastBaro > 30000) { if (read(l, Elm.PID_BARO)) lastBaro = round; }
             if (dtcWanted && alive(g)) readCodes(l);
+            String dw = dumpWanted;
+            if (dw != null && alive(g)) { dumpWanted = null; dump(l, dw); }
             synchronized (this) {   // same lock as stop(): a stop mid-round can't be undone here
                 if (!alive(g)) return;
                 if (got > 0) { state = LIVE; quiet = 0; }
                 else if (++quiet >= 3) { state = NO_CAR; hasKnown = false; clearValues(); }
             }
             long spent = System.currentTimeMillis() - round;
-            Thread.sleep(Math.max(100, 1000 - spent));
+            Thread.sleep(Math.max(30, 200 - spent));
         }
     }
 
     private boolean read(Link l, int pid) throws IOException {
-        String a = ask(l, Elm.pidCmd(pid), 1500);
+        String a = ask(l, Elm.pidCmd(pid), 1000);
         double v = Elm.decode(pid, Elm.data(a, pid, Elm.len(pid)));
         if (Double.isNaN(v)) return false;
         synchronized (val) { val[pid] = v; at[pid] = System.currentTimeMillis(); }
         return true;
     }
 
+    private int slowAt, gwmAt, gwmMiss;
+    private boolean gwmOn;
+    private final double[] gwmVal = new double[Elm.GWM.length];
+    private final long[] gwmTime = new long[Elm.GWM.length];
+
+    /** A GWM engine value (Elm.G_*), or NaN when there's none or it's stale. */
+    double gwm(String id) {
+        for (int n = 0; n < Elm.GWM.length; n++) {
+            if (!Elm.GWM[n].equals(id)) continue;
+            synchronized (val) { return gwmTime[n] == 0 || System.currentTimeMillis() - gwmTime[n] > STALE_MS * 2 ? Double.NaN : gwmVal[n]; }
+        }
+        return Double.NaN;
+    }
+
+    /** Engine oil °C from the GWM read, or NaN. */
+    double oilTemp() { return gwm(Elm.G_OIL); }
+
     private void clearValues() {
-        synchronized (val) { for (int i = 0; i < val.length; i++) { val[i] = Double.NaN; at[i] = 0; } }
+        synchronized (val) { java.util.Arrays.fill(gwmTime, 0); for (int i = 0; i < val.length; i++) { val[i] = Double.NaN; at[i] = 0; } }
     }
 
     /** Latest value of a PID, or NaN when there's none or it's stale. */
@@ -255,7 +358,7 @@ final class Obd {
     double slot(int i, double carBaroKpa) {
         switch (i) {
             case 0: return Car.sane(value(Elm.PID_COOLANT), -40, 160);
-            case 1: return Car.sane(value(Elm.PID_OIL), -40, 180);
+            case 1: { double g = oilTemp(); return Car.sane(Double.isNaN(g) ? value(Elm.PID_OIL) : g, -40, 180); }
             case 2: return Car.sane(value(Elm.PID_INTAKE), -40, 120);
             case 4: {
                 double baro = value(Elm.PID_BARO);
@@ -286,44 +389,79 @@ final class Obd {
             if (!ad.isEnabled()) throw new IOException("Bluetooth is off");
             BluetoothDevice dev = ad.getRemoteDevice(address);
             try { ad.cancelDiscovery(); } catch (Throwable ignore) {}
-            BluetoothSocket s;
-            try {
-                s = dev.createRfcommSocketToServiceRecord(SPP);
-                s.connect();
-            } catch (IOException first) {
-                // Some cheap dongles only take the insecure socket.
-                s = dev.createInsecureRfcommSocketToServiceRecord(SPP);
-                s.connect();
+            // Unpaired first: these dongles work without pairing, and a secure socket makes the head
+            // unit try to pair, which hangs ~35 s with no PIN prompt and then fails.
+            IOException last = null;
+            for (int m = 0; m < 3; m++) {
+                BluetoothSocket s = null;
+                long t0 = System.currentTimeMillis();
+                try {
+                    if (m == 0) s = (BluetoothSocket) dev.getClass().getMethod("createInsecureRfcommSocket", int.class).invoke(dev, 1);
+                    else if (m == 1) s = dev.createInsecureRfcommSocketToServiceRecord(SPP);
+                    else s = dev.createRfcommSocketToServiceRecord(SPP);
+                    s.connect();
+                    Log.i(Pal.TAG, "obd: connected by method " + m + " in " + (System.currentTimeMillis() - t0) + " ms");
+                    return new SocketLink(s);
+                } catch (Throwable e) {
+                    Throwable c = e instanceof java.lang.reflect.InvocationTargetException ? e.getCause() : e;
+                    Log.w(Pal.TAG, "obd: method " + m + " failed after " + (System.currentTimeMillis() - t0) + " ms: " + c);
+                    last = c instanceof IOException ? (IOException) c : new IOException(String.valueOf(c));
+                    if (s != null) try { s.close(); } catch (Throwable ignore) {}
+                }
             }
-            return new SocketLink(s);
+            throw last;
         }
     }
 
+    /**
+     * The Bluetooth socket as a Link. A reader thread drains the socket into a queue, because
+     * InputStream.available() is an ioctl the head unit's SELinux denies to system apps
+     * on Bluetooth sockets: the blocking read() is allowed.
+     */
     static final class SocketLink implements Link {
         private final BluetoothSocket s;
-        private final InputStream in;
         private final OutputStream out;
-        SocketLink(BluetoothSocket s) throws IOException { this.s = s; in = s.getInputStream(); out = s.getOutputStream(); }
+        private final java.util.concurrent.LinkedBlockingQueue<Integer> q = new java.util.concurrent.LinkedBlockingQueue<Integer>();
+        private volatile boolean closed;
+        SocketLink(BluetoothSocket sock) throws IOException {
+            s = sock; out = s.getOutputStream();
+            final InputStream in = s.getInputStream();
+            Thread t = new Thread(new Runnable() { public void run() {
+                try {
+                    byte[] buf = new byte[256];
+                    while (!closed) {
+                        int n = in.read(buf);
+                        if (n < 0) break;
+                        for (int i = 0; i < n; i++) q.offer(buf[i] & 0xFF);
+                    }
+                } catch (IOException ignore) {
+                } finally { closed = true; q.offer(-1); }
+            } }, "obd-read");
+            t.setDaemon(true);
+            t.start();
+        }
         public void send(String cmd) throws IOException {
-            while (in.available() > 0) in.read();   // drop anything left over
+            if (closed) throw new IOException("closed");
+            q.clear();   // drop anything left over
+            // No flush(): on a Bluetooth socket it's an ioctl (TIOCOUTQ) SELinux denies to system
+            // apps here, and the stream is unbuffered, so the bytes have already gone.
             out.write(cmd.getBytes("US-ASCII"));
-            out.flush();
         }
         public String answer(long timeoutMs) throws IOException {
             StringBuilder b = new StringBuilder();
             long end = System.currentTimeMillis() + timeoutMs;
-            while (System.currentTimeMillis() < end) {
-                if (in.available() > 0) {
-                    int c = in.read();
+            try {
+                while (true) {
+                    long left = end - System.currentTimeMillis();
+                    if (left <= 0) return b.toString();
+                    Integer c = q.poll(left, java.util.concurrent.TimeUnit.MILLISECONDS);
+                    if (c == null) return b.toString();
                     if (c < 0) throw new IOException("closed");
                     if (c == '>') return b.toString();
-                    b.append((char) c);
-                } else {
-                    try { Thread.sleep(10); } catch (InterruptedException e) { Thread.currentThread().interrupt(); throw new IOException("stopped"); }
+                    b.append((char) (int) c);
                 }
-            }
-            return b.toString();
+            } catch (InterruptedException e) { Thread.currentThread().interrupt(); throw new IOException("stopped"); }
         }
-        public void close() { try { s.close(); } catch (Throwable ignore) {} }
+        public void close() { closed = true; try { s.close(); } catch (Throwable ignore) {} }
     }
 }

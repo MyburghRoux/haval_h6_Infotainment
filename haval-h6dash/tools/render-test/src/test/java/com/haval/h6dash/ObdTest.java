@@ -57,6 +57,7 @@ public class ObdTest {
             for (int p : have) if (p > base && p <= base + 32) { int i = p - base - 1; b[i / 8] |= 1 << (7 - i % 8); }
             return String.format("%02X %02X %02X %02X", b[0], b[1], b[2], b[3]);
         }
+        volatile String oil22;   // "3D 04" = 93 °C, as the H6's engine ECU answered
         public void send(String cmd) throws IOException {
             if (dead) throw new IOException("link lost");
             String c = cmd.trim();
@@ -72,9 +73,11 @@ public class ObdTest {
                 Set<Integer> have = new HashSet<Integer>(pids.keySet());
                 have.add(0x20); have.add(0x40);
                 pending = (c.equals("0100") ? "SEARCHING...\r" : "") + "41 " + c.substring(2) + " " + bits(base, have);
-            } else if (c.startsWith("01")) {
-                int pid = Integer.parseInt(c.substring(2), 16);
-                pending = pids.containsKey(pid) ? "41 " + c.substring(2) + " " + pids.get(pid) : "NO DATA";
+            } else if (c.equals("220107")) pending = oil22 == null ? "NO DATA" : "62 01 07 " + oil22;
+            else if (c.startsWith("01")) {
+                String p2 = c.substring(2, 4);   // a trailing "1" (expect one answer) changes nothing here
+                int pid = Integer.parseInt(p2, 16);
+                pending = pids.containsKey(pid) ? "41 " + p2 + " " + pids.get(pid) : "NO DATA";
             } else pending = "?";
         }
         public String answer(long t) throws IOException { if (dead) throw new IOException("link lost"); return pending + "\r\r>"; }
@@ -97,9 +100,13 @@ public class ObdTest {
 
     @Test public void onlyReadCommands() {
         // 03 and 07 read the fault codes (stored, pending); they report and change nothing.
-        for (String ok : new String[]{"ATZ", "ATE0", "ATSP0", "ATDPN", "0100", "0105", "01 0C", "015C", "0142", "03", "07"}) assertTrue(ok, Elm.allowed(ok));
+        for (String ok : new String[]{"ATZ", "ATE0", "ATSP0", "ATDPN", "0100", "0105", "01 0C", "015C", "0142", "03", "07",
+                "010C1", "01051", "ATSH7E0", "ATSH7DF", "220107", "220106", "22017F"}) assertTrue(ok, Elm.allowed(ok));
+        assertEquals("010C1", Elm.pidCmdFast(0x0C));
+        assertEquals(93.0, Elm.oil22("7E8056201073D04"), 0.5);
+        assertTrue(Double.isNaN(Elm.oil22("NODATA")));
         for (String no : new String[]{"04", "0400", " 04 ", "0300", "0700", "0A", "08", "0801", "09", "0902", "2E", "2EF190", "1003", "3101", "ATMA",
-                "ATSH7E0", "ATWS", "AT PP 00 SV 01", "01051", "010", "", null, "ATZ\r0400"}) assertFalse(String.valueOf(no), Elm.allowed(no));
+                "ATSH7E1", "220108", "2E0107", "22F190", "ATWS", "AT PP 00 SV 01", "010511", "010", "", null, "ATZ\r0400"}) assertFalse(String.valueOf(no), Elm.allowed(no));
         assertEquals("0105", Elm.pidCmd(5));
         assertEquals("015C", Elm.pidCmd(0x5C));
     }
@@ -224,7 +231,8 @@ public class ObdTest {
         AptivCarSettingFunction.VALUES.put(Car.F_TQ_REAR, 55);
 
         FakeConnector fc = new FakeConnector();
-        fc.elm.pids.put(0x5C, "8C");   // dongle says oil 100 °C: the car's 97 wins
+        fc.elm.pids.put(0x5C, "8C");   // dongle says oil 100 °C (PID 5C) ...
+        fc.elm.oil22 = "3D 04";        // ... and 93 °C from the engine ECU (GWM 22 0107), which wins over both
         Car.obdForTests = fc;
         Context ctx = RuntimeEnvironment.getApplication();
         ctx.getSharedPreferences("h6dash", Context.MODE_PRIVATE).edit().putString("obd.addr", "00:1D:A5:68:98:8B").putString("obd.name", "OBDII").commit();
@@ -236,8 +244,11 @@ public class ObdTest {
         while (System.currentTimeMillis() < until && !(car.slotObd[0] && car.slotObd[4] && car.slotObd[5])) pump(200);
         assertTrue("coolant from the dongle", car.slotObd[0]);
         assertEquals(83, car.slot[0], 1e-9);
-        assertFalse("oil from the car", car.slotObd[1]);
-        assertEquals(97, car.slot[1], 1e-9);
+        // the car's ENGINE_OIL_TEMP read 101 against the ECU's 93 on the real H6: the dongle wins for oil
+        until = System.currentTimeMillis() + 10000;
+        while (System.currentTimeMillis() < until && Math.abs(car.slot[1] - 93) > 0.5) pump(200);
+        assertTrue("oil from the dongle", car.slotObd[1]);
+        assertEquals(93, car.slot[1], 0.5);
         assertEquals(35, car.slot[2], 1e-9);
         assertEquals("boost against the car's baro", (180 - 84.2) / 100, car.slot[4], 1e-9);
         assertEquals(14.492, car.slot[5], 1e-9);
@@ -379,7 +390,8 @@ public class ObdTest {
         MainActivity a = ac.get();
         Car car = carOf(a);
         long until = System.currentTimeMillis() + 20000;
-        while (System.currentTimeMillis() < until && Double.isNaN(car.fuelLh)) pump(200);
+        // airflow comes round before the fuel rate (both are slow values): wait for the engine's own
+        while (System.currentTimeMillis() < until && (Double.isNaN(car.fuelLh) || car.fuelFromAir)) pump(200);
         assertEquals(20, car.engLoad, 0.1);
         assertEquals(7.0, car.airGs, 1e-9);
         assertFalse("the engine's fuel rate wins over the airflow estimate", car.fuelFromAir);
