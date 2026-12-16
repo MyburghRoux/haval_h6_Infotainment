@@ -193,7 +193,7 @@ public class SprintTest {
         CarPropertyManager.put(Car.P_GEAR_SEL, 0, 8);
         CarPropertyManager.put(Car.P_ODO, 0, 61234f);
         CarPropertyManager.put(Car.P_OIL, 0, 91f);
-        Intent i = new Intent().putExtra("demo", false).putExtra("tab", 7);
+        Intent i = new Intent().putExtra("demo", false).putExtra("tab", 6);
         ActivityController<MainActivity> ac = Robolectric.buildActivity(MainActivity.class, i).setup();
         MainActivity a = ac.get();
         Car car = carOf(a);
@@ -252,7 +252,7 @@ public class SprintTest {
 
     /** Demo data fills the tab with sample times; the real ones aren't touched. */
     @Test public void demoNumbers() throws Exception {
-        Intent i = new Intent().putExtra("demo", true).putExtra("tab", 7);
+        Intent i = new Intent().putExtra("demo", true).putExtra("tab", 6);
         ActivityController<MainActivity> ac = Robolectric.buildActivity(MainActivity.class, i).setup();
         MainActivity a = ac.get();
         Car car = carOf(a);

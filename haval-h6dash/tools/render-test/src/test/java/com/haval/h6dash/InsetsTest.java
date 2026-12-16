@@ -61,7 +61,7 @@ public class InsetsTest {
         assertTrue("dash bottom", at[1] + dash.getHeight() <= 720);
 
         // the All data page's real views must sit inside the dash area too
-        a.onTab(6);
+        a.onTab(5);
         for (int n = 0; n < 6; n++) { Thread.sleep(80); ShadowLooper.idleMainLooper(120, java.util.concurrent.TimeUnit.MILLISECONDS); }
         layout(a.getWindow().getDecorView());
         View host = root.getChildAt(1);

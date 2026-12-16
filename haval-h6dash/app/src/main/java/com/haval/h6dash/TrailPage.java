@@ -7,12 +7,23 @@ import android.graphics.RectF;
 /** "Trail": incline, tyres and driveline, terrain and diff locks. */
 final class TrailPage extends Page {
     private final Car car;
+    private float terOff = -416;
     private final RectF zeroBtn = new RectF(), btnTmp = new RectF();
+    /** SNOW, SAND, OFFROAD (Car.MODES 3..5), shown in place of diff locks on a car that has none. */
+    private final RectF[] terrainR = { new RectF(), new RectF(), new RectF() };
     private final float[] wheels = new float[8];
     private final Path p = new Path();
     private long zeroedAt;
 
     TrailPage(Car car) { super("Trail"); this.car = car; }
+    private static final android.graphics.Paint CLEAR = new android.graphics.Paint();
+    static { CLEAR.setXfermode(new android.graphics.PorterDuffXfermode(android.graphics.PorterDuff.Mode.CLEAR)); }
+    /** Set by MainActivity. */
+    TrailCamera cam;
+
+    @Override String headerButton() { return cam == null ? null : cam.on() ? "Camera on" : "Camera"; }
+    @Override boolean headerLit() { return cam != null && cam.on(); }
+    @Override void headerTap() { if (cam != null) cam.toggle(); }
 
     @Override boolean tap(float x, float y) {
         // Only the button sets the level, so a stray tap on the card while parked on a slope can't.
@@ -21,6 +32,17 @@ final class TrailPage extends Page {
             zeroedAt = System.currentTimeMillis();
             return true;
         }
+        if (cam != null && cam.on() && x >= 872 && x <= 1880 && y >= 80 && y <= 624) {
+            cam.pick(x < 1376 ? TrailCamera.LEFT : TrailCamera.RIGHT);
+            return true;
+        }
+        for (int i = 0; i < 3; i++) {
+            if (terrainR[i].contains(x, y)) {
+                int k = DrivePage.ROAD_MODES + i;
+                car.controls.setting("Drive mode " + Car.MODE_NAMES[k], Car.F_DRIVE_MODE, Car.MODES[k]);
+                return true;
+            }
+        }
         return false;
     }
 
@@ -28,21 +50,87 @@ final class TrailPage extends Page {
         float top = 80, bot = 624;
         boolean justZeroed = System.currentTimeMillis() - zeroedAt < 1500;
         // Right-hand drive: incline on the driver's side (right), the rest shifted left.
-        c.save(); c.translate(1440, 0);
+        // Camera on: the camera takes the right (where the car's 360 picture is), incline and terrain the left.
+        boolean camOn = cam != null && cam.on();
+        float incX = camOn ? 0 : 1440;
+        terOff = camOn ? -1024 : -416;
+        c.save(); c.translate(incX, 0);
         d.card(c, 40, top, 400, bot - top, "INCLINE", car.demo ? "demo values" : car.tiltSensor ? (justZeroed ? "level set" : car.levelKnown() ? null : "set level on flat ground") : "no tilt sensor", 0);
         incline(c, d, 160, 222, car.pitch, car.maxPitch, true);
         incline(c, d, 160, 438, car.roll, car.maxRoll, false);
         if (car.tiltSensor && !car.demo) {
             d.button(c, 64, bot - 72, 352, 50, "Set level here", false, btnTmp);
-            zeroBtn.set(1440 + 64, bot - 72, 1440 + 416, bot - 22);
+            zeroBtn.set(incX + 64, bot - 72, incX + 416, bot - 22);
         } else {
             zeroBtn.setEmpty();
         }
         c.restore();
-        c.save(); c.translate(-416, 0);
+        if (camOn) camera(c, d, top, bot);
+        else { c.save(); c.translate(-416, 0); tyres(c, d, top, bot); c.restore(); }
+        c.save(); c.translate(terOff, 0);
 
-        // tyres and driveline
-        d.card(c, 456, top, 1008, bot - top, "TYRES & DRIVELINE", null, 0);
+        // terrain
+        d.card(c, 1480, top, 400, bot - top, "TERRAIN", car.gpsText(), 0);
+        double alt = car.altM; String altU = Double.isNaN(alt) ? "m" : !car.gpsFresh() ? "m last fix" : car.altIsMsl ? "m" : "m GPS";
+        if (Double.isNaN(alt)) { alt = Car.baroAltitude(car.baroKpa); if (!Double.isNaN(alt)) altU = "m est."; }
+        String head = Double.isNaN(car.headingDeg) ? Draw.DASH : compass(car.headingDeg);
+        String headU = Double.isNaN(car.headingDeg) ? "" : Math.round(car.headingDeg) + "°";
+        String[][] rows = {
+                {"Altitude", Draw.f0(alt), altU},
+                {"Barometer", Draw.f1(car.baroKpa), "kPa"},
+                {"Heading", head, headU},
+                {"Speed", Draw.f0(car.speedOrGps()), "km/h"}};
+        for (int i = 0; i < rows.length; i++) {
+            float y = top + 100 + i * 70;
+            d.text(c, 1504, y, rows[i][0], 18, Pal.DIM, Draw.MED, Draw.L);
+            d.text(c, 1790, y + 4, rows[i][1], 36, Draw.DASH.equals(rows[i][1]) ? Pal.FAINT : Pal.TEXT, Draw.REG, Draw.R);
+            d.text(c, 1798, y + 4, rows[i][2], 15, Pal.DIM, Draw.MED, Draw.L);
+            if (i < 3) d.line(c, 1504, y + 28, 1856, y + 28, Pal.EDGE, 1);
+        }
+        Integer[] locks = {car.diffFront, car.diffMid, car.diffRear};
+        String[] ln = {"Front", "Centre", "Rear"};
+        int nLocked = 0, nKnown = 0;
+        for (Integer l : locks) { if (l != null) { nKnown++; if (l != 0) nLocked++; } }
+        if (nKnown == 0) { terrainModes(c, d, top); c.restore(); return; }
+        for (RectF r : terrainR) r.setEmpty();
+        d.text(c, 1504, top + 420, "DIFF LOCKS", 14, Pal.DIM, Draw.MED, Draw.L, 2.5f);
+        d.text(c, 1856, top + 420, nKnown == 0 ? "not reported" : nLocked == 0 ? "all open" : nLocked + " locked",
+                14, nLocked > 0 ? Pal.AMB2 : Pal.FAINT, Draw.MED, Draw.R);
+        for (int i = 0; i < 3; i++) {
+            float x = 1504 + i * 120;
+            boolean on = locks[i] != null && locks[i] != 0;
+            d.rect(c, x, top + 440, 108, 56, 14, on ? Pal.AMB_FILL : Pal.CARD2);
+            d.rectS(c, x, top + 440, 108, 56, 14, 0, on ? Pal.AMB : Pal.EDGE, on ? 1.5f : 1f);
+            d.text(c, x + 54, top + 474, ln[i], 16, on ? Pal.AMB2 : locks[i] == null ? Pal.FAINT : Pal.DIM, Draw.MED, Draw.C);
+        }
+        c.restore();
+    }
+
+    /** Terrain drive modes, sent through Controls (only with controls on). Drawn translated by terOff. */
+    private void terrainModes(Canvas c, Draw d, float top) {
+        int cur = Car.modeIndex(car.driveMode);
+        boolean terrain = cur >= DrivePage.ROAD_MODES;
+        d.text(c, 1504, top + 420, "TERRAIN MODE", 14, Pal.DIM, Draw.MED, Draw.L, 2.5f);
+        d.text(c, 1856, top + 420, terrain ? Car.MODE_NAMES[cur] : cur >= 0 ? "off (" + Car.MODE_NAMES[cur] + ")" : "",
+                14, terrain ? Pal.AMB2 : Pal.FAINT, Draw.MED, Draw.R);
+        for (int i = 0; i < 3; i++) {
+            int k = DrivePage.ROAD_MODES + i;
+            float x = 1504 + i * 120;
+            boolean on = cur == k;
+            d.rect(c, x, top + 440, 108, 56, 14, on ? Pal.AMB_FILL : Pal.CARD2);
+            d.rectS(c, x, top + 440, 108, 56, 14, 0, on ? Pal.AMB : Pal.EDGE, on ? 1.5f : 1f);
+            d.text(c, x + 54, top + 474, Car.MODE_NAMES[k], 15, on ? Pal.AMB2 : Pal.TEXT, Draw.MED, Draw.C);
+            terrainR[i].set(x + terOff, top + 440, x + terOff + 108, top + 496);
+        }
+        Controls k = car.controls;
+        boolean recent = System.currentTimeMillis() - k.lastAt < 15000 && k.last.startsWith("Drive mode");
+        String line = !k.enabled() ? "turn Controls on (Climate tab) to change" : recent ? k.last : "NORMAL, SPORT, ECO: Drive tab";
+        d.text(c, 1680, top + 524, line, 13, !k.enabled() || !recent ? Pal.FAINT : k.lastOk > 0 ? Pal.GREEN : k.lastOk == 0 ? Pal.AMB2 : Pal.RED, Draw.MED, Draw.C);
+    }
+
+    private void tyres(Canvas c, Draw d, float top, float bot) {
+        String note = cam == null ? "" : cam.note();
+        d.card(c, 456, top, 1008, bot - top, "TYRES & DRIVELINE", note.isEmpty() ? null : note, 0);
         double fsh = car.frontShare();
         boolean known = !Double.isNaN(fsh);
         float cx = 960, cy = 344;
@@ -73,39 +161,14 @@ final class TrailPage extends Page {
             if (bw - rw - 3 > 0) d.rect(c, bx + rw + 3, 582, Math.max(10, bw - rw - 3), 10, 5, Pal.AMB);
         }
 
-        // terrain
-        d.card(c, 1480, top, 400, bot - top, "TERRAIN", car.gpsText(), 0);
-        double alt = car.altM; String altU = Double.isNaN(alt) ? "m" : !car.gpsFresh() ? "m last fix" : car.altIsMsl ? "m" : "m GPS";
-        if (Double.isNaN(alt)) { alt = Car.baroAltitude(car.baroKpa); if (!Double.isNaN(alt)) altU = "m est."; }
-        String head = Double.isNaN(car.headingDeg) ? Draw.DASH : compass(car.headingDeg);
-        String headU = Double.isNaN(car.headingDeg) ? "" : Math.round(car.headingDeg) + "°";
-        String[][] rows = {
-                {"Altitude", Draw.f0(alt), altU},
-                {"Barometer", Draw.f1(car.baroKpa), "kPa"},
-                {"Heading", head, headU},
-                {"Speed", Draw.f0(car.speedOrGps()), "km/h"}};
-        for (int i = 0; i < rows.length; i++) {
-            float y = top + 100 + i * 70;
-            d.text(c, 1504, y, rows[i][0], 18, Pal.DIM, Draw.MED, Draw.L);
-            d.text(c, 1790, y + 4, rows[i][1], 36, Draw.DASH.equals(rows[i][1]) ? Pal.FAINT : Pal.TEXT, Draw.REG, Draw.R);
-            d.text(c, 1798, y + 4, rows[i][2], 15, Pal.DIM, Draw.MED, Draw.L);
-            if (i < 3) d.line(c, 1504, y + 28, 1856, y + 28, Pal.EDGE, 1);
-        }
-        Integer[] locks = {car.diffFront, car.diffMid, car.diffRear};
-        String[] ln = {"Front", "Centre", "Rear"};
-        int nLocked = 0, nKnown = 0;
-        for (Integer l : locks) { if (l != null) { nKnown++; if (l != 0) nLocked++; } }
-        d.text(c, 1504, top + 420, "DIFF LOCKS", 14, Pal.DIM, Draw.MED, Draw.L, 2.5f);
-        d.text(c, 1856, top + 420, nKnown == 0 ? "not reported" : nLocked == 0 ? "all open" : nLocked + " locked",
-                14, nLocked > 0 ? Pal.AMB2 : Pal.FAINT, Draw.MED, Draw.R);
-        for (int i = 0; i < 3; i++) {
-            float x = 1504 + i * 120;
-            boolean on = locks[i] != null && locks[i] != 0;
-            d.rect(c, x, top + 440, 108, 56, 14, on ? Pal.AMB_FILL : Pal.CARD2);
-            d.rectS(c, x, top + 440, 108, 56, 14, 0, on ? Pal.AMB : Pal.EDGE, on ? 1.5f : 1f);
-            d.text(c, x + 54, top + 474, ln[i], 16, on ? Pal.AMB2 : locks[i] == null ? Pal.FAINT : Pal.DIM, Draw.MED, Draw.C);
-        }
-        c.restore();
+    }
+
+    /** Camera on: the camera card on the right, see-through at VIDEO so the car's 360 picture shows. */
+    private void camera(Canvas c, Draw d, float top, float bot) {
+        boolean left = cam.view == TrailCamera.LEFT;
+        d.card(c, 872, top, 1008, bot - top, left ? "LEFT CAMERA" : "RIGHT CAMERA", "tap the " + (left ? "right" : "left") + " half for the " + (left ? "right" : "left") + " camera", Pal.AMB);
+        // clear to transparent: the camera window shows its video through here
+        c.drawRect(TrailCamera.VIDEO, CLEAR);
     }
 
     private void dashed(Canvas c, Draw d, float x1, float y1, float x2, float y2) {
@@ -155,11 +218,11 @@ final class TrailPage extends Page {
         c.restore();
         String v = known ? String.format(java.util.Locale.US, "%.1f°", Math.abs(ang)) : Draw.DASH;
         d.text(c, cx + R + 28, cy - 2, v, 40, !known ? Pal.FAINT : steep ? Pal.RED : Pal.TEXT, Draw.REG, Draw.L);
-        String lab;
-        if (side) lab = !known || Math.abs(ang) < 0.5 ? "PITCH" : (ang > 0 ? "PITCH  NOSE UP" : "PITCH  NOSE DOWN");
-        else lab = !known || Math.abs(ang) < 0.5 ? "ROLL" : (ang > 0 ? "ROLL  LEFT DOWN" : "ROLL  RIGHT DOWN");
-        d.text(c, cx + R + 28, cy + 26, lab, 13, Pal.DIM, Draw.MED, Draw.L, 2);
-        if (!Double.isNaN(peak)) d.text(c, cx + R + 28, cy + 52, String.format(java.util.Locale.US, "max %.1f°", peak), 14, Pal.DIM, Draw.MED, Draw.L);
+        // two lines, so the label stays inside the 400-wide card
+        String dir = !known || Math.abs(ang) < 0.5 ? "" : side ? (ang > 0 ? "NOSE UP" : "NOSE DOWN") : (ang > 0 ? "LEFT DOWN" : "RIGHT DOWN");
+        d.text(c, cx + R + 28, cy + 26, side ? "PITCH" : "ROLL", 13, Pal.DIM, Draw.MED, Draw.L, 2);
+        if (!dir.isEmpty()) d.text(c, cx + R + 28, cy + 46, dir, 13, Pal.DIM, Draw.MED, Draw.L, 2);
+        if (!Double.isNaN(peak)) d.text(c, cx + R + 28, cy + 72, String.format(java.util.Locale.US, "max %.1f°", peak), 14, Pal.DIM, Draw.MED, Draw.L);
     }
 
     static String compass(double deg) {

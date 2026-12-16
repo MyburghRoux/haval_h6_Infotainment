@@ -77,10 +77,11 @@ public class LiveTest {
         AptivCarHvacFunction.VALUES.put(Car.H_POWER, 1);
         AptivCarHvacFunction.VALUES.put(Car.H_AUTO, 1);
         AptivCarHvacFunction.VALUES.put(Car.H_AC, 1);         // vendor value wins over the AOSP sample layer
-        CarPropertyManager.put(Car.P_RECIRC, Car.A_HVAC, true); // AOSP says on, vendor says 0: vendor wins
-        AptivCarHvacFunction.VALUES.put(Car.H_T_DRIVER, 8);   // 20 °C
-        AptivCarHvacFunction.VALUES.put(Car.H_T_PASS, 10);    // 21 °C
-        AptivCarHvacFunction.VALUES.put(Car.H_FAN, 3);
+        CarPropertyManager.put(Car.P_RECIRC, Car.A_HVAC, true); // AOSP says on, vendor says off: vendor wins
+        AptivCarHvacFunction.VALUES.put(Car.H_RECIRC, 1);       // the car's own screen: 1 = fresh air, 0 = recirculating
+        AptivCarHvacFunction.VALUES.put(Car.H_T10_DRIVER, 200);   // 20 °C (tenths, as this H6 reads it)
+        AptivCarHvacFunction.VALUES.put(Car.H_T10_PASS, 210);    // 21 °C
+        AptivCarHvacFunction.VALUES.put(Car.H_FAN8, 3);
         AptivCarHvacFunction.VALUES.put(Car.H_AIRFLOW, 1);    // face and feet
     }
 
@@ -170,7 +171,7 @@ public class LiveTest {
         assertEquals(100.0, car.speedKmh, 0.1);
 
         new File(OUT).mkdirs();
-        for (int tab = 0; tab < 8; tab++) {
+        for (int tab = 0; tab < 7; tab++) {
             a.onTab(tab);
             View root = a.getWindow().getDecorView();
             root.measure(View.MeasureSpec.makeMeasureSpec(1920, View.MeasureSpec.EXACTLY), View.MeasureSpec.makeMeasureSpec(720, View.MeasureSpec.EXACTLY));
@@ -186,7 +187,7 @@ public class LiveTest {
             }
         }
         // Save report on All data writes every signal with its live value.
-        a.onTab(6);
+        a.onTab(5);
         pump(800);
         View btn = findView(a.getWindow().getDecorView(), "Save report");
         assertNotNull(btn);
@@ -262,7 +263,7 @@ public class LiveTest {
         assertNull(car.aptiv.stateNote(Car.F_BARO));
         assertEquals(2.4, car.tyreBar[0], 0.001);                       // NORMAL values still show
         // Vehicle tab: the centre diff row says why instead of a false "Open"
-        a.onTab(5);
+        a.onTab(4);
         View root = a.getWindow().getDecorView();
         for (int k = 0; k < 2; k++) {
             root.measure(View.MeasureSpec.makeMeasureSpec(1920, View.MeasureSpec.EXACTLY), View.MeasureSpec.makeMeasureSpec(720, View.MeasureSpec.EXACTLY));
@@ -321,7 +322,7 @@ public class LiveTest {
         while (System.currentTimeMillis() < until && car.driveMode < 0) pump(200);
         assertEquals(1, car.driveMode);
         car.setModeName(1, null);
-        assertEquals("Mode 1", car.modeName(1));
+        assertEquals("SPORT", car.modeName(1));   // no name of the driver's: the car's own
         // at 60 km/h the list stays shut
         assertTrue(car.moving());
         a.onModeChip(1);
@@ -341,9 +342,9 @@ public class LiveTest {
         lv.performItemClick(lv.getAdapter().getView(2, null, lv), 2, 2);   // "Sport"
         pump(300);
         assertEquals("Sport", car.modeName(1));
-        assertEquals("Mode 2", car.modeName(2));
+        assertEquals("SNOW", car.modeName(2));      // unnamed: the car's own name
         // the Vehicle tab's Driving mode row uses the name too
-        a.onTab(5);
+        a.onTab(4);
         View root = a.getWindow().getDecorView();
         View hit = null;
         for (int k = 0; k < 30 && hit == null; k++) { pump(200); hit = findView(root, "Sport (1)"); }
@@ -357,7 +358,7 @@ public class LiveTest {
         int last = lv.getAdapter().getCount() - 1;
         lv.performItemClick(lv.getAdapter().getView(last, null, lv), last, last);
         pump(300);
-        assertEquals("Mode 1", car.modeName(1));
+        assertEquals("SPORT", car.modeName(1));   // no name of the driver's: the car's own
         ac.pause().stop().destroy();
     }
 
@@ -428,7 +429,7 @@ public class LiveTest {
         pump(6500);
         assertNotEquals("LIVE", car.sourceLabel());
         assertTrue(Double.isNaN(car.speedKmh));
-        for (int tab = 0; tab < 8; tab++) { ac.get().onTab(tab); pump(300); }
+        for (int tab = 0; tab < 7; tab++) { ac.get().onTab(tab); pump(300); }
         for (ShadowLog.LogItem it : ShadowLog.getLogs()) {
             if (!"H6Dash".equals(it.tag)) continue;
             assertFalse(it.msg, it.msg.startsWith("poll: ") || it.msg.startsWith("ui: ") || it.msg.startsWith("draw "));
@@ -453,10 +454,10 @@ public class LiveTest {
         android.car.Car.available = false;
         Intent i = new Intent();
         i.putExtra("demo", false);
-        i.putExtra("tab", 6);
+        i.putExtra("tab", 5);
         ActivityController<MainActivity> ac = Robolectric.buildActivity(MainActivity.class, i).setup();
         MainActivity a = ac.get();
-        a.onTab(6);
+        a.onTab(5);
         pump(1500);
         String before = findText(a.getWindow().getDecorView(), "signals.");
         System.out.println("LiveTest late: before = " + before);

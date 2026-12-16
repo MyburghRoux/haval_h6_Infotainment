@@ -60,7 +60,7 @@ final class ClimatePage extends Page {
             return true;
         }
         for (int i = 0; i < fanBars.length; i++) {
-            if (fanBars[i].contains(x, y)) { k.value("Fan speed " + (i + 1), Car.H_FAN, i + 1); return true; }
+            if (fanBars[i].contains(x, y)) { k.fan("Fan speed " + (i + 1), i + 1); return true; }
         }
         if (airBtn.contains(x, y)) {
             int cur = car.airflow;
@@ -75,13 +75,12 @@ final class ClimatePage extends Page {
             boolean carDriver = driverPanel != sw;
             String who = driverPanel ? "Driver" : "Passenger";
             if (minus[s].contains(x, y) || plus[s].contains(x, y)) {
-                Integer idx = carDriver ? car.tIdxDriver : car.tIdxPass;
-                if (idx == null) return true;
-                int next = idx + (plus[s].contains(x, y) ? 1 : -1);
-                if (car.aptiv.hasTempTable() && Double.isNaN(car.aptiv.tempForIndex(next))) return true;
-                if (next < 0 || next > Controls.TEMP_IDX_MAX) return true;
-                double c = car.aptiv.hasTempTable() ? car.aptiv.tempForIndex(next) : 16 + next * 0.5;
-                k.value(who + " temperature " + String.format(java.util.Locale.US, "%.1f", c) + " °C",
+                // Half a degree from what the car reads now; nothing is sent if that isn't known.
+                double cur = carDriver ? car.tDriver : car.tPass;
+                if (Double.isNaN(cur)) return true;
+                int next = (int) Math.round(cur * 2) * 5 + (plus[s].contains(x, y) ? 5 : -5);
+                if (next < Controls.TEMP_MIN || next > Controls.TEMP_MAX) return true;
+                k.temp(who + " temperature " + String.format(java.util.Locale.US, "%.1f", next / 10.0) + " °C",
                         carDriver ? Car.H_T_DRIVER : Car.H_T_PASS, next);
                 return true;
             }

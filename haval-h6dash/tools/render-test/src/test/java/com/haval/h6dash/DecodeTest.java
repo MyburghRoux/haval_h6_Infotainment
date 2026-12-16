@@ -46,9 +46,10 @@ public class DecodeTest {
     }
 
     @Test public void recirc() {
-        assertEquals(Integer.valueOf(0), Car.recircOf(0));
-        assertEquals(Integer.valueOf(1), Car.recircOf(1));
-        assertEquals(Integer.valueOf(1), Car.recircOf(2));                     // auto recirc still recirculating
+        // the car's own climate screen: recirculating when the value is 0 (checked at the car 2026-12-16)
+        assertEquals(Integer.valueOf(1), Car.recircOf(0));
+        assertEquals(Integer.valueOf(0), Car.recircOf(1));
+        assertEquals(Integer.valueOf(0), Car.recircOf(2));
         assertNull(Car.recircOf(-128));
         assertNull(Car.recircOf(null));
     }

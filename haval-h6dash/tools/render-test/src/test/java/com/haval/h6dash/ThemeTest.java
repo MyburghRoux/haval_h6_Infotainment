@@ -56,8 +56,8 @@ public class ThemeTest {
         for (int i = 0; i < 4; i++) AptivCarSettingFunction.VALUES.put(Car.F_TP[i], 240000);
         AptivCarSettingFunction.VALUES.put(Car.F_TP[2], 150000);   // one low tyre: still amber at night
         AptivCarHvacFunction.VALUES.put(Car.H_POWER, 1);
-        AptivCarHvacFunction.VALUES.put(Car.H_T_DRIVER, 8);
-        AptivCarHvacFunction.VALUES.put(Car.H_FAN, 3);
+        AptivCarHvacFunction.VALUES.put(Car.H_T10_DRIVER, 200);
+        AptivCarHvacFunction.VALUES.put(Car.H_FAN8, 3);
     }
 
     @After public void carOff() { android.car.Car.available = false; Pal.apply(false); }
@@ -134,7 +134,7 @@ public class ThemeTest {
         long until = System.currentTimeMillis() + 15000;
         while (System.currentTimeMillis() < until && !Pal.night) pump(200);
         assertTrue("dark once the night flag has been on a while", Pal.night);
-        for (int tab = 0; tab < 8; tab++) {
+        for (int tab = 0; tab < 7; tab++) {
             a.onTab(tab);
             pump(1200);
             shoot(a, "night-" + tab + ".png");
@@ -142,7 +142,7 @@ public class ThemeTest {
             assertEquals("tab " + tab + ": black edge", 0, (px & 0xFFFFFF) > 0x101010 ? 1 : 0);
         }
         // a view page rebuilt in the day look when the headlights go off
-        a.onTab(5);
+        a.onTab(4);
         pump(600);
         CarPropertyManager.put(Car.P_NIGHT, 0, false);
         until = System.currentTimeMillis() + 30000;
@@ -185,16 +185,15 @@ public class ThemeTest {
             pump(300);
             assertEquals(picks[k], car.theme());
             assertEquals("pick " + picks[k], want[k], Pal.night);
-            shoot(a, null);   // the camera tab rebuilds cleanly in each look
+            shoot(a, null);   // the Vehicle tab rebuilds cleanly in each look
         }
-        assertSame("a camera preview isn't torn down for a colour change", camView, host.getChildAt(0));
         a.onClock(); pump(300);
         android.app.AlertDialog d0 = (android.app.AlertDialog) org.robolectric.shadows.ShadowAlertDialog.getLatestAlertDialog();
         d0.getListView().performItemClick(d0.getListView().getAdapter().getView(2, null, d0.getListView()), 2, 2);   // Night
         pump(300);
         assertTrue(Pal.night);
         a.onTab(5); pump(300); a.onTab(4); pump(300);
-        assertNotSame("the camera tab takes the new look next time it opens", camView, host.getChildAt(0));
+        assertNotSame("the Vehicle tab is rebuilt in the new look", camView, host.getChildAt(0));
         // the tap on the clock reaches it
         DashView dv = null;
         View root = a.getWindow().getDecorView();

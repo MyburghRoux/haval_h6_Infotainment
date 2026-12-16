@@ -44,6 +44,22 @@ final class Car {
     // ---- vendor function ids (AptivCarSettingFunction, read) ----
     static final int F_TQ_FRONT = 193, F_TQ_REAR = 194, F_DIFF_FRONT = 191, F_DIFF_MID = 188, F_DIFF_REAR = 190;
     static final int F_BARO = 186, F_SOC = 225, F_DRIVE_MODE = 57, F_RE300_MODE = 294;
+    // From the car's own drive settings screen (com.gwmv3.vehicle DrivingPresenter, 2026-12-16).
+    static final int F_STOP_START = 52, F_STEERING = 58;
+    /** This H6 (drive mode option 8): the car's mode numbers and names, in the car's screen order. */
+    static final int[] MODES = { 0, 1, 6, 2, 4, 10 };
+    static final String[] MODE_NAMES = { "NORMAL", "SPORT", "ECO", "SNOW", "SAND", "OFFROAD" };
+    /** Steering: 2 light, 0 comfort, 1 sport (3: none picked). */
+    static final int[] STEER = { 2, 0, 1 };
+    static final String[] STEER_NAMES = { "Light", "Comfort", "Sport" };
+    volatile Integer stopStart, steering;
+    static int modeIndex(int m) { for (int i = 0; i < MODES.length; i++) if (MODES[i] == m) return i; return -1; }
+    static String builtInModeName(int m) { for (int i = 0; i < MODES.length; i++) if (MODES[i] == m) return MODE_NAMES[i]; return null; }
+    static String steeringName(Integer v) {
+        if (v == null) return null;
+        for (int i = 0; i < STEER.length; i++) if (STEER[i] == v) return STEER_NAMES[i];
+        return v == 3 ? "not set" : null;
+    }
     // Instrument-cluster functions GWM's own home screen reads (yyn0210/haval-launcher): fuel range in km
     // as the cluster shows it, and outside temperature as raw x 0.5 - 40.
     static final int F_CLUSTER_RANGE = 1800, F_CLUSTER_OUTSIDE = 1809;
@@ -55,6 +71,8 @@ final class Car {
     // Second set read by the stock GWM launcher on another H6 (yyn0210/haval-launcher):
     // 16/17 = setpoint x10 (160..320), 18 = fan 0..7. Used only when 38/39/40 give nothing.
     static final int H_T10_DRIVER = 16, H_T10_PASS = 17, H_FAN8 = 18;
+    // Press/release buttons the car's own climate screen uses (2026-12-16, com.gwmv3.vehicle HvacPresenter).
+    static final int H_FAN_UP = 36, H_FAN_DOWN = 37;
     static final int H_AIRFLOW = 19;   // FINDINGS: fan direction. Read back as 0 face, 1 face+feet, 2 feet, 3 feet+screen, 4 screen, 7 auto
 
     // ---- snapshot (written by the poll thread, read by the UI) ----
@@ -421,6 +439,9 @@ final class Car {
         Integer dm = aptiv.live(F_DRIVE_MODE);
         if (dm == null) dm = aptiv.live(F_RE300_MODE);
         driveMode = dm == null || dm < 0 || dm >= 0xFF ? -1 : dm;   // 0xFF = signal invalid
+        Integer ss = aptiv.live(F_STOP_START), st = aptiv.live(F_STEERING);
+        stopStart = ss == null || ss < 0 || ss > 1 ? null : ss;
+        steering = st == null || st < 0 || st > 3 ? null : st;
         for (int i = 0; i < 4 && offRoad; i++) {
             Integer p = aptiv.live(F_TP[i]);
             tyreRaw[i] = p == null || p == 0xFFFF ? 0 : p;
@@ -452,10 +473,13 @@ final class Car {
         Integer iD = aptiv.hvacValue(H_T_DRIVER), iP = aptiv.hvacValue(H_T_PASS);
         tIdxDriver = iD; tIdxPass = iP;
         double cD = aptiv.tempForIndex(iD), cP = aptiv.tempForIndex(iP);
-        tDriver = !Double.isNaN(cD) ? cD : setpoint(iD, b.num(P_VT_DRIVER, A_DRIVER), tenths(aptiv.hvacValue(H_T10_DRIVER), stdSet(b, A_DRIVER)));
-        tPass = !Double.isNaN(cP) ? cP : setpoint(iP, b.num(P_VT_PASS, A_PASS), tenths(aptiv.hvacValue(H_T10_PASS), stdSet(b, A_PASS)));
-        double f = intToD(aptiv.hvacValue(H_FAN));
-        if (Double.isNaN(f) || f < 0 || f > 10) f = sane(intToD(aptiv.hvacValue(H_FAN8)), 0, 7);
+        // On this car the set temperatures read from 16/17 in tenths of a degree (the car's own
+        // climate screen reads them there); 38/39/40 only take writes and read 0.
+        double tD = setTenths(aptiv.hvacValue(H_T10_DRIVER)), tP = setTenths(aptiv.hvacValue(H_T10_PASS));
+        tDriver = !Double.isNaN(tD) ? tD : !Double.isNaN(cD) ? cD : setpoint(iD, b.num(P_VT_DRIVER, A_DRIVER), stdSet(b, A_DRIVER));
+        tPass = !Double.isNaN(tP) ? tP : !Double.isNaN(cP) ? cP : setpoint(iP, b.num(P_VT_PASS, A_PASS), stdSet(b, A_PASS));
+        double f = sane(intToD(aptiv.hvacValue(H_FAN8)), 0, 7);
+        if (Double.isNaN(f)) f = sane(intToD(aptiv.hvacValue(H_FAN)), 0, 10);
         if (Double.isNaN(f)) f = b.num(P_FAN_MIRROR, A_HVAC);
         fan = sane(f, 0, 10);
         Integer af = aptiv.hvacValue(H_AIRFLOW);
@@ -506,6 +530,12 @@ final class Car {
         return Double.isNaN(v) ? b.num(P_TCUR, area) : v;
     }
 
+    /** A set temperature in tenths of a degree (160 = 16.0 °C); 325 and the like mean "not available". */
+    static double setTenths(Integer v) {
+        if (v == null || v < 155 || v > 320) return Double.NaN;
+        return v / 10.0;
+    }
+
     static double setpoint(Integer hvacIdx, double vendorIdx, double stdC) {
         double idx = hvacIdx != null ? hvacIdx : vendorIdx;
         if (!Double.isNaN(idx) && idx >= 0 && idx <= 40) {
@@ -529,7 +559,8 @@ final class Car {
     }
 
     /** Recirculation: 0 = outside air; 1 and 2 both mean recirculating (2 = auto recirc on some units). */
-    static Integer recircOf(Integer v) { return v == null || v < 0 || v > 2 ? null : (v == 0 ? 0 : 1); }
+    /** Recirculation is on when the car reads 0 (its own climate screen: getAirRecirculationState is value == 0). */
+    static Integer recircOf(Integer v) { return v == null || v < 0 || v > 2 ? null : (v == 0 ? 1 : 0); }
 
     /** A setpoint sent as tenths of a degree (160..320), else the fallback in °C. */
     static double tenths(Integer v, double fallbackC) {
@@ -627,6 +658,7 @@ final class Car {
     /** Drive mode as the driver named it on this unit (see the mode chip), else "Mode N". */
     String modeName(int m) {
         String n = userModeName(m);
+        if (n == null) n = builtInModeName(m);
         return n != null ? n : "Mode " + m;
     }
     /** The name the driver gave this mode number, or null. */

@@ -124,7 +124,7 @@ public class InteractionTest {
         View dash = ((ViewGroup) ((ViewGroup) a.findViewById(android.R.id.content)).getChildAt(0)).getChildAt(0);
 
         for (int round = 0; round < 2; round++) {
-            for (int tab = 0; tab < 8; tab++) {
+            for (int tab = 0; tab < 7; tab++) {
                 // switch with a real tap on the tab bar
                 tap(dash, 40 + 1840f / 8 * (tab + 0.5f), 672);
                 idle(4);
@@ -150,7 +150,7 @@ public class InteractionTest {
             ac.pause().stop(); idle(2); ac.start().resume(); idle(4);
             layoutAndDraw(a);
             // demo flip through the intent path
-            Intent j = new Intent().putExtra("demo", !demo).putExtra("tab", 6);
+            Intent j = new Intent().putExtra("demo", !demo).putExtra("tab", 5);
             ac.newIntent(j); idle(4); layoutAndDraw(a);
             ac.newIntent(new Intent().putExtra("demo", demo)); idle(4); layoutAndDraw(a);
         }
