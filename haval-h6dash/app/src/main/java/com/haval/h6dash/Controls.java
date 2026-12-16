@@ -16,7 +16,10 @@ final class Controls {
     // Climate toggles: the vendor climate action call (id, 1/0); the same id reads the state back.
     static final int[] ACTIONS = { Car.H_POWER, Car.H_AC, Car.H_AUTO, Car.H_RECIRC, Car.H_DUAL, Car.H_FRONT_DEF, Car.H_REAR_DEF };
     // Climate levels: the vendor climate value call (id, value), with the allowed range.
-    static final int AIRFLOW_MAX = 4, FAN_MAX = 7, TEMP_IDX_MAX = 32;   // 16.0 .. 32.0 °C in half degrees
+    // Temperatures go in tenths of a degree, 16.0 to 32.0 °C in half degrees, as the car's own
+    // climate screen sends them. The fan is stepped with its up/down buttons.
+    static final int AIRFLOW_MAX = 4, FAN_MAX = 7, TEMP_MIN = 160, TEMP_MAX = 320;
+    static final long PRESS_MS = 150, BETWEEN_MS = 500;
     // Seat and wheel heat: the vendor function value call (id, level).
     static final int[] SEAT_FNS = { Car.F_SEAT_HEAT_D, Car.F_SEAT_HEAT_P, Car.F_SEAT_VENT_D, Car.F_SEAT_VENT_P };
 
@@ -43,8 +46,7 @@ final class Controls {
     static boolean allowedAction(int id) { for (int a : ACTIONS) if (a == id) return true; return false; }
     static boolean allowedValue(int fn, int v) {
         switch (fn) {
-            case Car.H_T_DRIVER: case Car.H_T_PASS: return v >= 0 && v <= TEMP_IDX_MAX;
-            case Car.H_FAN: return v >= 1 && v <= FAN_MAX;
+            case Car.H_T_DRIVER: case Car.H_T_PASS: return v >= TEMP_MIN && v <= TEMP_MAX && v % 5 == 0;
             case Car.H_AIRFLOW: return v >= 0 && v <= AIRFLOW_MAX;
             default: return false;
         }
@@ -58,19 +60,73 @@ final class Controls {
 
     static boolean allowedSetting(int fn, int v) {
         for (int s : SEAT_FNS) if (s == fn) return v >= 0 && v <= 3;
+        // Drive settings the driver asked for (2026-12-16): drive mode, steering weight, auto stop-start,
+        // with only the values the car's own drive settings screen sends on this H6.
+        if (fn == Car.F_DRIVE_MODE) { for (int m : Car.MODES) if (m == v) return true; return false; }
+        if (fn == Car.F_STEERING) { for (int m : Car.STEER) if (m == v) return true; return false; }
+        if (fn == Car.F_STOP_START) return v == 0 || v == 1;
         return fn == Car.F_WHEEL_HEAT && (v == 0 || v == 1);
     }
 
-    /** Turn a climate toggle on or off. */
+    /**
+     * Turn a climate toggle on or off. The car's climate actions are buttons: 1 is the press and
+     * 0 the release, and each press flips the setting (the car's own screen does the same). So
+     * it presses only when the setting isn't already where it was asked to be.
+     */
     void toggle(final String name, final int action, final boolean on) {
         if (!allowedAction(action)) { refuse(name); return; }
         send(name + (on ? " on" : " off"), new Op() {
-            public String go(AptivBridge a) { return a.sendHvacAction(action, on ? 1 : 0); }
-            public boolean took(AptivBridge a) { Integer v = a.hvacValue(action); return v != null && (v != 0) == on; }
+            public String go(AptivBridge a) {
+                Integer v = a.hvacValue(action);
+                if (v != null && isOn(action, v) == on) return null;   // already there
+                return press(a, action);
+            }
+            public boolean took(AptivBridge a) { Integer v = a.hvacValue(action); return v != null && isOn(action, v) == on; }
         });
     }
 
-    /** Set a climate level (temperature step, fan speed, air direction). */
+    /** What "on" reads as: recirculation is on at 0 on this car, everything else at non-zero. */
+    static boolean isOn(int action, int v) { return action == Car.H_RECIRC ? v == 0 : v != 0; }
+
+    /** One press and release of a climate button. */
+    private static String press(AptivBridge a, int action) {
+        String e = a.sendHvacAction(action, 1);
+        if (e != null) return e;
+        sleep(PRESS_MS);
+        return a.sendHvacAction(action, 0);
+    }
+    private static void sleep(long ms) { try { Thread.sleep(ms); } catch (InterruptedException ignore) { Thread.currentThread().interrupt(); } }
+
+    /** Set a temperature, in tenths of a degree; the car reads it back from 16 (driver) / 17 (passenger). */
+    void temp(final String name, final int fn, final int tenths) {
+        if (!allowedValue(fn, tenths)) { refuse(name); return; }
+        final int readFn = fn == Car.H_T_DRIVER ? Car.H_T10_DRIVER : Car.H_T10_PASS;
+        send(name, new Op() {
+            public String go(AptivBridge a) { return a.sendHvacValue(fn, tenths); }
+            public boolean took(AptivBridge a) { Integer r = a.hvacValue(readFn); return r != null && r == tenths; }
+        });
+    }
+
+    /** Fan to a speed, 1..7, with the fan up/down buttons, one press at a time, reading 18 between. */
+    void fan(final String name, final int target) {
+        if (target < 1 || target > FAN_MAX) { refuse(name); return; }
+        send(name, new Op() {
+            public String go(AptivBridge a) {
+                for (int i = 0; i <= FAN_MAX; i++) {
+                    Integer cur = a.hvacValue(Car.H_FAN8);
+                    if (cur == null) return "fan speed unreadable";
+                    if (cur == target) return null;
+                    String e = press(a, cur < target ? Car.H_FAN_UP : Car.H_FAN_DOWN);
+                    if (e != null) return e;
+                    sleep(BETWEEN_MS);
+                }
+                return null;
+            }
+            public boolean took(AptivBridge a) { Integer r = a.hvacValue(Car.H_FAN8); return r != null && r == target; }
+        });
+    }
+
+    /** Set a climate level (air direction; temperatures go through temp()). */
     void value(final String name, final int fn, final int v) {
         if (!allowedValue(fn, v)) { refuse(name); return; }
         send(name, new Op() {

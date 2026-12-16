@@ -1,11 +1,39 @@
 package com.haval.h6dash;
 
 import android.graphics.Canvas;
+import android.graphics.RectF;
 
-/** "Drive": speed dial, power split, fuel, battery, temperatures, tyres, boost. */
+/**
+ * "Drive": speed dial, power split, fuel, battery, temperatures, tyres, boost. The drive mode
+ * button in the speed card opens a panel for drive mode, steering and auto stop-start, sent
+ * through Controls (so only with controls on, and only the values the car's own screen uses).
+ */
 final class DrivePage extends Page {
     private final Car car;
+    private boolean panel;
+    /** NORMAL, SPORT, ECO: the first three of Car.MODES. */
+    static final int ROAD_MODES = 3;
+    private final RectF modeBtn = new RectF(), closeBtn = new RectF(), panelBox = new RectF(), tmp = new RectF();
+    private final RectF[] modeR = rects(Car.MODES.length), steerR = rects(Car.STEER.length), ssR = rects(2);
     DrivePage(Car car) { super("Drive"); this.car = car; }
+
+    private static RectF[] rects(int n) { RectF[] r = new RectF[n]; for (int i = 0; i < n; i++) r[i] = new RectF(); return r; }
+
+    @Override boolean tap(float x, float y) {
+        if (!panel) {
+            if (modeBtn.contains(x, y)) { panel = true; return true; }
+            return false;
+        }
+        Controls k = car.controls;
+        for (int i = 0; i < ROAD_MODES; i++)
+            if (modeR[i].contains(x, y)) { k.setting("Drive mode " + Car.MODE_NAMES[i], Car.F_DRIVE_MODE, Car.MODES[i]); return true; }
+        for (int i = 0; i < steerR.length; i++)
+            if (steerR[i].contains(x, y)) { k.setting("Steering " + Car.STEER_NAMES[i], Car.F_STEERING, Car.STEER[i]); return true; }
+        for (int i = 0; i < 2; i++)
+            if (ssR[i].contains(x, y)) { k.setting("Auto stop-start " + (i == 0 ? "on" : "off"), Car.F_STOP_START, i == 0 ? 1 : 0); return true; }
+        if (closeBtn.contains(x, y) || !panelBox.contains(x, y)) { panel = false; return true; }
+        return true;
+    }
 
     @Override void draw(Canvas c, Draw d, Car car) {
         float top = 80, bot = 624;
@@ -22,6 +50,40 @@ final class DrivePage extends Page {
         tyres(c, d, y2, bot);
         boost(c, d, y2, bot);
         c.restore();
+        if (panel) drivePanel(c, d);
+    }
+
+    private void drivePanel(Canvas c, Draw d) {
+        float x0 = 40, y0 = 96, w = 1360, h = 512;
+        panelBox.set(x0, y0, x0 + w, y0 + h);
+        d.rect(c, x0, y0, w, h, 24, Pal.BG);
+        d.card(c, x0, y0, w, h, "DRIVE SETTINGS", null, Pal.AMB);
+        d.button(c, x0 + w - 200, y0 + 14, 176, 50, "Close", false, closeBtn);
+        Controls k = car.controls;
+        float lx = x0 + 30, bx = x0 + 30, bw = 206, gap = 15, bh = 66;
+        d.text(c, lx, y0 + 108, "Drive mode", 17, Pal.DIM, Draw.MED, Draw.L);
+        // Road modes here; SNOW, SAND and OFFROAD are on the Trail tab.
+        for (int i = 0; i < ROAD_MODES; i++)
+            choice(c, d, bx + i * (bw + gap), y0 + 122, bw, bh, Car.MODE_NAMES[i], car.driveMode == Car.MODES[i], modeR[i]);
+        int cur = Car.modeIndex(car.driveMode);
+        if (cur >= ROAD_MODES) d.text(c, bx + 3 * (bw + gap) + 10, y0 + 162, Car.MODE_NAMES[cur] + " is on (Trail tab)", 17, Pal.AMB2, Draw.MED, Draw.L);
+        d.text(c, lx, y0 + 238, "Steering  " + (car.steering == null ? "(not reported)" : ""), 17, Pal.DIM, Draw.MED, Draw.L);
+        for (int i = 0; i < Car.STEER.length; i++)
+            choice(c, d, bx + i * (bw + gap), y0 + 252, bw, bh, Car.STEER_NAMES[i], car.steering != null && car.steering == Car.STEER[i], steerR[i]);
+        d.text(c, lx, y0 + 368, "Auto stop-start  " + (car.stopStart == null ? "(not reported)" : ""), 17, Pal.DIM, Draw.MED, Draw.L);
+        for (int i = 0; i < 2; i++)
+            choice(c, d, bx + i * (bw + gap), y0 + 382, bw, bh, i == 0 ? "On" : "Off", car.stopStart != null && car.stopStart == (i == 0 ? 1 : 0), ssR[i]);
+        String line = !k.enabled() ? "Controls are off: turn them on on the Climate tab"
+                : System.currentTimeMillis() - k.lastAt < 15000 ? k.last : "Tap to change. The car confirms within a few seconds.";
+        int col = !k.enabled() ? Pal.DIM : System.currentTimeMillis() - k.lastAt >= 15000 ? Pal.DIM : k.lastOk > 0 ? Pal.GREEN : k.lastOk == 0 ? Pal.AMB2 : Pal.RED;
+        d.text(c, x0 + w - 30, y0 + h - 28, line, 17, col, Draw.MED, Draw.R);
+    }
+
+    private static void choice(Canvas c, Draw d, float x, float y, float w, float h, String name, boolean lit, RectF out) {
+        d.rect(c, x, y, w, h, 18, lit ? Pal.AMB_FILL : Pal.CARD2);
+        d.rectS(c, x, y, w, h, 18, 0, lit ? Pal.AMB : Pal.EDGE, lit ? 1.5f : 1f);
+        d.text(c, x + w / 2, y + h / 2 + 7, name, 19, lit ? Pal.AMB2 : Pal.TEXT, Draw.MED, Draw.C);
+        out.set(x, y, x + w, y + h);
     }
 
     private void speed(Canvas c, Draw d, float top, float bot) {
@@ -52,6 +114,9 @@ final class DrivePage extends Page {
         d.rectS(c, gx - 36, gy + 80, 72, 42, 12, 0, Pal.AMB, 1);
         d.textFit(c, gx, gy + 109, Car.gearText(car.gearSel, car.gearCur), 22, 60, Pal.AMB2, Draw.MED, Draw.C);
         d.text(c, gx, gy + 160, Double.isNaN(rpm) ? "— rpm" : (Math.round(rpm / 10.0) * 10 + " rpm"), 18, Pal.DIM, Draw.MED, Draw.C);
+        String mode = car.driveMode >= 0 ? car.modeName(car.driveMode) : "—";
+        d.button(c, 64, bot - 92, 382, 48, "Drive mode: " + mode + "  ›", true, tmp);
+        modeBtn.set(1410 + 64, bot - 92, 1410 + 446, bot - 44);
         d.text(c, 64, bot - 26, "Odometer " + Draw.grouped(car.odoKm) + " km", 15, Pal.FAINT, Draw.MED, Draw.L);
     }
 

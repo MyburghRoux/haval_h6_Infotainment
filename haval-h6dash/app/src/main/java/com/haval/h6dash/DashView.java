@@ -72,7 +72,7 @@ final class DashView extends View {
         c.restore();
     }
 
-    private float modeX0 = -1, modeX1 = -1;
+    private float modeX0 = -1, modeX1 = -1, hbX0 = -1, hbX1 = -1;
     private int modeShown = -1;
 
     private void topBar(Canvas c) {
@@ -80,7 +80,18 @@ final class DashView extends View {
         d.text(c, 176, 50, "H6 Dash", 18, Pal.DIM, Draw.MED, Draw.L);
         String src = car.sourceLabel();
         int dot = "LIVE".equals(src) ? Pal.GREEN : "NO DATA".equals(src) ? Pal.RED : Pal.AMB;
-        float x = 1200;
+        // a tab's own header button (Trail: Camera), top right before the temperature
+        String hb = pages.get(current).headerButton();
+        hbX0 = -1;
+        if (hb != null) {
+            boolean lit = pages.get(current).headerLit();
+            float w = 40 + d.width(hb, 16, Draw.MED), bx = 1610 - w;
+            d.rect(c, bx, 22, w, 40, 20, lit ? Pal.AMB_FILL : Pal.CARD2);
+            d.rectS(c, bx, 22, w, 40, 20, 0, lit ? Pal.AMB : Pal.EDGE, lit ? 1.5f : 1);
+            d.text(c, bx + w / 2, 48, hb, 16, lit ? Pal.AMB2 : Pal.TEXT, Draw.MED, Draw.C);
+            hbX0 = bx; hbX1 = bx + w;
+        }
+        float x = hb != null ? 1000 : 1200;
         x += d.chip(c, x, 24, src, dot) + 12;
         if (car.gearSel == 2) x += d.chip(c, x, 24, "Reverse", Pal.WARN) + 12;
         double fsh = car.frontShare();
@@ -89,7 +100,7 @@ final class DashView extends View {
             x += d.chip(c, x, 24, four ? "4WD active" : "2WD", four ? Pal.GREEN : Pal.DIM) + 12;
         }
         modeX0 = modeX1 = -1;
-        if (car.driveMode >= 0 && x < 1560) {
+        if (car.driveMode >= 0 && x < (hb != null ? 1400 : 1560)) {
             float w = d.chip(c, x, 24, car.modeName(car.driveMode), Pal.AMB);
             modeX0 = x; modeX1 = x + w; modeShown = car.driveMode;
             x += w + 12;
@@ -128,6 +139,11 @@ final class DashView extends View {
                 if (y >= 632 && y <= 712 && x >= 40 && x <= 1880) {
                     int i = (int) ((x - 40) / (1840f / pages.size()));
                     host.onTab(Math.max(0, Math.min(pages.size() - 1, i)));
+                    return true;
+                }
+                if (y >= 10 && y <= 74 && hbX0 >= 0 && x >= hbX0 - 10 && x <= hbX1 + 10) {
+                    pages.get(current).headerTap();
+                    invalidate();
                     return true;
                 }
                 if (y >= 14 && y <= 70 && modeX0 >= 0 && x >= modeX0 - 8 && x <= modeX1 + 8) {   // name this drive mode

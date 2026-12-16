@@ -249,7 +249,7 @@ public class ObdTest {
         new File(OUT).mkdirs();
         try (FileOutputStream fo = new FileOutputStream(new File(OUT, "live-obd.png"))) { bm.compress(Bitmap.CompressFormat.PNG, 100, fo); }
         // All data says where it comes from
-        a.onTab(6);
+        a.onTab(5);
         View hit = null;
         for (int k = 0; k < 30 && hit == null; k++) { pump(200); hit = findText(a.getWindow().getDecorView(), "reading the car through OBDII"); }
         assertNotNull("All data shows the dongle at work", hit);
@@ -374,7 +374,7 @@ public class ObdTest {
         Car.obdForTests = fc;
         Context ctx = RuntimeEnvironment.getApplication();
         ctx.getSharedPreferences("h6dash", Context.MODE_PRIVATE).edit().putString("obd.addr", "00:1D:A5:68:98:8B").putString("obd.name", "OBDII").commit();
-        Intent i = new Intent().putExtra("demo", false).putExtra("tab", 7);
+        Intent i = new Intent().putExtra("demo", false).putExtra("tab", 6);
         ActivityController<MainActivity> ac = Robolectric.buildActivity(MainActivity.class, i).setup();
         MainActivity a = ac.get();
         Car car = carOf(a);
@@ -392,7 +392,7 @@ public class ObdTest {
         new File(OUT).mkdirs();
         try (FileOutputStream fo = new FileOutputStream(new File(OUT, "live-obd-perf.png"))) { bm.compress(Bitmap.CompressFormat.PNG, 100, fo); }
         // All data: the button reads the codes and the line under it names them
-        a.onTab(6);
+        a.onTab(5);
         pump(600);
         View btn = findText(a.getWindow().getDecorView(), "Read fault codes");
         assertNotNull(btn);

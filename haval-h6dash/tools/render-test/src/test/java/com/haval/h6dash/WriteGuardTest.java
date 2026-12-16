@@ -29,11 +29,26 @@ public class WriteGuardTest {
         return dir;
     }
 
+    /** The 360 camera commands (2026-12-16, Trail camera), allowed in TrailCamera only. */
+    static final java.util.Set<String> CAMERA = new java.util.HashSet<String>(java.util.Arrays.asList(
+        "setAvmStartByKey", "setAvmExit", "setViewAngleSwitchMode", "setDMode"));
+    static final Pattern SET_NAME = Pattern.compile("\"(set[A-Z]\\w*)\"");
+    static final Pattern OTHER_WRITE = Pattern.compile(
+        "setProperty|setVehicleFunction|setHvacFunction|setFunctionValue|Settings\\.(System|Global|Secure)\\.put|Runtime\\.getRuntime|ProcessBuilder|SystemProperties");
+
+    /** Every "setX" string on the line is one of the camera commands, and nothing else writes. */
+    static boolean cameraOnly(String line) {
+        Matcher m = SET_NAME.matcher(line);
+        boolean any = false;
+        while (m.find()) { if (!CAMERA.contains(m.group(1))) return false; any = true; }
+        return any && !OTHER_WRITE.matcher(line).find();
+    }
+
     @Test public void writesOnlyInTheBridge() throws Exception {
         File[] files = src().listFiles();
         assertTrue("source not found at " + src().getAbsolutePath(), files != null && files.length > 5);
         StringBuilder hits = new StringBuilder();
-        int inBridge = 0;
+        int inBridge = 0, inCamera = 0;
         for (File f : files) {
             if (!f.getName().endsWith(".java")) continue;
             String[] lines = new String(Files.readAllBytes(f.toPath()), "UTF-8").split("\n");
@@ -42,18 +57,21 @@ public class WriteGuardTest {
                 if (!m.find()) continue;
                 boolean vendorSetter = SETTERS.contains(m.group().replace("\"", "")) || m.group().startsWith("setHvacFunction") || m.group().startsWith("setVehicleFunction");
                 if (f.getName().equals("AptivBridge.java") && vendorSetter) { inBridge++; continue; }
+                if (f.getName().equals("TrailCamera.java") && cameraOnly(lines[i])) { inCamera++; continue; }
                 hits.append(f.getName()).append(':').append(i + 1).append(' ').append(lines[i].trim()).append('\n');
             }
         }
         assertEquals("", hits.toString());
         assertTrue("the bridge's setters weren't found, so the scan is broken", inBridge >= 3);
+        assertTrue("the camera commands weren't found, so the scan is broken", inCamera >= 3);
     }
 
     /** Every method looked up by name is a read, or one of the three setters inside AptivBridge. */
     static final java.util.Set<String> READS = new java.util.HashSet<String>(java.util.Arrays.asList(
         "createCar", "connect", "disconnect", "getCarManager", "getPropertyList", "getPropertyId", "getAreaIds",
         "getProperty", "getValue", "initFunction", "getVehicleFunctionValue", "getVehicleFunctionState",
-        "getHvacFunctionValue", "getHvacFunctionState", "getVehicleGear", "toTemperatureValue"));
+        "getHvacFunctionValue", "getHvacFunctionState", "getVehicleGear", "toTemperatureValue",
+        "getAptivAvmManager", "getAptivRvcManager"));
     static final Pattern LOOKUP = Pattern.compile("get(?:Declared)?Method\\(\\s*\"(\\w+)\"");
 
     @Test public void onlyKnownMethodsAreLookedUp() throws Exception {
@@ -85,7 +103,7 @@ public class WriteGuardTest {
             Matcher m = SEND.matcher(new String(Files.readAllBytes(f.toPath()), "UTF-8"));
             while (m.find()) { seen++; if (!f.getName().equals("Controls.java")) bad.append(f.getName()).append(": ").append(m.group()).append('\n'); }
         }
-        assertEquals("Controls makes all three kinds of call", 3, seen);
+        assertTrue("Controls makes all three kinds of call", seen >= 3);
         assertEquals("", bad.toString());
     }
 }

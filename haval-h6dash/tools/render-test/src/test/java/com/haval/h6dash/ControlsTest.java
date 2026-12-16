@@ -55,9 +55,9 @@ public class ControlsTest {
         AptivCarSettingFunction.VALUES.put(Car.F_WHEEL_HEAT, 0);
         AptivCarHvacFunction.VALUES.put(Car.H_POWER, 1);
         AptivCarHvacFunction.VALUES.put(Car.H_AC, 1);
-        AptivCarHvacFunction.VALUES.put(Car.H_T_DRIVER, 8);   // 20 °C
-        AptivCarHvacFunction.VALUES.put(Car.H_T_PASS, 10);    // 21 °C
-        AptivCarHvacFunction.VALUES.put(Car.H_FAN, 3);
+        AptivCarHvacFunction.VALUES.put(Car.H_T10_DRIVER, 200);   // 20 °C, tenths, as this H6 reads it
+        AptivCarHvacFunction.VALUES.put(Car.H_T10_PASS, 210);     // 21 °C
+        AptivCarHvacFunction.VALUES.put(Car.H_FAN8, 3);
         AptivCarHvacFunction.VALUES.put(Car.H_AIRFLOW, 1);
     }
 
@@ -66,14 +66,22 @@ public class ControlsTest {
     @Test public void allowList() {
         assertTrue(Controls.allowedAction(Car.H_AC));
         assertFalse("drive mode is not a climate action", Controls.allowedAction(Car.F_DRIVE_MODE));
-        assertTrue(Controls.allowedValue(Car.H_FAN, 7));
-        assertFalse("fan 0 goes through Power, not the fan level", Controls.allowedValue(Car.H_FAN, 0));
-        assertFalse(Controls.allowedValue(Car.H_FAN, 8));
-        assertFalse(Controls.allowedValue(Car.H_T_DRIVER, 33));
+        assertFalse("the fan goes through its buttons, not a value", Controls.allowedValue(Car.H_FAN, 3));
+        assertTrue(Controls.allowedValue(Car.H_T_DRIVER, 205));
+        assertFalse("tenths of a degree, not a step number", Controls.allowedValue(Car.H_T_DRIVER, 1));
+        assertFalse(Controls.allowedValue(Car.H_T_DRIVER, 325));
+        assertFalse("half degrees only", Controls.allowedValue(Car.H_T_DRIVER, 203));
         assertFalse(Controls.allowedValue(Car.H_AC, 1));
         assertTrue(Controls.allowedSetting(Car.F_SEAT_HEAT_D, 3));
         assertFalse(Controls.allowedSetting(Car.F_SEAT_HEAT_D, 4));
-        assertFalse("only climate and seats are on the list", Controls.allowedSetting(Car.F_DRIVE_MODE, 1));
+        assertFalse("only the climate, seats and drive settings are on the list", Controls.allowedSetting(Car.F_DIFF_REAR, 1));
+        assertTrue("SPORT", Controls.allowedSetting(Car.F_DRIVE_MODE, 1));
+        assertTrue("OFFROAD", Controls.allowedSetting(Car.F_DRIVE_MODE, 10));
+        assertFalse("not a mode this H6's screen offers", Controls.allowedSetting(Car.F_DRIVE_MODE, 3));
+        assertTrue(Controls.allowedSetting(Car.F_STEERING, 2));
+        assertFalse(Controls.allowedSetting(Car.F_STEERING, 3));
+        assertTrue(Controls.allowedSetting(Car.F_STOP_START, 0));
+        assertFalse(Controls.allowedSetting(Car.F_STOP_START, 2));
         assertTrue(Controls.allowedSetting(Car.F_WHEEL_HEAT, 1));
         assertFalse(Controls.allowedSetting(Car.F_WHEEL_HEAT, 2));
     }
@@ -85,7 +93,9 @@ public class ControlsTest {
         Car car = carOf(a);
         ClimatePage p = (ClimatePage) pagesOf(a).get(3);
         long until = System.currentTimeMillis() + 15000;
-        while (System.currentTimeMillis() < until && (car.tIdxDriver == null || !car.aptiv.hvacReady())) pump(200);
+        while (System.currentTimeMillis() < until && (Double.isNaN(car.tDriver) || !car.aptiv.hvacReady())) pump(200);
+        assertEquals("set temperature read in tenths", 20.0, car.tDriver, 0.01);
+        assertEquals(3.0, car.fan, 0.01);
         car.controls.verifyMs = 1500;
         render(a, null);
 
@@ -105,20 +115,29 @@ public class ControlsTest {
         render(a, null);
         p.tap(840, 170);
         waitDone(car);
-        assertEquals("action 2=0", AptivCarHvacFunction.SENT.get(0));
+        assertEquals("a press and a release, like the car's own button", "[action 2=1, action 2=0]", AptivCarHvacFunction.SENT.toString());
         assertEquals(1, car.controls.lastOk);
         assertTrue(car.controls.last, car.controls.last.startsWith("A/C off: car confirmed"));
         pump(600);
         assertEquals(Integer.valueOf(0), car.ac);
 
-        // fan bar 5
+        // A/C is off now: "off" again sends nothing
+        int n0 = AptivCarHvacFunction.SENT.size();
+        car.controls.toggle("A/C", Car.H_AC, false);
+        waitDone(car);
+        assertEquals(n0, AptivCarHvacFunction.SENT.size());
+        // fan bar 5 from 3: two presses of fan up
         p.tap(1030, 340);
         waitDone(car);
-        assertTrue(AptivCarHvacFunction.SENT.contains("value 40=5"));
-        // driver +: step 8 (20 °C) -> 9 (20.5 °C)
+        assertEquals(Integer.valueOf(5), AptivCarHvacFunction.VALUES.get(Car.H_FAN8));
+        assertEquals(2, java.util.Collections.frequency(AptivCarHvacFunction.SENT, "action 36=1"));
+        assertEquals(1, car.controls.lastOk);
+        // driver +: 20.0 -> 20.5 °C, sent in tenths
+        pump(1200);
         p.tap(1820, 340);
         waitDone(car);
-        assertTrue(AptivCarHvacFunction.SENT.toString(), AptivCarHvacFunction.SENT.contains("value 38=9"));
+        assertTrue(AptivCarHvacFunction.SENT.toString(), AptivCarHvacFunction.SENT.contains("value 38=205"));
+        assertEquals(1, car.controls.lastOk);
         // air direction: face and feet -> feet
         p.tap(1200, 440);
         waitDone(car);
@@ -150,7 +169,7 @@ public class ControlsTest {
         pump(1200);
         p.tap(1820, 340);
         waitDone(car);
-        assertTrue(AptivCarHvacFunction.SENT.toString(), AptivCarHvacFunction.SENT.contains("value 39=11"));
+        assertTrue(AptivCarHvacFunction.SENT.toString(), AptivCarHvacFunction.SENT.contains("value 39=215"));
         car.setClimateSidesSwapped(false);
 
         // with controls on, the panel's title row still asks about the sides
@@ -168,6 +187,56 @@ public class ControlsTest {
         p.tap(1200, 574);
         assertFalse(car.controls.enabled());
         assertFalse(new Car(a).controls.enabled());
+        ac.pause().stop().destroy();
+    }
+
+    /** Drive tab: the mode button opens the panel; drive mode, steering and stop-start go to the car and are confirmed. */
+    @Test public void driveSettingsPanel() throws Exception {
+        AptivCarSettingFunction.VALUES.put(Car.F_DRIVE_MODE, 6);     // ECO
+        AptivCarSettingFunction.VALUES.put(Car.F_STEERING, 0);       // Comfort
+        AptivCarSettingFunction.VALUES.put(Car.F_STOP_START, 1);
+        Intent i = new Intent().putExtra("demo", false).putExtra("tab", 0);
+        ActivityController<MainActivity> ac = Robolectric.buildActivity(MainActivity.class, i).setup();
+        MainActivity a = ac.get();
+        Car car = carOf(a);
+        Page p = pagesOf(a).get(0);
+        long until = System.currentTimeMillis() + 15000;
+        while (System.currentTimeMillis() < until && (car.driveMode != 6 || car.steering == null || !car.aptiv.hvacReady())) pump(200);
+        assertEquals("ECO", car.modeName(6));
+        assertEquals("OFFROAD", car.modeName(10));
+        car.controls.verifyMs = 1500;
+        render(a, null);
+        assertTrue("mode button opens the panel", p.tap(1660, 556));
+        render(a, "live-drive-settings.png");
+        // controls off: nothing sent
+        p.tap(390, 250);
+        assertTrue(AptivCarSettingFunction.SENT.isEmpty());
+        car.controls.setEnabled(true);
+        p.tap(390, 250);                       // SPORT
+        waitDone(car);
+        assertTrue(AptivCarSettingFunction.SENT.toString(), AptivCarSettingFunction.SENT.contains("setting 57=1"));
+        assertEquals(1, car.controls.lastOk);
+        p.tap(170, 380);                       // steering Light
+        waitDone(car);
+        assertTrue(AptivCarSettingFunction.SENT.contains("setting 58=2"));
+        p.tap(391, 510);                       // stop-start off
+        waitDone(car);
+        assertTrue(AptivCarSettingFunction.SENT.contains("setting 52=0"));
+        assertEquals(1, car.controls.lastOk);
+        // terrain modes live on the Trail tab (this car has no diff locks)
+        Page trail = pagesOf(a).get(2);
+        a.runOnUiThread(new Runnable() { public void run() {} });
+        selectTab(a, 2);
+        render(a, "live-trail-terrain.png");
+        assertTrue(trail.tap(1380, 548));      // OFFROAD
+        waitDone(car);
+        assertTrue(AptivCarSettingFunction.SENT.toString(), AptivCarSettingFunction.SENT.contains("setting 57=10"));
+        selectTab(a, 0);
+        render(a, null);
+        p.tap(1300, 140);                      // Close
+        render(a, null);
+        assertFalse("closed: the panel's buttons don't act", p.tap(390, 250));
+        car.controls.setEnabled(false);
         ac.pause().stop().destroy();
     }
 
@@ -226,7 +295,14 @@ public class ControlsTest {
     }
 
     @SuppressWarnings("unchecked")
-    private static List<Page> pagesOf(MainActivity a) throws Exception {
+    private static void selectTab(MainActivity a, int i) throws Exception {
+        java.lang.reflect.Method m = MainActivity.class.getDeclaredMethod("select", int.class);
+        m.setAccessible(true);
+        m.invoke(a, i);
+        pump(300);
+    }
+
+        private static List<Page> pagesOf(MainActivity a) throws Exception {
         Field f = MainActivity.class.getDeclaredField("pages");
         f.setAccessible(true);
         return (List<Page>) f.get(a);

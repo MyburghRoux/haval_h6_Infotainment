@@ -22,6 +22,8 @@ import java.util.List;
 public class MainActivity extends Activity implements DashView.Host {
     private Car car;
     private DashView dash;
+    private TrailPage trail;
+    private TrailCamera trailCam;
     private FrameLayout host, root;
     private final List<Page> pages = new ArrayList<Page>();
     private int current = -1;
@@ -64,17 +66,23 @@ public class MainActivity extends Activity implements DashView.Host {
         Launcher launcher = new Launcher(this);
         pages.add(new DrivePage(car));
         pages.add(new TripPage(car, new Runnable() { public void run() { askResetTripA(); } }));
-        pages.add(new TrailPage(car));
+        trail = new TrailPage(car);
+        pages.add(trail);
         pages.add(new ClimatePage(car, launcher, new Runnable() { public void run() { askClimateSides(); } }));
-        pages.add(new CameraPage(this, car, launcher));
         pages.add(new VehiclePage(this, car, launcher));
         pages.add(new AllDataPage(this, car, new Runnable() { public void run() { dash.invalidate(); } }));
-        // Added after All data so the tab numbers used with --ei tab stay as they were.
+        // Added after All data (the Camera tab that sat before Vehicle went to Trail, 2026-12-16).
         pages.add(new PerfPage(car, new Runnable() { public void run() { askResetBest(); } }));
 
         root = new FrameLayout(this);
         root.setBackgroundColor(Pal.BG);
         dash = new DashView(this, car, pages, this);
+        trailCam = new TrailCamera(this, car, pages, new TrailCamera.Host() {
+            public int[] dashRect() { int[] p = new int[2]; dash.getLocationOnScreen(p); return new int[]{p[0], p[1], dash.getWidth(), dash.getHeight()}; }
+            public DashView.Host dashHost() { return MainActivity.this; }
+            public int trailIndex() { return pages.indexOf(trail); }
+        });
+        trail.cam = trailCam;
         root.addView(dash, new FrameLayout.LayoutParams(FrameLayout.LayoutParams.MATCH_PARENT, FrameLayout.LayoutParams.MATCH_PARENT));
         host = new FrameLayout(this);
         root.addView(host, new FrameLayout.LayoutParams(0, 0));
@@ -128,6 +136,7 @@ public class MainActivity extends Activity implements DashView.Host {
 
     @Override protected void onDestroy() {
         ui.removeCallbacksAndMessages(null);
+        if (trailCam != null) trailCam.close("app closed");
         car.release();
         super.onDestroy();
     }
@@ -142,6 +151,7 @@ public class MainActivity extends Activity implements DashView.Host {
 
     @Override protected void onPause() {
         super.onPause();
+        if (trailCam != null) trailCam.close("app left");
         resumed = false;
         car.stopSensors();
         if (current >= 0) pages.get(current).onHide();   // closes any camera preview
@@ -233,8 +243,7 @@ public class MainActivity extends Activity implements DashView.Host {
     private void retheme() {
         Log.i(Pal.TAG, "theme: " + (Pal.night ? "night" : "day") + " look");
         if (root != null) root.setBackgroundColor(Pal.BG);
-        // A camera preview isn't interrupted for a colour change: that tab takes the new look next time it opens.
-        if (current >= 0 && pages.get(current).hasView() && !(pages.get(current) instanceof CameraPage)) {
+        if (current >= 0 && pages.get(current).hasView()) {
             Page p = pages.get(current);
             if (resumed) p.onHide();     // its readers stop before the view is replaced
             mountView(p);

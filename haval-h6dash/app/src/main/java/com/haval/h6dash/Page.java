@@ -14,6 +14,10 @@ abstract class Page {
     View view(Ui ui) { return null; }
     /** True for pages built from views (camera, lists); false for canvas pages. */
     boolean hasView() { return false; }
+    /** A button in the header, top right, for this tab (null: none), whether it is lit, and its tap. */
+    String headerButton() { return null; }
+    boolean headerLit() { return false; }
+    void headerTap() {}
     void onShow() {}
     void onHide() {}
     void onData() {}

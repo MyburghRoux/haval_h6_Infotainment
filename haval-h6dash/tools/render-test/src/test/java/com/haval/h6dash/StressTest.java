@@ -70,9 +70,9 @@ public class StressTest {
         AptivCarSettingFunction.VALUES.put(Car.F_DIFF_MID, 7);
         AptivCarSettingFunction.VALUES.put(Car.F_SEAT_HEAT_D, 200);
         for (int i = 0; i < 4; i++) { AptivCarSettingFunction.VALUES.put(Car.F_TP[i], Integer.MAX_VALUE); AptivCarSettingFunction.VALUES.put(Car.F_TT[i], 255); }
-        AptivCarHvacFunction.VALUES.put(Car.H_T_DRIVER, 255);
-        AptivCarHvacFunction.VALUES.put(Car.H_T_PASS, -1);
-        AptivCarHvacFunction.VALUES.put(Car.H_FAN, 99);
+        AptivCarHvacFunction.VALUES.put(Car.H_T10_DRIVER, 9999);
+        AptivCarHvacFunction.VALUES.put(Car.H_T10_PASS, -1);
+        AptivCarHvacFunction.VALUES.put(Car.H_FAN8, 99);
         AptivCarHvacFunction.VALUES.put(Car.H_AC, 255);
         AptivCarHvacFunction.VALUES.put(Car.H_AUTO, 2);
         AptivCarHvacFunction.VALUES.put(Car.H_POWER, 7);
@@ -109,7 +109,7 @@ public class StressTest {
         if (!okOrNaN(car.fan, 0, 10)) bad.append(" fan=").append(car.fan);
 
         new File(OUT).mkdirs();
-        for (int tab = 0; tab < 8; tab++) {
+        for (int tab = 0; tab < 7; tab++) {
             a.onTab(tab);
             View root = a.getWindow().getDecorView();
             root.measure(View.MeasureSpec.makeMeasureSpec(1920, View.MeasureSpec.EXACTLY), View.MeasureSpec.makeMeasureSpec(720, View.MeasureSpec.EXACTLY));
