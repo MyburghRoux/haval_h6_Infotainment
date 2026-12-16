@@ -14,17 +14,19 @@
 #   tools/car.sh popuptest yes   CHANGES THE CAR, only after the user agrees: switches off the car's
 #                          climate screen (one screen of com.gwmv3.vehicle) for one pop-up capture,
 #                          then switches it back on and checks; also put back on exit or Ctrl-C
+#   tools/car.sh status    what's running: connection, log recording, app copy, full dump
 #   tools/car.sh stop      stop recording
 #   tools/car.sh report    summary of this session (tools/analyze_session.py)
 #   tools/car.sh go        find + install + start + dump + fulldump, the usual first step at the car
 #   tools/car.sh rollback  put back the H6 Dash that was installed before this session
 #
-# Nothing here changes a setting on the car: it installs H6 Dash and reads.
+# Apart from popuptest (only after a yes), nothing here changes a setting on the car: it installs H6 Dash and reads.
 # Sessions go to ../car-logs/session-<date-time>/ (gitignored: logs hold GPS positions).
 set -uo pipefail
 HERE="$(cd "$(dirname "$0")" && pwd)"
 APP="$(cd "$HERE/.." && pwd)"
-LOGS="$(cd "$APP/.." && pwd)/car-logs"
+LOGS="${CAR_LOGS:-$(cd "$APP/.." && pwd)/car-logs}"
+RECON="${CAR_RECON:-$(cd "$APP/.." && pwd)/recon}"
 PKG=com.haval.h6dash
 mkdir -p "$LOGS"
 IPF="$LOGS/.car-ip"; SESSF="$LOGS/.session"
@@ -60,17 +62,20 @@ cmd_check() {
 }
 
 cmd_find() {
-  local me mask net
-  me="$(ipconfig getifaddr en0 2>/dev/null)"; [ -n "$me" ] || die "no Wi-Fi address: join the phone's hotspot first"
-  net="${me%.*}"
-  say "Mac is $me; scanning $net.1-254 for the head unit (adb port 5555)"
-  local found=""
-  for i in $(seq 1 254); do
-    [ "$net.$i" = "$me" ] && continue
-    ( nc -z -G 1 "$net.$i" 5555 >/dev/null 2>&1 && echo "$net.$i" ) &
-    [ $((i % 64)) = 0 ] && wait
-  done > "$LOGS/.scan"; wait
-  found="$(sort -u "$LOGS/.scan" | head -5)"; rm -f "$LOGS/.scan"
+  local me mask net found=""
+  if [ -n "${CAR_IP:-}" ]; then
+    found="$CAR_IP"; say "trying $CAR_IP (from CAR_IP)"
+  else
+    me="$(ipconfig getifaddr en0 2>/dev/null)"; [ -n "$me" ] || die "no Wi-Fi address: join the phone's hotspot first"
+    net="${me%.*}"
+    say "Mac is $me; scanning $net.1-254 for the head unit (adb port 5555)"
+    for i in $(seq 1 254); do
+      [ "$net.$i" = "$me" ] && continue
+      ( nc -z -G 1 "$net.$i" 5555 >/dev/null 2>&1 && echo "$net.$i" ) &
+      [ $((i % 64)) = 0 ] && wait
+    done > "$LOGS/.scan"; wait
+    found="$(sort -u "$LOGS/.scan" | head -5)"; rm -f "$LOGS/.scan"
+  fi
   [ -n "$found" ] || die "nothing answers on port 5555: is the head unit on the hotspot with root ADB on (Engineering Mode)?"
   for h in $found; do
     adb connect "$h:5555" >/dev/null 2>&1
@@ -110,12 +115,14 @@ cmd_start() {
       echo "=== $(date) link lost ===" >> "$s/logcat.txt"; sleep 5
     done ) > /dev/null 2>&1 &
   echo $! > "$s/.logcat.pid"
+  caffeinate -i -w "$(cat "$s/.logcat.pid")" >/dev/null 2>&1 &   # keep the Mac awake while recording (lid open)
   say "recording the car's log to $s/logcat.txt (reconnects by itself; tools/car.sh stop ends it)"
 }
 
 cmd_popup() {
   connected || cmd_find
   local s; s="$(session)/popup-$(date +%H%M%S)"; mkdir -p "$s"
+  [ -n "${POPUP_NOTE:-}" ] && echo "$POPUP_NOTE" > "$s/note.txt"
   A shell dumpsys window windows | tr -d '\r' > "$s/windows-before.txt"
   A shell dumpsys activity activities | tr -d '\r' | grep -E "mResumedActivity|mFocusedActivity" > "$s/activity-before.txt"
   say "press an AC button on the dash now (10 s)"
@@ -145,7 +152,7 @@ cmd_popuptest() {
   trap 'A shell pm enable "$HVAC_ACT" >/dev/null 2>&1' EXIT INT TERM
   A shell pm disable "$HVAC_ACT" | tr -d '\r'
   hvac_disabled && say "climate screen switched off" || say "note: could not confirm it is off"
-  cmd_popup
+  POPUP_NOTE="car's climate screen switched off" cmd_popup
   A shell pm enable "$HVAC_ACT" | tr -d '\r'; trap - EXIT INT TERM
   if hvac_disabled; then say "WARNING: climate screen still off; run: tools/car.sh popuptest restore"; return 1; fi
   A shell am start -a com.gwmv3.vehicle.HVAC >/dev/null 2>&1 && sleep 2 && A shell input keyevent KEYCODE_BACK
@@ -176,7 +183,7 @@ cmd_pull() {
 # API, into ../recon/dump-<date>/ (gitignored). Read-only copies, for decompiling on the Mac.
 cmd_dump() {
   connected || cmd_find
-  local D; D="$(cd "$LOGS/.." && pwd)/recon/dump-$(date +%Y%m%d)"; mkdir -p "$D/apps" "$D/framework"
+  local D; D="$RECON/dump-$(date +%Y%m%d)"; mkdir -p "$D/apps" "$D/framework"
   A shell pm list packages -f | tr -d '\r' > "$D/packages.txt"
   ( grep -E "^package:/(system|vendor|product)/" "$D/packages.txt" \
       | grep -iE "gwm|aptiv|iflytek|beantech|citos|redbend|hanvon|carplay|androidauto|car" \
@@ -198,22 +205,45 @@ cmd_dump() {
 cmd_fulldump() {
   connected || cmd_find
   A root >/dev/null 2>&1; sleep 2; adb connect "$(dev)" >/dev/null 2>&1; A wait-for-device
-  local D; D="$(cd "$LOGS/.." && pwd)/recon/dump-$(date +%Y%m%d)/full"; mkdir -p "$D"
+  local DD="$RECON/dump-$(date +%Y%m%d)" D; D="$DD/full"; mkdir -p "$D"
   A shell cat /proc/partitions | tr -d '\r' > "$D/partitions.txt"
   A shell mount | tr -d '\r' > "$D/mounts.txt"
   A shell getprop | tr -d '\r' > "$D/getprop.txt"
   A shell ls -l /dev/block/by-name /dev/block/platform/*/by-name 2>/dev/null | tr -d '\r' > "$D/by-name.txt"
   A shell df -h | tr -d '\r' > "$D/df.txt"
-  ( for part in system vendor product odm; do
+  local hastar=0; A shell "tar --help >/dev/null 2>&1" && hastar=1
+  ( # Let the app copy finish first (up to 20 min): both at once would share the hotspot.
+    [ -f "$DD/pulled.txt" ] && for i in $(seq 1 240); do grep -q '^done' "$DD/pulled.txt" 2>/dev/null && break; sleep 5; done
+    # This unit is system-as-root (/system lives on /), vendor is its own partition.
+    for part in system vendor product odm; do
       A shell "[ -d /$part ] && [ -n \"\$(ls /$part 2>/dev/null)\" ]" || continue
-      [ -s "$D/$part.tar" ] && continue
-      echo "$(date +%T) $part start" >> "$D/progress.txt"
-      adb -s "$(dev)" exec-out "tar -cf - /$part 2>/dev/null" > "$D/$part.tar.part" \
-        && mv "$D/$part.tar.part" "$D/$part.tar"
-      echo "$(date +%T) $part $(du -h "$D/$part.tar" 2>/dev/null | cut -f1)" >> "$D/progress.txt"
+      [ -s "$D/$part.tar" ] || [ -d "$D/$part" ] && continue
+      echo "$(date +%T) $part start ($([ $hastar = 1 ] && echo tar || echo 'adb pull, no tar'))" >> "$D/progress.txt"
+      if [ $hastar = 1 ]; then
+        adb -s "$(dev)" exec-out "cd /$part/ && tar -cf - . 2>/dev/null" > "$D/$part.tar.part" \
+          && [ -s "$D/$part.tar.part" ] && mv "$D/$part.tar.part" "$D/$part.tar"
+        echo "$(date +%T) $part $(du -h "$D/$part.tar" 2>/dev/null | cut -f1)" >> "$D/progress.txt"
+      else
+        adb -s "$(dev)" pull -a "/$part/" "$D/$part" > "$D/$part.pull.txt" 2>&1
+        echo "$(date +%T) $part $(du -sh "$D/$part" 2>/dev/null | cut -f1)" >> "$D/progress.txt"
+      fi
     done
     echo "done $(date)" >> "$D/progress.txt" ) > /dev/null 2>&1 &
-  say "copying the whole head unit to $D in the background (sizes: $(grep -E ' /(system|vendor|product)$' "$D/df.txt" | awk '{printf "%s %s ", $6, $3}')); watch progress.txt"
+  say "full head unit copy to $D starts after the app copy ($(awk '$6=="/"||$6=="/vendor"{printf "%s %s used, ", $6, $3}' "$D/df.txt")$([ $hastar = 1 ] && echo tar || echo 'no tar: adb pull')); tools/car.sh status shows progress"
+}
+
+cmd_status() {
+  local s; s="$(session)"
+  connected && say "connected to $(dev)" || say "NOT connected to the head unit"
+  if [ -f "$s/.logcat.pid" ] && kill -0 "$(cat "$s/.logcat.pid")" 2>/dev/null; then
+    say "recording the car's log: $(wc -l < "$s/logcat.txt" 2>/dev/null | tr -d ' ') lines ($s)"
+  else say "not recording"; fi
+  local DD="$RECON/dump-$(date +%Y%m%d)"
+  [ -f "$DD/pulled.txt" ] && say "app copy: $(grep -vc '^done' "$DD/pulled.txt") apps, $(du -sh "$DD/apps" 2>/dev/null | cut -f1)$(grep -q '^done' "$DD/pulled.txt" && echo ', finished' || echo ', still copying')"
+  [ -f "$DD/full/progress.txt" ] && say "full dump: $(tail -1 "$DD/full/progress.txt")" && \
+    for f in "$DD"/full/*.part; do [ -f "$f" ] && say "  copying $(basename "$f" .tar.part): $(du -h "$f" | cut -f1) so far"; done
+  [ -d "$DD/full" ] && [ ! -f "$DD/full/progress.txt" ] && say "full dump: waiting for the app copy to finish"
+  return 0
 }
 
 cmd_stop() {
@@ -239,7 +269,8 @@ case "${1:-}" in
   check) cmd_check ;; find) cmd_find ;; install) cmd_install ;; start) cmd_start ;;
   popup) cmd_popup ;; popuptest) shift; cmd_popuptest "$@" ;; pull) cmd_pull ;; stop) cmd_stop ;; report) shift; cmd_report "$@" ;;
   rollback) cmd_rollback ;; dump) cmd_dump ;; fulldump) cmd_fulldump ;;
-  go) cmd_find && cmd_install && cmd_start && cmd_dump && cmd_fulldump ;;
+  status) cmd_status ;;
+  go) rm -f "$SESSF"; cmd_find && cmd_install && cmd_start && cmd_dump && cmd_fulldump ;;
   new) rm -f "$SESSF"; say "next command starts a new session" ;;
-  *) sed -n '2,17p' "$0" | sed 's/^# \{0,1\}//'; exit 1 ;;
+  *) sed -n '2,23p' "$0" | sed 's/^# \{0,1\}//'; exit 1 ;;
 esac

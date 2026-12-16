@@ -150,6 +150,8 @@ def main(d):
                                 % tuple(statistics.median(v[i] for v in g) for i in range(3)))
             notes = Counter(r.get('tilt', '') for r in data)
             rows.append('- tilt setup: ' + ', '.join('%s %d s' % kv for kv in notes.most_common(3)))
+    elif csvs:
+        rows.append('- %d drive log file(s) but no lines in them (H6 Dash writes once it has car data)' % len(csvs))
     else:
         rows.append('- no drive/*.csv in this folder (tools/car.sh pull copies them)')
     rep += section('Drive log', rows)
@@ -162,7 +164,9 @@ def main(d):
         for f in glob.glob(os.path.join(p, 'windows-[0-9]*.txt')):
             after |= wins(f)
         new = sorted(after - before)
-        rows.append('- %s: %d window(s) appeared: %s' % (os.path.basename(p), len(new), '; '.join(new) or 'none'))
+        nf = os.path.join(p, 'note.txt')
+        note = (' [' + open(nf).read().strip() + ']') if os.path.exists(nf) else ''
+        rows.append('- %s%s: %d window(s) appeared: %s' % (os.path.basename(p), note, len(new), '; '.join(new) or 'none'))
     popup_log = [l for l in lines if re.search(r'(?i)hvac.*(show|popup|window|dialog)|(show|popup|dialog).*hvac', l[6])
                  and l[2] not in pids]
     for l in popup_log[:12]:
