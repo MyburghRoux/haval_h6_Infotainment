@@ -16,7 +16,7 @@ final class AptivBridge {
 
     private final Context ctx;
     private volatile Object setting, hvac;
-    private Method mGetVal, mGetState, mHvacVal, mHvacState, mGear;
+    private Method mGetVal, mGetState, mHvacVal, mHvacState, mGear, mGetArr;
     private volatile String status = "vendor API not started";
     /** Set-temperature step index -> °C, built from the vendor's own converter when it has one. */
     private volatile double[] tempByIdx;
@@ -55,6 +55,8 @@ final class AptivBridge {
             mGetState = settingCls.getMethod("getVehicleFunctionState", int.class);
             // Gear as the stock GWM launcher reads it (0 P, 1 R, 2 N, 3 D, 4 M); absent on some firmware.
             try { mGear = settingCls.getMethod("getVehicleGear"); } catch (Throwable ignore) { mGear = null; }
+            // Array values (the car's energy statistics use 306-309, 312).
+            try { mGetArr = settingCls.getMethod("getVehicleFunctionValueArray", int.class); } catch (Throwable ignore) { mGetArr = null; }
             setting = s;
 
             if (hvacCls != null) {
@@ -94,6 +96,13 @@ final class AptivBridge {
         if (v == -128) backoff.miss(k, now); else backoff.hit(k);
         return v;
     }
+    /** An array-valued vendor function, or null. Read-only. */
+    int[] valueArray(int fn) {
+        Method m = mGetArr; Object s = setting;
+        if (m == null || s == null) return null;
+        try { Object v = m.invoke(s, fn); return v instanceof int[] ? (int[]) v : null; } catch (Throwable t) { return null; }
+    }
+
     Integer state(int fn) { return call(mGetState, setting, fn); }
     Integer hvacValue(int fn) { return call(mHvacVal, hvac, fn); }
 

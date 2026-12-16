@@ -54,6 +54,9 @@ final class CarBridge {
             if (c == null) c = carCls.getMethod("createCar", Context.class).invoke(null, ctx);
             car = c;
             prop = carCls.getMethod("getCarManager", String.class).invoke(c, "property");
+            final Object carObj = c;
+            final Class<?> cc = carCls;
+            new Thread(new Runnable() { public void run() { probeObd2(cc, carObj); } }, "obd2-probe").start();
             if (prop == null) return status = "car service has no property manager";
             connected = true;
             return status = "car connected";
@@ -287,5 +290,24 @@ final class CarBridge {
         n(291507471, "VENDOR_EMS_NET_ENGINE_TORQUE"); n(291504877, "VENDOR_BCM_ESTIMATED_TORQUE");
         n(624959549, "VENDOR_HVAC_DRIVER_TEMP_INDEX"); n(624959550, "VENDOR_HVAC_PASSENGER_TEMP_INDEX");
         n(557850682, "VENDOR_HVAC_MODE"); n(557953032, "VENDOR_HVAC_STATE_ARRAY"); n(561028117, "VENDOR_HVAC_MESSAGE");
+    }
+
+    /**
+     * PROBE (2026-12-16): the car declares OBD2_LIVE_FRAME (0x11e00d00). Read-only: logs what
+     * CarDiagnosticManager's live frame holds (coolant, boost, fuel level...), a few times.
+     */
+    private static void probeObd2(Class<?> carCls, Object c) {
+        for (int i = 0; i < 6; i++) {
+            try {
+                Thread.sleep(i == 0 ? 3000 : 10000);
+                Object diag = carCls.getMethod("getCarManager", String.class).invoke(c, "diagnostic");
+                if (diag == null) { android.util.Log.i(Pal.TAG, "obd2: no diagnostic manager"); return; }
+                Object sup = diag.getClass().getMethod("isLiveFrameSupported").invoke(diag);
+                Object f = diag.getClass().getMethod("getLatestLiveFrame").invoke(diag);
+                android.util.Log.i(Pal.TAG, "obd2: live supported=" + sup + " frame=" + f);
+            } catch (Throwable t) {
+                android.util.Log.i(Pal.TAG, "obd2: " + (t.getCause() != null ? t.getCause() : t));
+            }
+        }
     }
 }

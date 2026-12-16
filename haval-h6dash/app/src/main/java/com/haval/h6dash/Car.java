@@ -1020,4 +1020,45 @@ final class Car {
         gnssCb = null; nmeaL = null;
         haveGrav = false; haveAcc = false;
     }
+
+    /**
+     * Read-only: logs every car property and vendor function value once, tagged with label, for
+     * finding signals by comparing dumps (cold vs warm, idle vs revving). adb: am start -n
+     * com.haval.h6dash/.MainActivity --es dumpall idle ; then logcat -s H6Dash | grep "dump idle".
+     */
+    /** Like CarBridge.render, but byte arrays in full hex (raw signal bytes). */
+    static String dumpText(Object v) {
+        if (v instanceof byte[]) {
+            byte[] b = (byte[]) v; StringBuilder s = new StringBuilder("hex:");
+            for (byte x : b) s.append(String.format(java.util.Locale.US, "%02x", x & 0xFF));
+            return s.toString();
+        }
+        return CarBridge.render(v);
+    }
+
+    void dumpAll(final String label) {
+        new Thread(new Runnable() { public void run() {
+            String l = label == null ? "x" : label;
+            int n = 0;
+            try {
+                for (CarBridge.Prop p : bridge.listProps()) {
+                    Log.i(Pal.TAG, "dump " + l + " p 0x" + Integer.toHexString(p.id) + ":" + p.area + " " + p.name + " = " + dumpText(bridge.get(p.id, p.area)));
+                    n++;
+                }
+                for (int fn = 0; fn <= 1830; fn = fn == 400 ? 1790 : fn + 1) {
+                    Integer v = aptiv.value(fn);
+                    if (v != null) { Log.i(Pal.TAG, "dump " + l + " f " + fn + " = " + v); n++; }
+                }
+                for (int fn = 0; fn <= 1830; fn = fn == 400 ? 1790 : fn + 1) {
+                    int[] a = aptiv.valueArray(fn);
+                    if (a != null && a.length > 0) { Log.i(Pal.TAG, "dump " + l + " a " + fn + " = " + java.util.Arrays.toString(a)); n++; }
+                }
+                for (int fn = 0; fn <= 80; fn++) {
+                    Integer v = aptiv.hvacValue(fn);
+                    if (v != null) { Log.i(Pal.TAG, "dump " + l + " h " + fn + " = " + v); n++; }
+                }
+            } catch (Throwable t) { Log.w(Pal.TAG, "dump " + l + ": " + t); }
+            Log.i(Pal.TAG, "dump " + l + " done, " + n + " values");
+        }}, "h6dash-dump").start();
+    }
 }

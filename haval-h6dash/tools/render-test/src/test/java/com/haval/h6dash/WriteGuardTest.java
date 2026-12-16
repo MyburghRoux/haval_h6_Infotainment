@@ -71,7 +71,8 @@ public class WriteGuardTest {
         "createCar", "connect", "disconnect", "getCarManager", "getPropertyList", "getPropertyId", "getAreaIds",
         "getProperty", "getValue", "initFunction", "getVehicleFunctionValue", "getVehicleFunctionState",
         "getHvacFunctionValue", "getHvacFunctionState", "getVehicleGear", "toTemperatureValue",
-        "getAptivAvmManager", "getAptivRvcManager"));
+        "getAptivAvmManager", "getAptivRvcManager", "isLiveFrameSupported", "getLatestLiveFrame",
+        "getVehicleFunctionValueArray"));
     static final Pattern LOOKUP = Pattern.compile("get(?:Declared)?Method\\(\\s*\"(\\w+)\"");
 
     @Test public void onlyKnownMethodsAreLookedUp() throws Exception {

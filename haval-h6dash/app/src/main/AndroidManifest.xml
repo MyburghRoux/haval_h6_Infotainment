@@ -20,6 +20,7 @@
     <uses-permission android:name="android.car.permission.CAR_EXTERIOR_ENVIRONMENT" />
     <uses-permission android:name="android.car.permission.CAR_DYNAMICS_STATE" />
     <uses-permission android:name="android.car.permission.CAR_VENDOR_EXTENSION" />
+    <uses-permission android:name="android.car.permission.CAR_DIAGNOSTICS" />
     <uses-permission android:name="android.car.permission.CAR_CLIMATE" />
     <!-- Trail page: GPS altitude/heading. Camera page: preview on request. -->
     <uses-permission android:name="android.permission.ACCESS_FINE_LOCATION" />
