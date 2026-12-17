@@ -69,3 +69,11 @@ before the session. Controls can be turned off on the Climate tab at any time.
 - How much of the car's log H6 Dash now makes (was 28%).
 - Which window the AC pop-up is, which app makes it, and whether switching off the climate
   screen stops it.
+
+## Next visit: check the 2026-12-17 build (e35afae)
+- Install H6Dash.apk (already signed). Engine running, then drive.
+- Vehicle tab: "Service due in 14 146 km" (or near it); themes listed; Engineer Mode opens.
+- Theme: controls on, pick Sand, wait up to 45 s; head unit and cluster both change. Switch back to Orange.
+- Drive tab: fuel card shows litres without the dongle; Gearbox row fills with EST. Compare with Car Scanner or the cluster if it shows one.
+- ESP: Traction off, then All on (All off needs two taps). Check the dash ESP light matches.
+- After the drive: `adb logcat -d | grep "vendor raw"` to get the gearbox / oil / torque bytes and confirm their scaling.
