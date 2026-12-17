@@ -161,8 +161,9 @@ cmd_popuptest() {
 
 cmd_pull() {
   connected || cmd_find
-  local s; s="$(session)"; mkdir -p "$s/drive" "$s/apks" "$s/state"
+  local s; s="$(session)"; mkdir -p "$s/drive" "$s/signals" "$s/apks" "$s/state"
   A pull "/sdcard/Android/data/$PKG/files/drive/." "$s/drive/" >/dev/null 2>&1 && say "drive logs: $(ls "$s/drive" | wc -l | tr -d ' ') file(s)"
+  A pull "/sdcard/Android/data/$PKG/files/signals/." "$s/signals/" >/dev/null 2>&1 && say "signal recordings: $(ls "$s/signals" | wc -l | tr -d ' ') file(s)"
   for ns in system global secure; do A shell settings list $ns | tr -d '\r' > "$s/state/settings-$ns.txt"; done
   A shell getprop | tr -d '\r' > "$s/state/getprop.txt"
   A shell dumpsys window windows | tr -d '\r' > "$s/state/windows.txt"
