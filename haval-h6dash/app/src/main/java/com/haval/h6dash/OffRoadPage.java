@@ -126,7 +126,7 @@ final class OffRoadPage extends Page {
             boolean off = !Double.isNaN(v) && n != 0;
             boolean flash = off && (System.currentTimeMillis() / 500) % 2 == 0;
             blinking |= off;
-            d.rect(c, cx, cy, cw, 120, 14, ok ? 0xFF0F2A1C : flash ? Pal.HOT_ROW : Pal.CARD2);
+            d.rect(c, cx, cy, cw, 120, 14, ok ? Pal.OK_FILL : flash ? Pal.HOT_ROW : Pal.CARD2);
             d.rectS(c, cx, cy, cw, 120, 14, 0, ok ? Pal.GREEN : off ? (flash ? Pal.AMB : Pal.AMB_LO) : Pal.EDGE, ok || off ? 2.5f : 1);
             d.text(c, cx + 16, cy + 28, nm[i], 13, Pal.DIM, Draw.MED, Draw.L, 2);
             // tyre temperature beside the name, as on the cluster's tyre page (warm tyres read high)

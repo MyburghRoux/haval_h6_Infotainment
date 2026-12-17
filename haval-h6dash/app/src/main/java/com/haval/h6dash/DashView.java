@@ -224,16 +224,16 @@ final class DashView extends View {
         float x0 = Pal.RAIL_X, w = Pal.W - x0, cx = x0 + w / 2;
         d.rect(c, x0, 0, w, Pal.H, 0, Pal.RAIL);
         d.rect(c, x0, 0, 2, Pal.H, 0, Pal.RAIL_EDGE);
-        d.text(c, cx + 1, 48, "HAVAL", 15, Pal.TEXT, Draw.MED, Draw.C, 4);
+        d.text(c, cx + 1, 48, "HAVAL", 15, Pal.RAIL_TEXT, Draw.MED, Draw.C, 4);
         int k = sectionOf(current);
         for (int i = 0; i < SECTIONS.length; i++) {
             float y = RAIL_Y0 + i * RAIL_STEP;
             boolean on = i == k;
             if (on) {
-                d.rect(c, x0 + 2, y, w - 2, RAIL_STEP, 0, Pal.AMB_ROW);
+                d.rect(c, x0 + 2, y, w - 2, RAIL_STEP, 0, Pal.RAIL_SEL);
                 d.rect(c, Pal.W - 4, y + 8, 4, RAIL_STEP - 16, 2, Pal.AMB);
             }
-            int col = on ? Pal.TEXT : Pal.DIM;
+            int col = on ? Pal.RAIL_TEXT : Pal.RAIL_DIM;
             railIcon(c, i, cx, y + 38, col);
             d.text(c, cx, y + 80, SECTIONS[i][0], 14, col, Draw.MED, Draw.C);
         }
