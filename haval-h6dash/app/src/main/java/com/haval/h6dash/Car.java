@@ -148,7 +148,7 @@ final class Car {
     volatile Integer seatHeatD, seatHeatP, seatVentD, seatVentP, wheelHeat;
     /** False once the car says the feature isn't fitted (its state word: NOT_EXIST). This H6 has
      *  neither seat ventilation nor a heated wheel (logs of 2026-12-01 and 2026-12-15). */
-    volatile boolean ventFitted = true, wheelHeatFitted = true;
+    volatile boolean ventFitted = true, wheelHeatFitted;
     // phone-style sensors
     volatile double altM = Double.NaN, headingDeg = Double.NaN, gpsSpeedKmh = Double.NaN;
     volatile double pitch = Double.NaN, roll = Double.NaN;
@@ -635,7 +635,9 @@ final class Car {
         seatVentD = level(aptiv.live(F_SEAT_VENT_D), 3); seatVentP = level(aptiv.live(F_SEAT_VENT_P), 3);
         wheelHeat = level(aptiv.live(F_WHEEL_HEAT), 3);
         ventFitted = fitted(F_SEAT_VENT_D) || fitted(F_SEAT_VENT_P);
-        wheelHeatFitted = fitted(F_WHEEL_HEAT);
+        // This H6 has no steering wheel heat (coding SteeringHeating 0; the driver confirmed 2026-12-17), so it
+        // only shows when the car positively reports the function as working, not merely "not missing".
+        wheelHeatFitted = aptiv.stateWorks() && aptiv.live(F_WHEEL_HEAT) != null;
     }
 
     // ------------------------------------------------------------------ cabin (Cabin tab)

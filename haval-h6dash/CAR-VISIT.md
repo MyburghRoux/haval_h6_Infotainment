@@ -1,8 +1,8 @@
 # Car visit checklist (about 25 minutes)
 
 The Mac side is one script, `tools/car.sh`; Claude runs it, you do the car side. It installs
-H6 Dash and reads. The one exception is `popuptest`, which changes a setting on the car and
-only runs after you say yes. Sessions go to `../car-logs/` and dumps to `../recon/dump-<date>/`,
+H6 Dash and reads. Never run `popuptest`: on 2026-12-16 it crashed the car's system UI on every
+climate change (it was undone at once). The pop-up is handled by H6 Dash itself now (see below). Sessions go to `../car-logs/` and dumps to `../recon/dump-<date>/`,
 both kept out of git (GPS positions, GWM's code). The whole visit was rehearsed against a
 stand-in head unit on 2026-12-16, including the failure cases.
 
@@ -38,14 +38,8 @@ stand-in head unit on 2026-12-16, including the failure cases.
    - Driver +, then −; Passenger +, then −
    - Driver seat heat: tap bar 1, then tap it again (off)
    - Power off, then on
-4. **AC pop-up** (Mac + you, 2 minutes). `tools/car.sh popup`: on "press an AC button" press
-   fan up on the dash. Once more with the temperature knob. The report lists the windows that
-   appeared. If the pop-up is the car's climate screen (`com.gwmv3.vehicle/.screen.hvac.HvacActivity`)
-   **and you say yes**: `tools/car.sh popuptest yes` switches that one screen off, captures
-   again while you press the AC button, switches it back on, checks, and opens it once to
-   prove it's back. Ctrl-C or an error also puts it back; `tools/car.sh popuptest restore`
-   does it by hand. (Idea from bobaoapae/haval-app-tool-multimidia, a Coffee OS project:
-   physical buttons still work, the pop-up just fails to open.)
+4. **AC pop-up** (done 2026-12-16/17). Decoded and built into H6 Dash (PopupGuard); the
+   check is under "A/C popup" further down. Do NOT use `tools/car.sh popuptest`.
 5. **Short drive** (you, 5 to 10 minutes). Before setting off, on the flattest ground you can
    find: Trail tab, **Set level here**. Then:
    - one pull from a stop to 60 km/h or more
@@ -107,5 +101,5 @@ Writes need Controls ON plus Test writes ON (off at every app start), a second t
 ## Next visit: all signals, recording, automations
 - Test tab now also lists every vendor signal the car publishes (~924, read-only), grouped. Use Mark values, do one thing on the car (lights, a door, a button), then Changed only: whatever moved is that thing's signal. Note what you find.
 - Record a drive: Test tab, "Record all signals", with the OBD dongle connected, ~15 minutes mixed driving (pull away hard once, some reversing, 4x4 lock if there is one). Pull the file from Android/data/com.haval.h6dash/files/signals/ (tools/car.sh pull does it). This decodes the gearbox (DCT3/5/7), AWD coupling (HALDEX1), ABS and engine frames.
-- Automations (Vehicle tab, "Automatic, once a drive"): turn on Remember drive mode, pick Sport, switch off, start again: does Sport come back? Same for Automatic heating with the temperature set above today's outside temperature.
+- Automations (Vehicle tab, "Automatic, once a drive"): turn on Remember drive mode, pick Sport, switch off, start again: does Sport come back? Same for Automatic heating (driver's seat only) with the temperature set above today's outside temperature.
 - Check whether the head unit boots or only wakes at each start (adb logcat -b events | grep boot_progress, or the "auto service: watching the start (boot|screen on)" line). Either works; note which.
