@@ -39,7 +39,7 @@ final class PerfPage extends Page {
      * a right turn pushes it left. Rings at 0.25, 0.5 and 0.75 g; peaks since Reset peaks.
      */
     private void gmeter(Canvas c, Draw d, float x, float top, float w, float h) {
-        d.card(c, x, top, w, h, "G-METER", car.demo ? "demo values" : car.gFromSensor() ? "head unit motion sensor" : "speed and GPS heading", 0);
+        d.card(c, x, top, w, h, "G-METER", car.demo ? "demo values" : car.gFromWheels() ? "car speed and wheel speeds" : "speed and GPS heading", 0);
         float cx = x + w / 2, cy = top + 236, R = 160;
         for (int i = 1; i <= 3; i++) d.ring(c, cx, cy, R * i / 3f, Pal.EDGE, i == 3 ? 2 : 1);
         d.line(c, cx - R, cy, cx + R, cy, Pal.EDGE, 1);

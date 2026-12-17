@@ -154,9 +154,28 @@ final class DrivePage extends Page {
         d.text(c, 64, bot - 26, "Odometer " + Draw.grouped(car.odoKm) + " km", 15, Pal.FAINT, Draw.MED, Draw.L);
     }
 
+    /** The AWD card from the coupling: front always driven, the rear clutched in 0-100 %. */
+    private void couplingCard(Canvas c, Draw d, float top, double cp) {
+        d.card(c, 526, top, 660, 336, "ALL-WHEEL DRIVE", "rear coupling, from the car", 0);
+        d.carTop(c, 856, top + 182, 380, 154, 1.0, cp / 100, null);
+        d.text(c, 1162, top + 128, "ON", 44, Pal.TEXT, Draw.REG, Draw.R);
+        d.text(c, 1162, top + 152, "FRONT", 13, Pal.AMB, Draw.MED, Draw.R, 3);
+        d.text(c, 550, top + 128, Math.round(cp) + "%", 44, cp > 0 ? Pal.TEXT : Pal.DIM, Draw.REG, Draw.L);
+        d.text(c, 550, top + 152, "REAR", 13, Pal.BLUE, Draw.MED, Draw.L, 3);
+        float bx = 550, by = top + 286, bw = 612;
+        d.rect(c, bx, by, bw, 10, 5, Pal.TRACK);
+        if (cp > 0) d.rect(c, bx, by, Math.max(10, (float) (bw * cp / 100)), 10, 5, Pal.BLUE);
+        d.text(c, bx, by + 34, cp < 1 ? "front-wheel drive now" : "rear axle engaged", 15, Pal.DIM, Draw.MED, Draw.L);
+        d.text(c, bx + bw, by + 34, "100% = hardest seen", 15, Pal.DIM, Draw.MED, Draw.R);
+    }
+
     private void split(Canvas c, Draw d, float top) {
         double fsh = car.frontShare();
         boolean known = !Double.isNaN(fsh);
+        // Without the torque figures, the AWD coupling (decoded 2026-12-17) shows how hard the rear is driven.
+        double cp = car.coupling;
+        boolean cpl = !known && !Double.isNaN(cp);
+        if (cpl) { couplingCard(c, d, top, cp); return; }
         d.card(c, 526, top, 660, 336, "POWER SPLIT", known ? "axle torque, 0 to 100 each" : "no torque reported", 0);
         d.carTop(c, 856, top + 182, 380, 154, known ? fsh / 100 : Double.NaN, known ? 1 - fsh / 100 : Double.NaN, null);
         String fs = known ? Math.round(fsh) + "%" : Draw.DASH, rs = known ? Math.round(100 - fsh) + "%" : Draw.DASH;

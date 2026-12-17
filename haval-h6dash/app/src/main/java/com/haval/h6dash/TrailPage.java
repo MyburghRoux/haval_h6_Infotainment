@@ -134,7 +134,9 @@ final class TrailPage extends Page {
         double fsh = car.frontShare();
         boolean known = !Double.isNaN(fsh);
         float cx = 960, cy = (top + bot) / 2 - 24;
-        d.carTop(c, cx, cy, 470, 190, known ? fsh / 100 : Double.NaN, known ? 1 - fsh / 100 : Double.NaN, wheels);
+        double cq = car.coupling;
+        if (!known && !Double.isNaN(cq)) d.carTop(c, cx, cy, 470, 190, 1.0, cq / 100, wheels);
+        else d.carTop(c, cx, cy, 470, 190, known ? fsh / 100 : Double.NaN, known ? 1 - fsh / 100 : Double.NaN, wheels);
         String[] k = {"FL", "FR", "RL", "RR"};
         float ww = 470 * 0.13f, wh = 190 * 0.17f;
         double[] spin = car.wheelSpin();
@@ -166,10 +168,13 @@ final class TrailPage extends Page {
             String g = nSpin == 0 ? "All four wheels gripping" : nSpin == 1 ? "One wheel spinning" : nSpin + " wheels spinning";
             d.text(c, 960, bot - 70, g, 17, nSpin > 0 ? Pal.AMB2 : Pal.GREEN, Draw.MED, Draw.C);
         }
-        d.text(c, 480, bot - 32, "REAR " + (known ? Math.round(100 - fsh) + "%" : Draw.DASH), 14, Pal.BLUE, Draw.MED, Draw.L, 2);
-        d.text(c, 1440, bot - 32, "FRONT " + (known ? Math.round(fsh) + "%" : Draw.DASH), 14, Pal.AMB, Draw.MED, Draw.R, 2);
-        float bx = 600, bw = 720;
+        double cp = car.coupling;
+        boolean cpl = !known && !Double.isNaN(cp);
+        d.text(c, 480, bot - 32, cpl ? "REAR COUPLING " + Math.round(cp) + "%" : "REAR " + (known ? Math.round(100 - fsh) + "%" : Draw.DASH), 14, Pal.BLUE, Draw.MED, Draw.L, 2);
+        d.text(c, 1440, bot - 32, cpl ? "FRONT ON" : "FRONT " + (known ? Math.round(fsh) + "%" : Draw.DASH), 14, Pal.AMB, Draw.MED, Draw.R, 2);
+        float bx = cpl ? 700 : 600, bw = cpl ? 620 : 720;
         d.rect(c, bx, bot - 42, bw, 10, 5, Pal.TRACK);
+        if (cpl && cp > 0) d.rect(c, bx, bot - 42, Math.max(10, (float) (bw * cp / 100)), 10, 5, Pal.BLUE);
         if (known) {
             float rw = (float) (bw * (100 - fsh) / 100);
             if (rw > 0) d.rect(c, bx, bot - 42, Math.max(10, rw), 10, 5, Pal.BLUE);

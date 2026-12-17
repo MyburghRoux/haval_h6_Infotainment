@@ -139,6 +139,7 @@ public class FeaturesTest {
         CarPropertyManager.put(Car.P_V_ABS1, 0, new byte[]{1, (byte) 0x40, 0x01, 1, (byte) 0x4b, 0x01});
         CarPropertyManager.put(Car.P_V_ABS2, 0, new byte[]{1, (byte) 0x45, 0x01, 1, (byte) 0x15, 0x02});
         CarPropertyManager.put(Car.P_V_DCT5, 0, new byte[]{1, 3, 1, 0});
+        CarPropertyManager.put(Car.P_V_HALDEX1, 0, new byte[]{(byte) 0xd0, 0x07, 0});   // 2000 of 4000
         MainActivity a = start(2);
         Car car = carOf(a);
         startCard(a).dismiss();
@@ -159,6 +160,10 @@ public class FeaturesTest {
         CarPropertyManager.put(Car.P_V_ABS1, 0, new byte[]{1, (byte) 0x40, 0x01, 1, (byte) 0x90, 0x01});
         waitFor(() -> car.wheelKmh[3] < 25, 5000);
         for (double v : car.wheelSpin()) assertEquals(0, v, 0);
+        assertEquals(50, car.coupling, 0.01);
+        // the right rear runs faster: turning left, so the push is to the left (negative)
+        waitFor(() -> car.gLat < -0.05, 5000);
+        assertTrue(car.gFromWheels());
     }
 
     @Test public void startCardThenDriveIsLogged() throws Exception {
