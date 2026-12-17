@@ -214,7 +214,6 @@ final class DrivePage extends Page {
             else if (cold) d.rect(c, 1216, y - 34, 650, 54, 14, Pal.WARN_ROW);
             float lw = d.text(c, 1228, y, lab[i], 19, Pal.TEXT, Draw.MED, Draw.L);
             if (car.slotObd[slotIx[i]]) d.text(c, 1228 + lw + 10, y - 1, "OBD", 11, Pal.DIM, Draw.MED, Draw.L, 2);
-            else if (i == 3 && !Double.isNaN(v) && v == car.gearboxC) d.text(c, 1228 + lw + 10, y - 1, "EST.", 11, Pal.DIM, Draw.MED, Draw.L, 2);
             if (Double.isNaN(v)) {
                 boolean mapped = car.slotMapped[slotIx[i]];
                 d.text(c, 1852, y, mapped ? Draw.DASH : "see All data", mapped ? 28 : 15, Pal.FAINT, Draw.MED, Draw.R);
