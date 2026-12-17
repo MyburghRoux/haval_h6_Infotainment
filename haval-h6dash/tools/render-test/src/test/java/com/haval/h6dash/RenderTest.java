@@ -50,4 +50,10 @@ public class RenderTest {
 
     @Test public void renderDemo() throws Exception { shoot(true, "demo"); }
     @Test public void renderNoCar() throws Exception { shoot(false, "nocar"); }
+    /** The dark night look, every tab (the boards' Concept A colours). */
+    @Test public void renderDemoNight() throws Exception {
+        android.content.SharedPreferences p = org.robolectric.RuntimeEnvironment.getApplication().getSharedPreferences("h6dash", 0);
+        p.edit().putInt("theme", Car.THEME_NIGHT).commit();
+        try { shoot(true, "night"); } finally { p.edit().remove("theme").commit(); Pal.apply(false); }
+    }
 }

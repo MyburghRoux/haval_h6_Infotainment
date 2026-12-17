@@ -29,7 +29,7 @@ final class Pal {
         gen++;
         if (!toNight) {
             // Day: Concept B's cream (the headliner) with the paint's red, on Concept A's layout.
-            BG = 0xFFEFE6D4; BG_TOP = 0xFFF6EFE2;
+            BG = 0xFFEFE6D4; BG_TOP = BG;   // flat, as on the boards
             AMB = 0xFFB00E26; AMB2 = 0xFFA30D22; AMB_FILL = 0xFFF6DDE0; AMB_ROW = 0xFFF3E3DF; AMB_LO = 0xFFE2B3B9; GLOW = 0xFFF2C9CE;
             WARN = 0xFFB26A00; WARN2 = 0xFF8A5200; WARN_ROW = 0xFFF6E7C8; HOT_ROW = 0xFFF6D9D0;
             TEXT = 0xFF141416; DIM = 0xFF665F52; FAINT = 0xFFA39B88;
@@ -40,7 +40,7 @@ final class Pal {
             SILVER = 0xFF4E535A; RAIL = 0xFF141416; RAIL_EDGE = 0xFFB00E26;
             RAIL_TEXT = 0xFFFBF7EE; RAIL_DIM = 0xFFB9B2A3; RAIL_SEL = 0xFF2A1014; OK_FILL = 0xFFDDEFE3;
         } else {
-            BG = 0xFF000000; BG_TOP = 0xFF0A0607;
+            BG = 0xFF000000; BG_TOP = BG;
             AMB = 0xFFC81F33; AMB2 = 0xFFE85A66; AMB_FILL = 0xFF16080B; AMB_ROW = 0xFF12070A; AMB_LO = 0xFF6E0C18; GLOW = 0xFF280C11;
             WARN = 0xFFE0952F; WARN2 = 0xFFF0B055; WARN_ROW = 0xFF1A1309; HOT_ROW = 0xFF1E0A08;
             TEXT = 0xFFD9D2C3; DIM = 0xFF80868C; FAINT = 0xFF464A50;

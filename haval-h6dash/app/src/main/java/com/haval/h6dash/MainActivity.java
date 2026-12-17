@@ -59,6 +59,7 @@ public class MainActivity extends Activity implements DashView.Host {
     @Override protected void onCreate(Bundle b) {
         super.onCreate(b);
         guardWorkers();
+        Draw.loadFonts(this);
         try { requestWindowFeature(Window.FEATURE_NO_TITLE); } catch (Throwable ignore) {}
         getWindow().addFlags(WindowManager.LayoutParams.FLAG_FULLSCREEN | WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON);
 

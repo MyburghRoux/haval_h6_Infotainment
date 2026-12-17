@@ -206,7 +206,7 @@ public class ControlsTest {
         assertEquals("OFFROAD", car.modeName(10));
         car.controls.verifyMs = 1500;
         render(a, null);
-        assertTrue("mode button opens the panel", p.tap(1660, 670));
+        assertTrue("the drive mode caption opens the panel", p.tap(1800, 110));
         render(a, "live-drive-settings.png");
         // controls off: nothing sent
         p.tap(390, 250);
