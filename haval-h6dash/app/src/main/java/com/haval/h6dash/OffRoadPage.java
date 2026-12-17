@@ -60,6 +60,10 @@ final class OffRoadPage extends Page {
         return false;
     }
 
+    /** True while a tyre is off target, so the page keeps redrawing to flash it. */
+    private boolean blinking;
+    @Override boolean animating() { return blinking; }
+
     @Override void draw(Canvas c, Draw d, Car car) {
         float top = 80, bot = Pal.CY1;
         // Right-hand drive: air down (the hands-on part) on the driver's side.
@@ -111,20 +115,25 @@ final class OffRoadPage extends Page {
         String sum = known < 4 ? "Tyre pressures not read yet" : at == 4 ? "All four at target" : out > 0 && in == 0 ? "Let air out" : in > 0 && out == 0 ? "Pump up" : "Adjust";
         d.text(c, x + w - 24, ty + 34, sum, 20, at == 4 && known == 4 ? Pal.GREEN : Pal.AMB2, Draw.MED, Draw.R);
         // per tyre bars, in the car's layout
+        blinking = false;
         String[] nm = {"FRONT LEFT", "FRONT RIGHT", "REAR LEFT", "REAR RIGHT"};
         for (int i = 0; i < 4; i++) {
             float cx = x + 24 + (i % 2) * ((w - 48) / 2f + 8), cy = top + 196 + (i / 2) * 132, cw = (w - 48) / 2f - 8;
             double v = car.tyreBar[i];
             int n = need(v, t);
             boolean ok = !Double.isNaN(v) && n == 0;
-            d.rect(c, cx, cy, cw, 120, 14, ok ? Pal.AMB_FILL : Pal.CARD2);
-            d.rectS(c, cx, cy, cw, 120, 14, 0, ok ? Pal.GREEN : Pal.EDGE, ok ? 2 : 1);
+            // Off target (still airing down or pumping up): flashes red. On target: solid green.
+            boolean off = !Double.isNaN(v) && n != 0;
+            boolean flash = off && (System.currentTimeMillis() / 500) % 2 == 0;
+            blinking |= off;
+            d.rect(c, cx, cy, cw, 120, 14, ok ? 0xFF0F2A1C : flash ? Pal.HOT_ROW : Pal.CARD2);
+            d.rectS(c, cx, cy, cw, 120, 14, 0, ok ? Pal.GREEN : off ? (flash ? Pal.AMB : Pal.AMB_LO) : Pal.EDGE, ok || off ? 2.5f : 1);
             d.text(c, cx + 16, cy + 28, nm[i], 13, Pal.DIM, Draw.MED, Draw.L, 2);
             // tyre temperature beside the name, as on the cluster's tyre page (warm tyres read high)
             if (!Double.isNaN(car.tyreC[i])) d.text(c, cx + cw - 16, cy + 28, Math.round(car.tyreC[i]) + " °C", 15, Pal.SILVER, Draw.MED, Draw.R);
             d.text(c, cx + 16, cy + 74, Double.isNaN(v) ? Draw.DASH : String.format(Locale.US, "%.2f", v), 36, ok ? Pal.GREEN : Pal.TEXT, Draw.REG, Draw.L);
             String what = Double.isNaN(v) ? "" : n == 0 ? "at target" : String.format(Locale.US, n > 0 ? "let out %.2f" : "pump %.2f", Math.abs(v - t));
-            d.text(c, cx + cw - 16, cy + 74, what, 18, ok ? Pal.GREEN : n > 0 ? Pal.AMB2 : Pal.WARN, Draw.MED, Draw.R);
+            d.text(c, cx + cw - 16, cy + 74, what, 18, ok ? Pal.GREEN : Pal.AMB2, Draw.MED, Draw.R);
             // track from LO to HI bar, filled to the pressure, tick at the target
             float tx = cx + 16, tw = cw - 32, tyy = cy + 96;
             d.rect(c, tx, tyy, tw, 8, 4, Pal.TRACK);

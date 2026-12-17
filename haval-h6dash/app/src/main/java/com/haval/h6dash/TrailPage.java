@@ -32,8 +32,8 @@ final class TrailPage extends Page {
             zeroedAt = System.currentTimeMillis();
             return true;
         }
-        if (cam != null && cam.on() && x >= 872 && x <= 1880 && y >= 80 && y <= Pal.CY1) {
-            cam.pick(x < 1376 ? TrailCamera.LEFT : TrailCamera.RIGHT);
+        if (cam != null && cam.on() && x >= videoRect.left && x <= videoRect.right && y >= 80 && y <= Pal.CY1) {
+            cam.pick(x < videoRect.centerX() ? TrailCamera.LEFT : TrailCamera.RIGHT);
             return true;
         }
         for (int i = 0; i < 3; i++) {
@@ -168,7 +168,7 @@ final class TrailPage extends Page {
 
     private void camera(Canvas c, Draw d, float top, float bot) {
         boolean left = cam.view == TrailCamera.LEFT;
-        d.card(c, 872, top, 1008, bot - top, left ? "LEFT CAMERA" : "RIGHT CAMERA", "tap the " + (left ? "right" : "left") + " half for the " + (left ? "right" : "left") + " camera", Pal.AMB);
+        d.card(c, 872, top, videoRect.right + 40 - 872, bot - top, left ? "LEFT CAMERA" : "RIGHT CAMERA", "tap the " + (left ? "right" : "left") + " half for the " + (left ? "right" : "left") + " camera", Pal.AMB);
         // clear to transparent: the camera window shows its video through here
         c.drawRect(videoRect, CLEAR);
     }

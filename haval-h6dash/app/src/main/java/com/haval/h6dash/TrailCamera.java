@@ -33,10 +33,11 @@ final class TrailCamera {
     static final int LEFT = 3, RIGHT = 4;          // the car's 2D view numbers
     static final int TYPE_SECURE_SYSTEM_OVERLAY = 2015;
     /**
-     * The see-through part of the Trail tab's camera card, in dashboard design units (right side,
-     * the same screen pixels as the car's picture; stops short of the navigation rail).
+     * The see-through part of the Trail tab's camera card, in dashboard design units: the car's
+     * picture runs from about screen x 860 to the right edge, so this goes to the edge too (the
+     * camera window hides the navigation rail; 2026-12-17, the picture was cut off at the rail).
      */
-    static final RectF VIDEO = new RectF(890, 134, 1790, 606);
+    static final RectF VIDEO = new RectF(830, 134, 1920, 692);
     /** VIDEO in page units (pages are drawn scaled and shifted under the header). */
     static RectF videoInPage() {
         return new RectF(VIDEO.left / Pal.PS, (VIDEO.top - Pal.PTY) / Pal.PS, VIDEO.right / Pal.PS, (VIDEO.bottom - Pal.PTY) / Pal.PS);
@@ -167,6 +168,7 @@ final class TrailCamera {
             public void onScale(float s, float ox, float oy) {}
             public void onClock() { app.onClock(); }
         });
+        dash.cameraMode = true;   // no rail over the car's picture
         dash.setCurrent(host.trailIndex());
         FrameLayout.LayoutParams dl = new FrameLayout.LayoutParams(r[2], r[3]);
         dl.leftMargin = r[0]; dl.topMargin = r[1];
