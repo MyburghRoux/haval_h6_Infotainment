@@ -29,7 +29,7 @@ import static org.junit.Assert.*;
 
 /** The Perf tab's acceleration timer and peaks, from the car's speed at four readings a second. */
 @RunWith(RobolectricTestRunner.class)
-@Config(sdk = 30, qualifiers = "w1920dp-h720dp-land-mdpi", manifest = Config.NONE)
+@Config(sdk = 30, qualifiers = "w1820dp-h720dp-land-mdpi", manifest = Config.NONE)
 @GraphicsMode(GraphicsMode.Mode.NATIVE)
 @LooperMode(LooperMode.Mode.PAUSED)
 public class SprintTest {
@@ -169,11 +169,11 @@ public class SprintTest {
 
     private static void shoot(MainActivity a, String name) throws Exception {
         View root = a.getWindow().getDecorView();
-        root.measure(View.MeasureSpec.makeMeasureSpec(1920, View.MeasureSpec.EXACTLY), View.MeasureSpec.makeMeasureSpec(720, View.MeasureSpec.EXACTLY));
-        root.layout(0, 0, 1920, 720);
+        root.measure(View.MeasureSpec.makeMeasureSpec(CarScreen.W, View.MeasureSpec.EXACTLY), View.MeasureSpec.makeMeasureSpec(720, View.MeasureSpec.EXACTLY));
+        root.layout(0, 0, CarScreen.W, 720);
         ShadowLooper.idleMainLooper();
         Bitmap b = Bitmap.createBitmap(1920, 720, Bitmap.Config.ARGB_8888);
-        root.draw(new Canvas(b));
+        CarScreen.draw(root, b);
         new File(OUT).mkdirs();
         try (FileOutputStream fo = new FileOutputStream(new File(OUT, name))) { b.compress(Bitmap.CompressFormat.PNG, 100, fo); }
     }

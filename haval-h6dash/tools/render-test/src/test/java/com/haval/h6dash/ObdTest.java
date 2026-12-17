@@ -31,7 +31,7 @@ import static org.junit.Assert.*;
 
 /** OBD backup: a fake ELM327 dongle answers like a real one; the app may only ask, never change anything. */
 @RunWith(RobolectricTestRunner.class)
-@Config(sdk = 30, qualifiers = "w1920dp-h720dp-land-mdpi", manifest = Config.NONE)
+@Config(sdk = 30, qualifiers = "w1820dp-h720dp-land-mdpi", manifest = Config.NONE)
 @GraphicsMode(GraphicsMode.Mode.NATIVE)
 @LooperMode(LooperMode.Mode.PAUSED)
 public class ObdTest {
@@ -253,10 +253,10 @@ public class ObdTest {
         assertEquals("boost against the car's baro", (180 - 84.2) / 100, car.slot[4], 1e-9);
         assertEquals(14.492, car.slot[5], 1e-9);
         View root = a.getWindow().getDecorView();
-        root.measure(View.MeasureSpec.makeMeasureSpec(1920, View.MeasureSpec.EXACTLY), View.MeasureSpec.makeMeasureSpec(720, View.MeasureSpec.EXACTLY));
-        root.layout(0, 0, 1920, 720);
+        root.measure(View.MeasureSpec.makeMeasureSpec(CarScreen.W, View.MeasureSpec.EXACTLY), View.MeasureSpec.makeMeasureSpec(720, View.MeasureSpec.EXACTLY));
+        root.layout(0, 0, CarScreen.W, 720);
         Bitmap bm = Bitmap.createBitmap(1920, 720, Bitmap.Config.ARGB_8888);
-        root.draw(new Canvas(bm));
+        CarScreen.draw(root, bm);
         new File(OUT).mkdirs();
         try (FileOutputStream fo = new FileOutputStream(new File(OUT, "live-obd.png"))) { bm.compress(Bitmap.CompressFormat.PNG, 100, fo); }
         // All data says where it comes from
@@ -265,10 +265,10 @@ public class ObdTest {
         for (int k = 0; k < 30 && hit == null; k++) { pump(200); hit = findText(a.getWindow().getDecorView(), "reading the car through OBDII"); }
         assertNotNull("All data shows the dongle at work", hit);
         assertTrue(((android.widget.TextView) hit).getText().toString().contains("coolant"));
-        root.measure(View.MeasureSpec.makeMeasureSpec(1920, View.MeasureSpec.EXACTLY), View.MeasureSpec.makeMeasureSpec(720, View.MeasureSpec.EXACTLY));
-        root.layout(0, 0, 1920, 720);
+        root.measure(View.MeasureSpec.makeMeasureSpec(CarScreen.W, View.MeasureSpec.EXACTLY), View.MeasureSpec.makeMeasureSpec(720, View.MeasureSpec.EXACTLY));
+        root.layout(0, 0, CarScreen.W, 720);
         bm = Bitmap.createBitmap(1920, 720, Bitmap.Config.ARGB_8888);
-        root.draw(new Canvas(bm));
+        CarScreen.draw(root, bm);
         try (FileOutputStream fo = new FileOutputStream(new File(OUT, "live-obd-alldata.png"))) { bm.compress(Bitmap.CompressFormat.PNG, 100, fo); }
         // demo data turns it off; leaving the app stops it
         car.setDemo(true);
@@ -397,10 +397,10 @@ public class ObdTest {
         assertFalse("the engine's fuel rate wins over the airflow estimate", car.fuelFromAir);
         assertEquals(1.4, car.fuelLh, 1e-9);
         View root = a.getWindow().getDecorView();
-        root.measure(View.MeasureSpec.makeMeasureSpec(1920, View.MeasureSpec.EXACTLY), View.MeasureSpec.makeMeasureSpec(720, View.MeasureSpec.EXACTLY));
-        root.layout(0, 0, 1920, 720);
+        root.measure(View.MeasureSpec.makeMeasureSpec(CarScreen.W, View.MeasureSpec.EXACTLY), View.MeasureSpec.makeMeasureSpec(720, View.MeasureSpec.EXACTLY));
+        root.layout(0, 0, CarScreen.W, 720);
         Bitmap bm = Bitmap.createBitmap(1920, 720, Bitmap.Config.ARGB_8888);
-        root.draw(new Canvas(bm));
+        CarScreen.draw(root, bm);
         new File(OUT).mkdirs();
         try (FileOutputStream fo = new FileOutputStream(new File(OUT, "live-obd-perf.png"))) { bm.compress(Bitmap.CompressFormat.PNG, 100, fo); }
         // All data: the button reads the codes and the line under it names them
@@ -413,10 +413,10 @@ public class ObdTest {
         for (int k = 0; k < 40 && hit == null; k++) { pump(200); hit = findText(a.getWindow().getDecorView(), "Stored: P0420"); }
         assertNotNull("All data names the stored code", hit);
         assertTrue(((android.widget.TextView) hit).getText().toString().contains("catalytic converter"));
-        root.measure(View.MeasureSpec.makeMeasureSpec(1920, View.MeasureSpec.EXACTLY), View.MeasureSpec.makeMeasureSpec(720, View.MeasureSpec.EXACTLY));
-        root.layout(0, 0, 1920, 720);
+        root.measure(View.MeasureSpec.makeMeasureSpec(CarScreen.W, View.MeasureSpec.EXACTLY), View.MeasureSpec.makeMeasureSpec(720, View.MeasureSpec.EXACTLY));
+        root.layout(0, 0, CarScreen.W, 720);
         bm = Bitmap.createBitmap(1920, 720, Bitmap.Config.ARGB_8888);
-        root.draw(new Canvas(bm));
+        CarScreen.draw(root, bm);
         try (FileOutputStream fo = new FileOutputStream(new File(OUT, "live-obd-codes.png"))) { bm.compress(Bitmap.CompressFormat.PNG, 100, fo); }
         // while moving the button only says to wait
         int before = Collections.frequency(new ArrayList<String>(fc.elm.sent), "03");
