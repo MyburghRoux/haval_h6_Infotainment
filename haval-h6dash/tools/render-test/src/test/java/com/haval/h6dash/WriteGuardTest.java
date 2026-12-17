@@ -48,7 +48,7 @@ public class WriteGuardTest {
         File[] files = src().listFiles();
         assertTrue("source not found at " + src().getAbsolutePath(), files != null && files.length > 5);
         StringBuilder hits = new StringBuilder();
-        int inBridge = 0, inCamera = 0, inTheme = 0, inExpert = 0, inPopup = 0;
+        int inBridge = 0, inCamera = 0, inTheme = 0, inExpert = 0, inPopup = 0, inProjection = 0;
         for (File f : files) {
             if (!f.getName().endsWith(".java")) continue;
             String[] lines = new String(Files.readAllBytes(f.toPath()), "UTF-8").split("\n");
@@ -61,6 +61,8 @@ public class WriteGuardTest {
                 // Expert Mode: which of the car's presets is in use, as the car's own screen records it (2026-12-17)
                 if (f.getName().equals("Controls.java") && lines[i].contains("Settings.System.putInt(") && lines[i].contains("Car.EXPERT_SELECT")) { inExpert++; continue; }
                 // The climate popup guard: only that one key, only in PopupGuard (driver's yes 2026-12-17)
+                // The phone projection switches: one write, of a key Controls checks against PROJECTION_KEYS.
+                if (f.getName().equals("Controls.java") && lines[i].contains("Settings.System.putInt(cr, key, on ? 1 : 0)")) { inProjection++; continue; }
                 if (f.getName().equals("PopupGuard.java") && lines[i].contains("Settings.System.putInt(cr, KEY,")) { inPopup++; continue; }
                 if (f.getName().equals("ThemeBridge.java") && lines[i].contains("\"setTheme\"") && !OTHER_WRITE.matcher(lines[i]).find()) { inTheme++; continue; }
                 hits.append(f.getName()).append(':').append(i + 1).append(' ').append(lines[i].trim()).append('\n');
@@ -72,6 +74,7 @@ public class WriteGuardTest {
         assertTrue("the theme switch wasn't found, so the scan is broken", inTheme == 1);
         assertTrue("one Expert preset write, in Controls", inExpert == 1);
         assertTrue("the popup guard sets and restores one key", inPopup == 2);
+        assertTrue("one projection switch write, in Controls", inProjection == 1);
     }
 
     /** Every method looked up by name is a read, or one of the three setters inside AptivBridge. */

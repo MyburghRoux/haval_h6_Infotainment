@@ -79,3 +79,12 @@ before the session. Controls can be turned off on the Climate tab at any time.
 - After the drive: `adb logcat -d | grep "vendor raw"` to get the gearbox / oil / torque bytes and confirm their scaling.
 - Expert Mode: press the console's Expert key, Confirm the car's warning. Drive panel should say "Expert Mode on" and list the three presets as saved in the car. Tap a preset: drive mode, steering and ESP change, and the car's Expert Mode screen shows the same preset picked. ESP buttons only work while Expert Mode is on. "Edit presets in car" opens the car's screen.
 - A/C popup: open H6 Dash, press a physical A/C button. The car's climate screen should NOT appear. Then go to the home screen and press it again: the car behaves as before. `adb logcat -s H6Dash | grep "popup guard"` shows on/off with the value it put back.
+
+## Next visit: Cabin tab and projection switches (2026-12-17 build)
+- Cabin tab (last tab): windows read Closed, tailgate "closed", doors locked/unlocked match the car. Sunroof/sunshade text: note what the car shows for closed, tilted, half and open (the read codes are a guess: 101/0 closed, 100 open, 102 vent).
+- Controls on. Each window Open then Close: is the name right? The car's library calls 321 "driver" and 323 "rear left"; on this right-hand-drive car they may be swapped. If so, swap WIN_NAMES.
+- Sunroof Tilt, Open, Stop, Close; sunshade Open, Close. Check the car's own anti-pinch still stops the glass on an obstacle (a soft object, gently).
+- Open all (two taps), then Close all (two taps): four windows and the roof. Try once while driving slowly.
+- Comfort: HUD off/on, height and brightness steps; phone charger; ambient and dynamic ambient. `adb logcat -s H6Dash | grep control:` shows each confirmed or not.
+- Warning lights: with ignition on before starting, the cluster's bulb check may light several; the Cabin list and the header chip should follow. Note whether "Electric handbrake" lights whenever the handbrake is on (then it's a status light: set TELLTALE_LEVEL[8] to 0).
+- Vehicle tab: Wireless CarPlay on, Android Auto on; switch the car off and on, then try a phone. Turn them back off if they don't work (needs the same restart).

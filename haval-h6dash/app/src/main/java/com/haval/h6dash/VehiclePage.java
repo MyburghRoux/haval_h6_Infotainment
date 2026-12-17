@@ -34,7 +34,7 @@ final class VehiclePage extends Page {
     private final Launcher launcher;
     private View root;
     private Ui ui;
-    private TextView summary, service, themeNote;
+    private TextView summary, service, themeNote, projNote, cpBtn, aaBtn;
     private LinearLayout themeRow;
     private String themeKey = "";
     private final List<int[]> rowIds = new ArrayList<int[]>();
@@ -103,6 +103,23 @@ final class VehiclePage extends Page {
         themeNote.setPadding(0, u.px(8), 0, 0);
         card.addView(themeNote);
         themeKey = "";
+        card.addView(u.gap(1, 16));
+        card.addView(u.caps("PHONE PROJECTION"));
+        card.addView(u.gap(1, 8));
+        LinearLayout pr = u.row();
+        cpBtn = u.button("Wireless CarPlay", false);
+        cpBtn.setOnClickListener(new View.OnClickListener() { public void onClick(View v) {
+            Integer cur = car.carplayWireless; car.controls.projection(Car.K_CARPLAY_WIRELESS, cur == null || cur == 0); } });
+        pr.addView(cpBtn);
+        pr.addView(u.gap(12, 1));
+        aaBtn = u.button("Android Auto", false);
+        aaBtn.setOnClickListener(new View.OnClickListener() { public void onClick(View v) {
+            Integer cur = car.androidAuto; car.controls.projection(Car.K_ANDROID_AUTO, cur == null || cur == 0); } });
+        pr.addView(aaBtn);
+        card.addView(pr);
+        projNote = u.text("", 15, Pal.FAINT, Draw.MED);
+        projNote.setPadding(0, u.px(8), 0, 0);
+        card.addView(projNote);
         LinearLayout.LayoutParams lp = new LinearLayout.LayoutParams(Ui.MATCH, Ui.WRAP);
         lp.bottomMargin = u.px(16);
         card.setLayoutParams(lp);
@@ -129,6 +146,20 @@ final class VehiclePage extends Page {
             themeRow.addView(b);
             themeRow.addView(ui.gap(12, 1));
         }
+    }
+
+    /** The two switches; Wired CarPlay is always on. The apps read them at start, so a change waits for a restart. */
+    private void showProjection() {
+        if (cpBtn == null) return;
+        Integer cp = car.carplayWireless, aa = car.androidAuto;
+        cpBtn.setText("Wireless CarPlay: " + (cp == null ? "—" : cp == 1 ? "On" : "Off"));
+        aaBtn.setText("Android Auto: " + (aa == null ? "—" : aa == 1 ? "On" : "Off"));
+        ui.lit(cpBtn, cp != null && cp == 1);
+        ui.lit(aaBtn, aa != null && aa == 1);
+        Controls c = car.controls;
+        String last = System.currentTimeMillis() - c.lastAt < 20000 && (c.last.startsWith("Wireless CarPlay") || c.last.startsWith("Android Auto")) ? c.last : null;
+        projNote.setText(last != null ? last : !c.enabled() ? "Turn controls on (Climate or Cabin tab) to change these. Wired CarPlay is always on."
+                : "Takes effect after the head unit restarts (car off, then on).");
     }
 
     private View group(String title, final String action, int[] ids) {
@@ -228,6 +259,7 @@ final class VehiclePage extends Page {
                     }
                 }
                 showThemes(themes, curTheme);
+                showProjection();
                 if (service != null) {
                     Integer s = car.serviceKm, o = car.overdueKm;
                     service.setText(o != null ? "Service overdue by " + o + " km"

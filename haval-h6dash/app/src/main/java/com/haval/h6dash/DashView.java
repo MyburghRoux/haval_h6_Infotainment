@@ -94,6 +94,9 @@ final class DashView extends View {
         float x = hb != null ? 1000 : 1200;
         x += d.chip(c, x, 24, src, dot) + 12;
         if (car.gearSel == 2) x += d.chip(c, x, 24, "Reverse", Pal.WARN) + 12;
+        // A red or amber cluster warning light (status lights such as cruise aren't counted); details on Cabin.
+        int warn = Car.warnings(car.telltales, 1);
+        if (warn > 0) x += d.chip(c, x, 24, warn == 1 ? "1 warning light" : warn + " warning lights", Car.warnings(car.telltales, 2) > 0 ? Pal.RED : Pal.WARN) + 12;
         double fsh = car.frontShare();
         if (!Double.isNaN(fsh)) {
             boolean four = fsh > 5 && fsh < 95;
