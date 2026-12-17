@@ -159,6 +159,89 @@ final class Car {
     /** Largest pitch / roll seen since the last "Set level here" (either direction). */
     volatile double maxPitch = Double.NaN, maxRoll = Double.NaN;
     volatile boolean tiltSensor, gpsFix;
+    /** GPS position (kept in memory; only the logbook, rounded, and the track recorder store it). */
+    volatile double lat = Double.NaN, lon = Double.NaN;
+    volatile long fixAt;
+
+    // ------------------------------------------------------------------ G-meter (2026-12-17)
+    /**
+     * The car's acceleration in g: along (speeding up positive) from the change in speed over the last
+     * second; across (turning right positive) from speed x how fast the GPS heading turns. Neither needs
+     * to know how the head unit's sensor is mounted.
+     */
+    volatile double gLon = Double.NaN, gLat = Double.NaN;
+    /** Peaks since Reset peaks: braking, speeding up, push to the left, push to the right (g). */
+    final double[] gPeak = new double[4];
+    private final double[] spV = new double[8];
+    private final long[] spT = new long[8];
+    private int spN;
+    private double lastBearing = Double.NaN;
+    private long lastBearingAt, latAt;
+
+    void gStep(long now, double v) {
+        if (Double.isNaN(v)) { gLon = Double.NaN; return; }
+        spV[spN % 8] = v; spT[spN % 8] = now; spN++;
+        int n = Math.min(spN, 8);
+        int oldest = -1;
+        for (int k = 0; k < n; k++) {
+            int i = (spN - 1 - k) % 8;
+            if (now - spT[i] >= 900 && now - spT[i] <= 2000) { oldest = i; break; }
+        }
+        if (oldest >= 0) {
+            double a = (v - spV[oldest]) / 3.6 / ((now - spT[oldest]) / 1000.0) / 9.81;
+            a = clamp(a, -1.5, 1.5);
+            gLon = Double.isNaN(gLon) ? a : gLon + 0.5 * (a - gLon);
+        }
+        if (now - latAt > 3000) gLat = v < 5 ? 0 : Double.NaN;
+        if (!Double.isNaN(gLon) && v > 3) {
+            gPeak[0] = Math.max(gPeak[0], -gLon); gPeak[1] = Math.max(gPeak[1], gLon);
+        }
+    }
+
+    /** On each GPS fix with a heading: turning rate x speed. */
+    void gTurn(long now, double bearing, double kmh) {
+        if (!Double.isNaN(lastBearing) && kmh > 10 && now - lastBearingAt < 3000 && now > lastBearingAt) {
+            double rate = Math.toRadians(wrap(bearing - lastBearing)) / ((now - lastBearingAt) / 1000.0);
+            double g = clamp(kmh / 3.6 * rate / 9.81, -1.5, 1.5);
+            gLat = Double.isNaN(gLat) ? g : gLat + 0.6 * (g - gLat);
+            latAt = now;
+            if (g < 0) gPeak[2] = Math.max(gPeak[2], -g); else gPeak[3] = Math.max(gPeak[3], g);
+        }
+        lastBearing = bearing; lastBearingAt = now;
+    }
+
+    // ------------------------------------------------------------------ engine start, tilt alarm (2026-12-17)
+    /** When the engine last started with the car standing (0: not this run), for the start-up card. */
+    volatile long engineOnAt;
+    private boolean engineWasOn;
+    static final String K_TILT_ALARM = "tilt.alarm", K_TILT_SOUND = "tilt.sound", K_PITCH_LIMIT = "tilt.pitch", K_ROLL_LIMIT = "tilt.roll";
+    static final int PITCH_DEF = 30, ROLL_DEF = 25, WARN_MARGIN = 5;
+    /** 0 fine, 1 getting close (within 5 degrees), 2 at or past the limit. */
+    volatile int tiltAlarm;
+    volatile String tiltAlarmText = "";
+    private int overTicks;
+
+    boolean tiltAlarmOn() { return prefs.getBoolean(K_TILT_ALARM, true); }
+    int pitchLimit() { return prefs.getInt(K_PITCH_LIMIT, PITCH_DEF); }
+    int rollLimit() { return prefs.getInt(K_ROLL_LIMIT, ROLL_DEF); }
+
+    /** Pitch or roll near or past the driver's limits, at crawling speeds, once level is known. */
+    void tiltAlarmStep() {
+        double p = pitch, r = roll, v = speedKmh;
+        if (!tiltAlarmOn() || !tiltSensor || !levelKnown() || Double.isNaN(p) || Double.isNaN(r) || (!Double.isNaN(v) && v > 40)) {
+            tiltAlarm = 0; overTicks = 0; return;
+        }
+        double ap = Math.abs(p), ar = Math.abs(r);
+        int pl = pitchLimit(), rl = rollLimit();
+        boolean over = ap >= pl || ar >= rl, near = ap >= pl - WARN_MARGIN || ar >= rl - WARN_MARGIN;
+        overTicks = over ? overTicks + 1 : 0;
+        int lvl = over && overTicks >= 2 ? 2 : near ? 1 : 0;   // past the limit for half a second
+        boolean rollWorse = ar / rl >= ap / pl;
+        tiltAlarmText = lvl == 0 ? "" : rollWorse
+                ? String.format(Locale.US, "ROLL %.0f° %s (limit %d°)", ar, r > 0 ? "left side down" : "right side down", rl)
+                : String.format(Locale.US, "PITCH %.0f° %s (limit %d°)", ap, p > 0 ? "nose up" : "nose down", pl);
+        tiltAlarm = lvl;
+    }
     /** GPS detail, read the same way the car's Engineering Mode does (gps provider + NMEA + GNSS status). */
     volatile boolean gpsProvider, gpsEnabled, altIsMsl, gpsDenied;
     volatile int satsUsed = -1, satsSeen = -1;
@@ -316,7 +399,7 @@ final class Car {
     }
 
     /** Start the peaks again (the driver's Reset button). */
-    void resetPeaks() { if (!demo) peaks.reset(System.currentTimeMillis()); }
+    void resetPeaks() { java.util.Arrays.fill(gPeak, 0); if (!demo) peaks.reset(System.currentTimeMillis()); }
     void resetSprintBest() {
         if (demo) return;
         sprint.resetBest();
@@ -489,7 +572,7 @@ final class Car {
             tick++;
             notifyUi();
             long dt = System.currentTimeMillis() - t0;
-            try { Thread.sleep(Math.max(60, 250 - dt)); } catch (InterruptedException e) { if (!running || g != gen) return; }
+            try { Thread.sleep(Math.max(60, (quiet ? 1000 : 250) - dt)); } catch (InterruptedException e) { if (!running || g != gen) return; }
         }
     }
 
@@ -500,7 +583,7 @@ final class Car {
     }
 
     private void readTick() {
-        boolean slow = tick % 4 == 0;      // ~1 Hz for slow-moving values
+        boolean slow = quiet || tick % 4 == 0;      // ~1 Hz for slow-moving values (the quiet car ticks once a second)
         CarBridge b = bridge;
         double sp = b.num(P_SPEED, 0);
         speedRaw = sp;
@@ -567,7 +650,7 @@ final class Car {
 
         // Values only some tabs show: once a second there, every 5 s elsewhere (trips, peaks and the
         // report still see them).
-        boolean every5 = tick % 20 == 0;
+        boolean every5 = tick % (quiet ? 5 : 20) == 0;
         boolean offRoad = every5 || tab == TAB_DRIVE || tab == TAB_TRAIL;
         if (offRoad) {
             diffFront = level(aptiv.live(F_DIFF_FRONT), 3); diffMid = level(aptiv.live(F_DIFF_MID), 3); diffRear = level(aptiv.live(F_DIFF_REAR), 3);
@@ -596,6 +679,18 @@ final class Car {
         if (every5 || tab == TAB_CLIMATE) readClimate();
         // Remember drive mode / automatic heating, once a drive (2026-12-17)
         if (slow) { try { Auto.tick(this); } catch (Throwable t) { Log.w(Pal.TAG, "auto: " + t); } }
+        long nowT = System.currentTimeMillis();
+        gStep(nowT, speedKmh);
+        tiltAlarmStep();
+        if (slow) {
+            boolean on = Auto.running(this);
+            if (on && !engineWasOn && !demo && (Double.isNaN(speedKmh) || speedKmh < 3)) engineOnAt = nowT;
+            engineWasOn = on;
+            // logbook and fuel costs, slow-puncture watch, track recorder (2026-12-17)
+            try { Logbook.get(ctx).step(this, nowT); } catch (Throwable t) { Log.w(Pal.TAG, "logbook: " + t); }
+            try { TyreWatch.get(ctx).step(this, nowT); } catch (Throwable t) { Log.w(Pal.TAG, "tyres: " + t); }
+            try { TrackRecorder.get(ctx).step(this, nowT); } catch (Throwable t) { Log.w(Pal.TAG, "track: " + t); }
+        }
         readSlots(true);
         readEngine();
         peaks.note(speedKmh, rpm, slot[4], slot[0], slot[1], slot[2]);
@@ -994,6 +1089,8 @@ final class Car {
         rpm = 2200 + 900 * Math.sin(t / 5.0);
         gearSel = 8; gearCur = 128;
         frontTq = 40 + 15 * Math.sin(t / 4.0); rearTq = 60 - 15 * Math.sin(t / 4.0);
+        gLon = 0.25 * Math.sin(t / 3.0); gLat = 0.35 * Math.sin(t / 4.3);
+        gPeak[0] = 0.62; gPeak[1] = 0.41; gPeak[2] = 0.55; gPeak[3] = 0.48;
         outsideC = 24; cabinC = 22.5; fuelPct = 64; rangeKm = 412; odoKm = 38412; ignition = 4;
         parkBrake = 0; night = 0; fuelLow = 0; diffFront = 0; diffMid = 0; diffRear = 0;
         baroKpa = 87.4; soc = 86; driveMode = 3; airflow = 1;
@@ -1175,6 +1272,8 @@ final class Car {
             // Prefer the sea-level figure from the NMEA GGA sentence when we have a recent one.
             if (l.hasAltitude() && System.currentTimeMillis() - ggaAltMs > 5000 && !Double.isNaN(sane(l.getAltitude(), -500, 9000))) { altM = l.getAltitude(); altIsMsl = false; }
             if (l.hasSpeed()) { gpsSpeedKmh = l.getSpeed() * 3.6; gpsSpeedAt = System.currentTimeMillis(); }
+            lat = l.getLatitude(); lon = l.getLongitude(); fixAt = System.currentTimeMillis();
+            if (l.hasBearing() && l.hasSpeed()) gTurn(fixAt, l.getBearing(), l.getSpeed() * 3.6);
             if (l.hasBearing() && l.hasSpeed() && l.getSpeed() > 1.5f) headingDeg = l.getBearing();
         }
         public void onStatusChanged(String p, int s, Bundle b) {}

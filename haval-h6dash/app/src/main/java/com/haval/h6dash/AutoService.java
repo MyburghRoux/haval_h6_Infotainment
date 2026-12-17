@@ -12,9 +12,10 @@ import android.os.Looper;
 import android.util.Log;
 
 /**
- * Runs the automations (Auto) when H6 Dash isn't on screen: for a few minutes after the head unit boots
- * or its screen comes on, and only if an automation is switched on. Reads and once-a-drive writes only;
- * it steps aside as soon as the H6 Dash screen opens.
+ * Keeps H6 Dash's background jobs going when its screen isn't open: the automations (Auto) at the start,
+ * and for the whole drive the logbook, fuel costs, slow-puncture watch and track recorder. It starts
+ * when the head unit boots or its screen comes on, runs while the engine is on (at least 4 minutes),
+ * and steps aside as soon as the H6 Dash screen opens. Reads, plus the automations' once-a-drive writes.
  */
 public class AutoService extends Service {
     static final long WINDOW_MS = 4 * 60 * 1000L, CHECK_MS = 2000;
@@ -34,7 +35,8 @@ public class AutoService extends Service {
         try { c.startService(new Intent(c, AutoService.class)); } catch (Throwable t) { Log.w(Pal.TAG, "auto service: " + t); }
     }
 
-    static boolean wanted(SharedPreferences p) { return Auto.modeOn(p) || Auto.heatOn(p); }
+    /** The logbook always wants every drive. */
+    static boolean wanted(SharedPreferences p) { return true; }
 
     @Override public int onStartCommand(Intent i, int flags, int id) {
         if (!registered) {
@@ -53,6 +55,7 @@ public class AutoService extends Service {
             Log.i(Pal.TAG, "auto service: watching the start (" + why + ")");
             car = new Car(this);
             car.startQuiet();
+            car.startSensors();   // GPS for the logbook and track
         }
         h.removeCallbacks(check);
         h.postDelayed(check, CHECK_MS);
@@ -60,13 +63,15 @@ public class AutoService extends Service {
 
     private final Runnable check = new Runnable() { public void run() {
         if (car == null) return;
-        if (screenUp || System.currentTimeMillis() > until) { stopCar(); return; }
+        if (screenUp || (System.currentTimeMillis() > until && !Auto.running(car))) { stopCar(); return; }
+        if (Auto.running(car)) until = Math.max(until, System.currentTimeMillis() + 60000);   // engine off: one more minute
         h.postDelayed(this, CHECK_MS);
     }};
 
     private void stopCar() {
         if (car == null) return;
         Log.i(Pal.TAG, "auto service: done" + (Auto.last.isEmpty() ? "" : " (" + Auto.last + ")"));
+        car.stopSensors();
         car.stop();
         car = null;
     }

@@ -250,6 +250,19 @@ final class Draw {
     }
 
     // ---------------------------------------------------------------- formatting
+    /** Word-wrapped left-aligned text; returns the y below the last line. */
+    float wrap(Canvas c, float x, float y, float w, String s, float size, int col, Typeface tf, float lh) {
+        String[] words = s.split(" ");
+        StringBuilder line = new StringBuilder();
+        for (String wd : words) {
+            String t = line.length() == 0 ? wd : line + " " + wd;
+            if (line.length() > 0 && width(t, size, tf) > w) { text(c, x, y, line.toString(), size, col, tf, L); y += lh; line.setLength(0); line.append(wd); }
+            else { line.setLength(0); line.append(t); }
+        }
+        if (line.length() > 0) { text(c, x, y, line.toString(), size, col, tf, L); y += lh; }
+        return y;
+    }
+
     static final String DASH = "—";
     static String f0(double v) { return Double.isNaN(v) ? DASH : String.valueOf(Math.round(v)); }
     static String f1(double v) { return Double.isNaN(v) ? DASH : String.format(java.util.Locale.US, "%.1f", v); }

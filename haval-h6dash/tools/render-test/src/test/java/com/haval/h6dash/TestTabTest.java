@@ -31,7 +31,7 @@ import static org.junit.Assert.*;
 @LooperMode(LooperMode.Mode.PAUSED)
 public class TestTabTest {
     static final String OUT = System.getProperty("out.dir", "/tmp/work/renders");
-    static final int TEST = 8;
+    static final int TEST = 10;
 
     @Before public void carOn() {
         android.car.Car.available = true;

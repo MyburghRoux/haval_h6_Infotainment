@@ -2,6 +2,7 @@ package com.haval.h6dash;
 
 import android.content.Context;
 import android.graphics.Canvas;
+import android.util.Log;
 import android.graphics.RadialGradient;
 import android.graphics.Paint;
 import android.graphics.Shader;
@@ -108,8 +109,33 @@ final class DashView extends View {
             modeX0 = x; modeX1 = x + w; modeShown = car.driveMode;
             x += w + 12;
         }
+        tiltBanner(c);
         d.text(c, 1720, 50, Double.isNaN(car.outsideC) ? "" : Math.round(car.outsideC) + "°C", 19, Pal.DIM, Draw.MED, Draw.R);
         d.text(c, 1872, 51, (android.text.format.DateFormat.is24HourFormat(getContext()) ? clock24 : clock12).format(new Date()), 24, Pal.TEXT, Draw.MED, Draw.R);
+    }
+
+    // ------------------------------------------------------------------ tilt alarm (2026-12-17)
+    private android.media.ToneGenerator tone;
+    private long lastBeep;
+
+    /** Over the header chips on every tab: amber near the driver's pitch/roll limit, red past it (with a beep). */
+    private void tiltBanner(Canvas c) {
+        int lvl = car.tiltAlarm;
+        if (lvl == 0) return;
+        boolean red = lvl == 2;
+        boolean blink = red && (System.currentTimeMillis() / 400) % 2 == 0;
+        d.rect(c, 330, 18, 1270, 48, 24, red ? (blink ? Pal.RED : Pal.WARN_ROW) : Pal.AMB_FILL);
+        d.rectS(c, 330, 18, 1270, 48, 24, 0, red ? Pal.RED : Pal.AMB, 2);
+        d.text(c, 965, 50, (red ? "TOO STEEP: " : "Getting steep: ") + car.tiltAlarmText, 20, red ? (blink ? Pal.BG : Pal.RED) : Pal.AMB2, Draw.BOLD, Draw.C);
+        long now = System.currentTimeMillis();
+        if (red && car.prefs.getBoolean(Car.K_TILT_SOUND, true) && now - lastBeep > 1500) {
+            lastBeep = now;
+            try {
+                if (tone == null) tone = new android.media.ToneGenerator(android.media.AudioManager.STREAM_NOTIFICATION, 100);
+                tone.startTone(android.media.ToneGenerator.TONE_PROP_BEEP2, 300);
+            } catch (Throwable t) { Log.w(Pal.TAG, "tilt beep: " + t); }
+        }
+        postInvalidateDelayed(200);   // keep blinking
     }
 
     private void tabBar(Canvas c) {
