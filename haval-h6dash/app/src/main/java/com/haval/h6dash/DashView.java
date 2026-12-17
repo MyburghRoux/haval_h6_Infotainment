@@ -65,6 +65,8 @@ final class DashView extends View {
     private float s = 1, ox, oy, downX, downY;
     private long downT;
     private int bgGen = -1;
+    /** The Trail camera's copy of the dashboard: no rail, so the car's picture shows to the screen edge. */
+    boolean cameraMode;
     /** Page indices per section, and the sub-tab last open in each. */
     private final int[][] secPages = new int[SECTIONS.length][];
     private final int[] secLast = new int[SECTIONS.length];
@@ -132,10 +134,11 @@ final class DashView extends View {
             c.translate(0, Pal.PTY);
             c.scale(Pal.PS, Pal.PS);
             try { p.draw(c, d, car); } catch (Throwable t) { android.util.Log.w(Pal.TAG, "draw " + p.name + ": " + t); }
+            if (p.animating()) postInvalidateDelayed(250);
             c.restore();
         }
         header(c);
-        rail(c);
+        if (!cameraMode) rail(c);
         c.restore();
     }
 
@@ -317,7 +320,7 @@ final class DashView extends View {
 
     /** A tap in design units (1920 x 720). */
     void tapAt(float x, float y) {
-        if (x >= Pal.RAIL_X) {
+        if (x >= Pal.RAIL_X && !cameraMode) {
             if (y < RAIL_Y0 - 4) { host.onHome(); return; }   // HAVAL: the car's home screen
             int i = (int) ((y - RAIL_Y0) / RAIL_STEP);
             if (i >= 0 && i < SECTIONS.length && secLast[i] >= 0) host.onTab(secLast[i]);

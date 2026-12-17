@@ -15,6 +15,8 @@ abstract class Page {
     /** True for pages built from views (camera, lists); false for canvas pages. */
     boolean hasView() { return false; }
     /** A button in the header, top right, for this tab (null: none), whether it is lit, and its tap. */
+    /** True while the page shows something that moves on its own (DashView keeps redrawing). */
+    boolean animating() { return false; }
     String headerButton() { return null; }
     boolean headerLit() { return false; }
     void headerTap() {}
