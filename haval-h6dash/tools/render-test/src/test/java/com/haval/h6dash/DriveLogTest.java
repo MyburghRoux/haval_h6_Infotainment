@@ -22,7 +22,7 @@ import static org.junit.Assert.*;
 
 /** A second-by-second CSV of what the car reported, for checking a drive afterwards. No position in it. */
 @RunWith(RobolectricTestRunner.class)
-@Config(sdk = 30, qualifiers = "w1920dp-h720dp-land-mdpi", manifest = Config.NONE)
+@Config(sdk = 30, qualifiers = "w1820dp-h720dp-land-mdpi", manifest = Config.NONE)
 @LooperMode(LooperMode.Mode.PAUSED)
 public class DriveLogTest {
 

@@ -18,7 +18,7 @@ import static org.junit.Assert.assertTrue;
 
 /** Rough software-render cost per tab (the car draws with the GPU, so this is an upper bound). */
 @RunWith(RobolectricTestRunner.class)
-@Config(sdk = 30, qualifiers = "w1920dp-h720dp-land-mdpi", manifest = Config.NONE)
+@Config(sdk = 30, qualifiers = "w1820dp-h720dp-land-mdpi", manifest = Config.NONE)
 @GraphicsMode(GraphicsMode.Mode.NATIVE)
 @LooperMode(LooperMode.Mode.PAUSED)
 public class PerfTest {
@@ -32,8 +32,8 @@ public class PerfTest {
         for (int tab = 0; tab < 7; tab++) {
             a.onTab(tab);
             View root = a.getWindow().getDecorView();
-            root.measure(View.MeasureSpec.makeMeasureSpec(1920, View.MeasureSpec.EXACTLY), View.MeasureSpec.makeMeasureSpec(720, View.MeasureSpec.EXACTLY));
-            root.layout(0, 0, 1920, 720);
+            root.measure(View.MeasureSpec.makeMeasureSpec(CarScreen.W, View.MeasureSpec.EXACTLY), View.MeasureSpec.makeMeasureSpec(720, View.MeasureSpec.EXACTLY));
+            root.layout(0, 0, CarScreen.W, 720);
             for (int k = 0; k < 5; k++) { Thread.sleep(50); ShadowLooper.idleMainLooper(); root.draw(c); }
             long t0 = System.nanoTime();
             int n = 30;

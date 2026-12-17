@@ -19,7 +19,7 @@ import java.io.File;
 import java.io.FileOutputStream;
 
 @RunWith(RobolectricTestRunner.class)
-@Config(sdk = 30, qualifiers = "w1920dp-h720dp-land-mdpi", manifest = Config.NONE)
+@Config(sdk = 30, qualifiers = "w1820dp-h720dp-land-mdpi", manifest = Config.NONE)
 @GraphicsMode(GraphicsMode.Mode.NATIVE)
 @LooperMode(LooperMode.Mode.PAUSED)
 public class RenderTest {
@@ -36,11 +36,11 @@ public class RenderTest {
             a.onTab(tab);
             for (int k = 0; k < 12; k++) { Thread.sleep(120); ShadowLooper.idleMainLooper(120, java.util.concurrent.TimeUnit.MILLISECONDS); }
             View root = a.getWindow().getDecorView();
-            root.measure(View.MeasureSpec.makeMeasureSpec(1920, View.MeasureSpec.EXACTLY), View.MeasureSpec.makeMeasureSpec(720, View.MeasureSpec.EXACTLY));
-            root.layout(0, 0, 1920, 720);
+            root.measure(View.MeasureSpec.makeMeasureSpec(CarScreen.W, View.MeasureSpec.EXACTLY), View.MeasureSpec.makeMeasureSpec(720, View.MeasureSpec.EXACTLY));
+            root.layout(0, 0, CarScreen.W, 720);
             ShadowLooper.idleMainLooper();
             Bitmap b = Bitmap.createBitmap(1920, 720, Bitmap.Config.ARGB_8888);
-            root.draw(new Canvas(b));
+            CarScreen.draw(root, b);
             try (FileOutputStream fo = new FileOutputStream(new File(OUT, prefix + "-" + tab + ".png"))) {
                 b.compress(Bitmap.CompressFormat.PNG, 100, fo);
             }

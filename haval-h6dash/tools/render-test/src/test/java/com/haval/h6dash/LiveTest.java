@@ -32,7 +32,7 @@ import static org.junit.Assert.*;
  * exact-class check, plus the Aptiv vendor functions. Then renders every tab.
  */
 @RunWith(RobolectricTestRunner.class)
-@Config(sdk = 30, qualifiers = "w1920dp-h720dp-land-mdpi", manifest = Config.NONE)
+@Config(sdk = 30, qualifiers = "w1820dp-h720dp-land-mdpi", manifest = Config.NONE)
 @GraphicsMode(GraphicsMode.Mode.NATIVE)
 @LooperMode(LooperMode.Mode.PAUSED)
 public class LiveTest {
@@ -174,14 +174,14 @@ public class LiveTest {
         for (int tab = 0; tab < 7; tab++) {
             a.onTab(tab);
             View root = a.getWindow().getDecorView();
-            root.measure(View.MeasureSpec.makeMeasureSpec(1920, View.MeasureSpec.EXACTLY), View.MeasureSpec.makeMeasureSpec(720, View.MeasureSpec.EXACTLY));
-            root.layout(0, 0, 1920, 720);
+            root.measure(View.MeasureSpec.makeMeasureSpec(CarScreen.W, View.MeasureSpec.EXACTLY), View.MeasureSpec.makeMeasureSpec(720, View.MeasureSpec.EXACTLY));
+            root.layout(0, 0, CarScreen.W, 720);
             pump(1500);
-            root.measure(View.MeasureSpec.makeMeasureSpec(1920, View.MeasureSpec.EXACTLY), View.MeasureSpec.makeMeasureSpec(720, View.MeasureSpec.EXACTLY));
-            root.layout(0, 0, 1920, 720);
+            root.measure(View.MeasureSpec.makeMeasureSpec(CarScreen.W, View.MeasureSpec.EXACTLY), View.MeasureSpec.makeMeasureSpec(720, View.MeasureSpec.EXACTLY));
+            root.layout(0, 0, CarScreen.W, 720);
             ShadowLooper.idleMainLooper();
             Bitmap b = Bitmap.createBitmap(1920, 720, Bitmap.Config.ARGB_8888);
-            root.draw(new Canvas(b));
+            CarScreen.draw(root, b);
             try (FileOutputStream fo = new FileOutputStream(new File(OUT, "live-" + tab + ".png"))) {
                 b.compress(Bitmap.CompressFormat.PNG, 100, fo);
             }
@@ -266,13 +266,13 @@ public class LiveTest {
         a.onTab(4);
         View root = a.getWindow().getDecorView();
         for (int k = 0; k < 2; k++) {
-            root.measure(View.MeasureSpec.makeMeasureSpec(1920, View.MeasureSpec.EXACTLY), View.MeasureSpec.makeMeasureSpec(720, View.MeasureSpec.EXACTLY));
-            root.layout(0, 0, 1920, 720);
+            root.measure(View.MeasureSpec.makeMeasureSpec(CarScreen.W, View.MeasureSpec.EXACTLY), View.MeasureSpec.makeMeasureSpec(720, View.MeasureSpec.EXACTLY));
+            root.layout(0, 0, CarScreen.W, 720);
             pump(1500);
         }
         ShadowLooper.idleMainLooper();
         Bitmap bm = Bitmap.createBitmap(1920, 720, Bitmap.Config.ARGB_8888);
-        root.draw(new Canvas(bm));
+        CarScreen.draw(root, bm);
         try (FileOutputStream fo = new FileOutputStream(new File(OUT, "live-states.png"))) { bm.compress(Bitmap.CompressFormat.PNG, 100, fo); }
         assertNotNull("row says why", findText(root, "not on this car"));
         ac.pause().stop().destroy();
@@ -295,10 +295,10 @@ public class LiveTest {
         assertEquals(4.8, car.roll, 0.5);
         assertEquals(10.0, car.maxPitch, 0.5);
         View root = a.getWindow().getDecorView();
-        root.measure(View.MeasureSpec.makeMeasureSpec(1920, View.MeasureSpec.EXACTLY), View.MeasureSpec.makeMeasureSpec(720, View.MeasureSpec.EXACTLY));
-        root.layout(0, 0, 1920, 720);
+        root.measure(View.MeasureSpec.makeMeasureSpec(CarScreen.W, View.MeasureSpec.EXACTLY), View.MeasureSpec.makeMeasureSpec(720, View.MeasureSpec.EXACTLY));
+        root.layout(0, 0, CarScreen.W, 720);
         Bitmap b = Bitmap.createBitmap(1920, 720, Bitmap.Config.ARGB_8888);
-        root.draw(new Canvas(b));
+        CarScreen.draw(root, b);
         new File(OUT).mkdirs();
         try (FileOutputStream fo = new FileOutputStream(new File(OUT, "live-tilt.png"))) { b.compress(Bitmap.CompressFormat.PNG, 100, fo); }
         Field pf = MainActivity.class.getDeclaredField("pages"); pf.setAccessible(true);
@@ -405,10 +405,10 @@ public class LiveTest {
         pump(300);
         assertTrue(car.climateSidesSwapped());
         View root = a.getWindow().getDecorView();
-        root.measure(View.MeasureSpec.makeMeasureSpec(1920, View.MeasureSpec.EXACTLY), View.MeasureSpec.makeMeasureSpec(720, View.MeasureSpec.EXACTLY));
-        root.layout(0, 0, 1920, 720);
+        root.measure(View.MeasureSpec.makeMeasureSpec(CarScreen.W, View.MeasureSpec.EXACTLY), View.MeasureSpec.makeMeasureSpec(720, View.MeasureSpec.EXACTLY));
+        root.layout(0, 0, CarScreen.W, 720);
         Bitmap bm = Bitmap.createBitmap(1920, 720, Bitmap.Config.ARGB_8888);
-        root.draw(new Canvas(bm));
+        CarScreen.draw(root, bm);
         try (FileOutputStream fo = new FileOutputStream(new File(OUT, "live-climate-swapped.png"))) { bm.compress(Bitmap.CompressFormat.PNG, 100, fo); }
         // "Yes" leaves it as it is; asking again and swapping puts it back
         a.askClimateSides(); pump(300);

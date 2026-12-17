@@ -26,7 +26,7 @@ import static org.junit.Assert.*;
 
 /** Taps, tab switches, lifecycle churn and demo toggles must never crash or log a draw/UI error. */
 @RunWith(RobolectricTestRunner.class)
-@Config(sdk = 30, qualifiers = "w1920dp-h720dp-land-mdpi", manifest = Config.NONE)
+@Config(sdk = 30, qualifiers = "w1820dp-h720dp-land-mdpi", manifest = Config.NONE)
 @GraphicsMode(GraphicsMode.Mode.NATIVE)
 @LooperMode(LooperMode.Mode.PAUSED)
 public class InteractionTest {
@@ -37,14 +37,18 @@ public class InteractionTest {
 
     private static void layoutAndDraw(MainActivity a) {
         View root = a.getWindow().getDecorView();
-        root.measure(View.MeasureSpec.makeMeasureSpec(1920, View.MeasureSpec.EXACTLY), View.MeasureSpec.makeMeasureSpec(720, View.MeasureSpec.EXACTLY));
-        root.layout(0, 0, 1920, 720);
+        root.measure(View.MeasureSpec.makeMeasureSpec(CarScreen.W, View.MeasureSpec.EXACTLY), View.MeasureSpec.makeMeasureSpec(720, View.MeasureSpec.EXACTLY));
+        root.layout(0, 0, CarScreen.W, 720);
         ShadowLooper.idleMainLooper();
         Bitmap b = Bitmap.createBitmap(1920, 720, Bitmap.Config.ARGB_8888);
-        root.draw(new Canvas(b));
+        CarScreen.draw(root, b);
     }
 
+    /** x, y in the 1920 x 720 design; scaled into the car's 1820-wide window as DashView does. */
     private static void tap(View v, float x, float y) {
+        float k = Math.min(v.getWidth() / Pal.W, v.getHeight() / Pal.H);
+        x = x * k + (v.getWidth() - Pal.W * k) / 2;
+        y = y * k + (v.getHeight() - Pal.H * k) / 2;
         long t = SystemClock.uptimeMillis();
         MotionEvent d = MotionEvent.obtain(t, t, MotionEvent.ACTION_DOWN, x, y, 0);
         MotionEvent u = MotionEvent.obtain(t, t + 50, MotionEvent.ACTION_UP, x, y, 0);

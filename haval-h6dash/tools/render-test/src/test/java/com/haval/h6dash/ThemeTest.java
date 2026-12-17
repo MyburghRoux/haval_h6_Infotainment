@@ -27,7 +27,7 @@ import static org.junit.Assert.*;
 
 /** Night look: follows the car's night flag with a short wait each way, or the driver's choice. */
 @RunWith(RobolectricTestRunner.class)
-@Config(sdk = 30, qualifiers = "w1920dp-h720dp-land-mdpi", manifest = Config.NONE)
+@Config(sdk = 30, qualifiers = "w1820dp-h720dp-land-mdpi", manifest = Config.NONE)
 @GraphicsMode(GraphicsMode.Mode.NATIVE)
 @LooperMode(LooperMode.Mode.PAUSED)
 public class ThemeTest {
@@ -74,11 +74,11 @@ public class ThemeTest {
 
     private static void shoot(MainActivity a, String name) throws Exception {
         View root = a.getWindow().getDecorView();
-        root.measure(View.MeasureSpec.makeMeasureSpec(1920, View.MeasureSpec.EXACTLY), View.MeasureSpec.makeMeasureSpec(720, View.MeasureSpec.EXACTLY));
-        root.layout(0, 0, 1920, 720);
+        root.measure(View.MeasureSpec.makeMeasureSpec(CarScreen.W, View.MeasureSpec.EXACTLY), View.MeasureSpec.makeMeasureSpec(720, View.MeasureSpec.EXACTLY));
+        root.layout(0, 0, CarScreen.W, 720);
         ShadowLooper.idleMainLooper();
         Bitmap b = Bitmap.createBitmap(1920, 720, Bitmap.Config.ARGB_8888);
-        root.draw(new Canvas(b));
+        CarScreen.draw(root, b);
         if (name != null) try (FileOutputStream fo = new FileOutputStream(new File(OUT, name))) { b.compress(Bitmap.CompressFormat.PNG, 100, fo); }
         lastShot = b;
     }
@@ -141,7 +141,7 @@ public class ThemeTest {
             a.onTab(tab);
             pump(1200);
             shoot(a, "night-" + tab + ".png");
-            int px = lastShot.getPixel(4, 700);
+            int px = lastShot.getPixel(CarScreen.X0 + 4, 700);
             assertEquals("tab " + tab + ": black edge", 0, (px & 0xFFFFFF) > 0x101010 ? 1 : 0);
         }
         // a view page rebuilt in the day look when the headlights go off
@@ -153,7 +153,7 @@ public class ThemeTest {
         assertFalse("light again", Pal.night);
         pump(600);
         shoot(a, null);
-        assertTrue("day background", (lastShot.getPixel(4, 700) & 0xFFFFFF) > 0x080808);
+        assertTrue("day background", (lastShot.getPixel(CarScreen.X0 + 4, 700) & 0xFFFFFF) > 0x080808);
         ac.pause().stop().destroy();
     }
 
