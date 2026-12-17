@@ -137,6 +137,9 @@ public class MainActivity extends Activity implements DashView.Host {
     @Override protected void onStart() { super.onStart(); car.start(); }
     @Override protected void onStop() { super.onStop(); car.stop(); }
 
+    private PopupGuard popupGuard;
+    private PopupGuard popupGuard() { if (popupGuard == null) popupGuard = new PopupGuard(this, car.prefs); return popupGuard; }
+
     @Override protected void onDestroy() {
         ui.removeCallbacksAndMessages(null);
         if (trailCam != null) trailCam.close("app closed");
@@ -147,6 +150,7 @@ public class MainActivity extends Activity implements DashView.Host {
     @Override protected void onResume() {
         super.onResume();
         resumed = true;
+        if (!car.demo) popupGuard().engage();
         immersive();
         car.startSensors();
         if (current >= 0) pages.get(current).onShow();
@@ -156,6 +160,7 @@ public class MainActivity extends Activity implements DashView.Host {
         super.onPause();
         if (trailCam != null) trailCam.close("app left");
         resumed = false;
+        popupGuard().release();
         car.stopSensors();
         if (current >= 0) pages.get(current).onHide();   // closes any camera preview
     }

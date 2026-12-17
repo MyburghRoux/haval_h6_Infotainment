@@ -256,15 +256,11 @@ final class Car {
     }
 
     // ---- vendor properties decoded from aptiv.support.car with baksmali (2026-12-17); bytes are little-endian.
-    static final int P_V_FUEL = 0x21701819, P_V_SERVICE = 0x2170181c, P_V_OVERDUE = 0x2170181d,
-            P_V_GEARBOX = 0x2170387a, P_V_OIL = 0x21703879, P_V_TORQUE = 0x21703876;
+    static final int P_V_FUEL = 0x21701819, P_V_SERVICE = 0x2170181c, P_V_OVERDUE = 0x2170181d;
     /** Litres from the head unit (int x 1e-6), NaN when absent. */
     volatile double headFuelL = Double.NaN;
     /** Service due in km, and km past due; null when the car doesn't say. */
     volatile Integer serviceKm, overdueKm;
-    /** Gearbox oil, from the first byte minus 40: the usual GWM offset, not yet checked against the car. */
-    volatile double gearboxC = Double.NaN;
-    private String lastVendorRaw = "";
 
     static long le(byte[] b, int n) {
         if (b == null || b.length == 0) return Long.MIN_VALUE;
@@ -280,24 +276,16 @@ final class Car {
     }
     private byte[] bytes(int id) { Object o = bridge.get(id, 0); return o instanceof byte[] ? (byte[]) o : null; }
 
-    /** Every 5 s: fuel, service distance, gearbox oil. The unchecked ones are logged raw when they change. */
+    /** Every 5 s: fuel and service distance. (Aptiv's "gearbox/engine oil" getters read RE300 hybrid frames: not on this car.) */
     void readVendorProps() {
-        if (demo) { headFuelL = 16.0; serviceKm = 14146; gearboxC = 68; return; }
-        byte[] f = bytes(P_V_FUEL), sv = bytes(P_V_SERVICE), od = bytes(P_V_OVERDUE), g = bytes(P_V_GEARBOX), o = bytes(P_V_OIL), t = bytes(P_V_TORQUE);
+        if (demo) { headFuelL = 16.0; serviceKm = 14146; return; }
+        byte[] f = bytes(P_V_FUEL), sv = bytes(P_V_SERVICE), od = bytes(P_V_OVERDUE);
         headFuelL = fuelLitres(le(f, 4));
         long s = le(sv, 4), d = le(od, 4);
         serviceKm = s < 0 || s > 100000 ? null : Integer.valueOf((int) s);
         overdueKm = d <= 0 || d > 100000 ? null : Integer.valueOf((int) d);
-        gearboxC = gearboxTemp(g);
-        String raw = "gearbox " + hex(g) + " oil " + hex(o) + " torque " + hex(t) + " overdue " + hex(od);
-        if (!raw.equals(lastVendorRaw)) { lastVendorRaw = raw; Log.i(Pal.TAG, "vendor raw: " + raw + " rpm " + Math.round(rpm)); }
     }
     static double fuelLitres(long raw) { return raw == Long.MIN_VALUE || raw <= 0 ? Double.NaN : sane(raw * 1e-6, 0.5, 200); }
-    /** 0 means no reading (engine off); otherwise the first byte minus 40. */
-    static double gearboxTemp(byte[] g) {
-        if (g == null || g.length == 0 || (g[0] & 0xFF) == 0 || (g[0] & 0xFF) == 0xFF) return Double.NaN;
-        return sane((g[0] & 0xFF) - 40, -40, 160);
-    }
 
     volatile double tankL = 61;            // litres; INFO_FUEL_CAPACITY when the car gives it
     volatile boolean tankAssumed = true;   // true: the 61 L of a 2021 H6, not read from the car
@@ -648,9 +636,6 @@ final class Car {
                 oilObd = !Double.isNaN(v);
                 if (oilObd) slotMapped[i] = true;
                 else v = sane(bridge.num(P_OIL, 0), -40, 180);
-            } else if (i == 3) {
-                v = gearboxC;                                        // vendor gearbox oil, estimated scale
-                if (!Double.isNaN(v)) slotMapped[i] = true;
             } else {
                 v = Double.NaN;
             }

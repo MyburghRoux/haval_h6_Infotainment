@@ -20,11 +20,6 @@ public class VendorPropsTest {
         assertTrue(Double.isNaN(Car.fuelLitres(Car.le(new byte[0], 4))));
     }
 
-    @Test public void gearboxEmptyWithEngineOff() {
-        assertTrue(Double.isNaN(Car.gearboxTemp(hex("0000"))));
-        assertEquals(70, Car.gearboxTemp(hex("6e00")), 1e-9);
-    }
-
     @Test public void espOnlyTheExpertModeValues() {
         for (int v = 0; v <= 2; v++) assertTrue(Controls.allowedSetting(Car.F_ESP_MODE, v));
         assertFalse(Controls.allowedSetting(Car.F_ESP_MODE, 3));

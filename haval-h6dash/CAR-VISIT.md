@@ -78,3 +78,4 @@ before the session. Controls can be turned off on the Climate tab at any time.
 - ESP: Traction off, then All on (All off needs two taps). Check the dash ESP light matches.
 - After the drive: `adb logcat -d | grep "vendor raw"` to get the gearbox / oil / torque bytes and confirm their scaling.
 - Expert Mode: press the console's Expert key, Confirm the car's warning. Drive panel should say "Expert Mode on" and list the three presets as saved in the car. Tap a preset: drive mode, steering and ESP change, and the car's Expert Mode screen shows the same preset picked. ESP buttons only work while Expert Mode is on. "Edit presets in car" opens the car's screen.
+- A/C popup: open H6 Dash, press a physical A/C button. The car's climate screen should NOT appear. Then go to the home screen and press it again: the car behaves as before. `adb logcat -s H6Dash | grep "popup guard"` shows on/off with the value it put back.
