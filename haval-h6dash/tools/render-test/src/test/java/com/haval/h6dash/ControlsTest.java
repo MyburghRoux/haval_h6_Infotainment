@@ -105,7 +105,7 @@ public class ControlsTest {
         assertTrue(AptivCarHvacFunction.SENT.isEmpty());
 
         // a refused call never reaches the car, even with controls on
-        p.tap(1200, 574);
+        p.tap(1200, 688);
         assertTrue(car.controls.enabled());
         car.controls.toggle("Drive mode", Car.F_DRIVE_MODE, true);
         assertTrue(car.controls.last, car.controls.last.contains("not allowed"));
@@ -139,7 +139,7 @@ public class ControlsTest {
         assertTrue(AptivCarHvacFunction.SENT.toString(), AptivCarHvacFunction.SENT.contains("value 38=205"));
         assertEquals(1, car.controls.lastOk);
         // air direction: face and feet -> feet
-        p.tap(1200, 440);
+        p.tap(960, 550);     // the "feet" picture
         waitDone(car);
         assertTrue(AptivCarHvacFunction.SENT.contains("value 19=2"));
         // driver seat heat: level 2 -> tap the third bar -> 3; tap it again -> off
@@ -184,7 +184,7 @@ public class ControlsTest {
         car.demo = false;
 
         // off again: kept across restarts
-        p.tap(1200, 574);
+        p.tap(1200, 688);
         assertFalse(car.controls.enabled());
         assertFalse(new Car(a).controls.enabled());
         ac.pause().stop().destroy();
@@ -206,7 +206,7 @@ public class ControlsTest {
         assertEquals("OFFROAD", car.modeName(10));
         car.controls.verifyMs = 1500;
         render(a, null);
-        assertTrue("mode button opens the panel", p.tap(1660, 556));
+        assertTrue("mode button opens the panel", p.tap(1660, 670));
         render(a, "live-drive-settings.png");
         // controls off: nothing sent
         p.tap(390, 250);

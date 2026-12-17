@@ -32,8 +32,15 @@ import java.util.List;
 final class TrailCamera {
     static final int LEFT = 3, RIGHT = 4;          // the car's 2D view numbers
     static final int TYPE_SECURE_SYSTEM_OVERLAY = 2015;
-    /** The see-through part of the Trail tab's camera card, in dashboard design units (right side). */
-    static final RectF VIDEO = new RectF(890, 134, 1862, 606);
+    /**
+     * The see-through part of the Trail tab's camera card, in dashboard design units (right side,
+     * the same screen pixels as the car's picture; stops short of the navigation rail).
+     */
+    static final RectF VIDEO = new RectF(890, 134, 1790, 606);
+    /** VIDEO in page units (pages are drawn scaled and shifted under the header). */
+    static RectF videoInPage() {
+        return new RectF(VIDEO.left / Pal.PS, (VIDEO.top - Pal.PTY) / Pal.PS, VIDEO.right / Pal.PS, (VIDEO.bottom - Pal.PTY) / Pal.PS);
+    }
 
     interface Host {
         /** Screen rect of the app's dashboard view, so the copy lands on exactly the same pixels. */

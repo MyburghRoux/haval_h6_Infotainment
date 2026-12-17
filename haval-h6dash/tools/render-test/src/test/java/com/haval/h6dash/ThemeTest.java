@@ -205,8 +205,8 @@ public class ThemeTest {
         }
         assertNotNull(dv);
         long t0 = android.os.SystemClock.uptimeMillis();
-        dv.dispatchTouchEvent(android.view.MotionEvent.obtain(t0, t0, android.view.MotionEvent.ACTION_DOWN, 1830, 44, 0));
-        dv.dispatchTouchEvent(android.view.MotionEvent.obtain(t0, t0 + 50, android.view.MotionEvent.ACTION_UP, 1830, 44, 0));
+        dv.dispatchTouchEvent(android.view.MotionEvent.obtain(t0, t0, android.view.MotionEvent.ACTION_DOWN, 60, 44, 0));
+        dv.dispatchTouchEvent(android.view.MotionEvent.obtain(t0, t0 + 50, android.view.MotionEvent.ACTION_UP, 60, 44, 0));
         pump(300);
         android.app.AlertDialog d = (android.app.AlertDialog) org.robolectric.shadows.ShadowAlertDialog.getLatestAlertDialog();
         assertTrue(d.isShowing());

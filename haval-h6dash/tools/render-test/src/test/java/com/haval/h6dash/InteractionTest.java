@@ -125,12 +125,17 @@ public class InteractionTest {
 
         for (int round = 0; round < 2; round++) {
             for (int tab = 0; tab < 11; tab++) {   // Drive, Trip, Trail, Climate, Vehicle, All data, Perf, Cabin, Off-road, Log, Test
-                // switch with a real tap on the tab bar
-                tap(dash, 40 + 1840f / 11 * (tab + 0.5f), 672);
+                // switch with real taps: the section on the rail, then its sub-tab in the header
+                DashView dv = (DashView) dash;
+                float[] r = DashView.railItem(dv.sectionOf(tab));
+                tap(dash, r[0], r[1]);
                 idle(4);
                 layoutAndDraw(a);
+                float[] st = dv.subTab(tab);
+                if (st != null) { tap(dash, st[0], st[1]); idle(4); layoutAndDraw(a); }
+                assertEquals("tab " + tab + " reached through the rail", tab, a.currentTab());
                 // tap a grid over the content area (canvas pages handle it; view pages ignore it)
-                for (float y = 100; y < 620; y += 65) for (float x = 60; x < 1880; x += 120) tap(dash, x, y);
+                for (float y = 100; y < 710; y += 65) for (float x = 60; x < 1800; x += 120) tap(dash, x, y);
                 if (tab == 5) exerciseList(a);
                 // press every clickable view on view pages, except ones that launch other apps
                 List<View> clicks = new ArrayList<View>();
@@ -168,7 +173,7 @@ public class InteractionTest {
         idle(4);
         layoutAndDraw(a);
         View dash = ((ViewGroup) ((ViewGroup) a.findViewById(android.R.id.content)).getChildAt(0)).getChildAt(0);
-        tap(dash, 90, 44);
+        tap(dash, 1864, 44);   // HAVAL at the top of the rail
         idle(1);
         Intent next = ((org.robolectric.shadows.ShadowActivity) org.robolectric.shadow.api.Shadow.extract(a)).getNextStartedActivity();
         assertNotNull("home intent", next);

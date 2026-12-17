@@ -28,6 +28,7 @@ public class MainActivity extends Activity implements DashView.Host {
     StartCard startCard;
     private final List<Page> pages = new ArrayList<Page>();
     private int current = -1;
+    int currentTab() { return current; }
     private float scale = 1, ox, oy;
     private final Handler ui = new Handler(Looper.getMainLooper());
     private boolean resumed;
@@ -320,9 +321,11 @@ public class MainActivity extends Activity implements DashView.Host {
 
     @Override public void onScale(float s, float ox, float oy) {
         scale = s; this.ox = ox; this.oy = oy;
-        FrameLayout.LayoutParams lp = new FrameLayout.LayoutParams(Math.round((Pal.CX1 - Pal.CX0) * s), Math.round((Pal.CY1 - Pal.CY0) * s));
-        lp.leftMargin = Math.round(ox + Pal.CX0 * s);
-        lp.topMargin = Math.round(oy + Pal.CY0 * s);
+        // view pages fill the same frame the canvas pages are fitted into (left of the rail, under the header)
+        float k = Pal.PS * s;
+        FrameLayout.LayoutParams lp = new FrameLayout.LayoutParams(Math.round((Pal.CX1 - Pal.CX0) * k), Math.round((Pal.CY1 - Pal.CY0) * k));
+        lp.leftMargin = Math.round(ox + Pal.CX0 * k);
+        lp.topMargin = Math.round(oy + (Pal.PTY + Pal.CY0 * Pal.PS) * s);
         host.setLayoutParams(lp);
         if (current >= 0) mountView(pages.get(current));
     }

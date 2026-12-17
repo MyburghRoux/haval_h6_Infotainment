@@ -32,7 +32,7 @@ final class TrailPage extends Page {
             zeroedAt = System.currentTimeMillis();
             return true;
         }
-        if (cam != null && cam.on() && x >= 872 && x <= 1880 && y >= 80 && y <= 624) {
+        if (cam != null && cam.on() && x >= 872 && x <= 1880 && y >= 80 && y <= Pal.CY1) {
             cam.pick(x < 1376 ? TrailCamera.LEFT : TrailCamera.RIGHT);
             return true;
         }
@@ -47,7 +47,7 @@ final class TrailPage extends Page {
     }
 
     @Override void draw(Canvas c, Draw d, Car car) {
-        float top = 80, bot = 624;
+        float top = 80, bot = Pal.CY1;
         boolean justZeroed = System.currentTimeMillis() - zeroedAt < 1500;
         // Right-hand drive: incline on the driver's side (right), the rest shifted left.
         // Camera on: the camera takes the right (where the car's 360 picture is), incline and terrain the left.
@@ -133,7 +133,7 @@ final class TrailPage extends Page {
         d.card(c, 456, top, 1008, bot - top, "TYRES & DRIVELINE", note.isEmpty() ? null : note, 0);
         double fsh = car.frontShare();
         boolean known = !Double.isNaN(fsh);
-        float cx = 960, cy = 344;
+        float cx = 960, cy = (top + bot) / 2 - 24;
         d.carTop(c, cx, cy, 470, 190, known ? fsh / 100 : Double.NaN, known ? 1 - fsh / 100 : Double.NaN, wheels);
         String[] k = {"FL", "FR", "RL", "RR"};
         float ww = 470 * 0.13f;
@@ -151,24 +151,26 @@ final class TrailPage extends Page {
             float w = d.text(c, bx + 16, by + 78, car.tyreText(i), 42, Double.isNaN(pr) ? (car.tyreRaw(i) ? Pal.DIM : Pal.FAINT) : warn ? Pal.WARN2 : Pal.TEXT, Draw.REG, Draw.L);
             d.text(c, bx + 22 + w, by + 78, car.tyreRaw(i) ? "raw" : "bar", 15, Pal.DIM, Draw.MED, Draw.L);
         }
-        d.text(c, 480, 592, "REAR " + (known ? Math.round(100 - fsh) + "%" : Draw.DASH), 14, Pal.BLUE, Draw.MED, Draw.L, 2);
-        d.text(c, 1440, 592, "FRONT " + (known ? Math.round(fsh) + "%" : Draw.DASH), 14, Pal.AMB, Draw.MED, Draw.R, 2);
+        d.text(c, 480, bot - 32, "REAR " + (known ? Math.round(100 - fsh) + "%" : Draw.DASH), 14, Pal.BLUE, Draw.MED, Draw.L, 2);
+        d.text(c, 1440, bot - 32, "FRONT " + (known ? Math.round(fsh) + "%" : Draw.DASH), 14, Pal.AMB, Draw.MED, Draw.R, 2);
         float bx = 600, bw = 720;
-        d.rect(c, bx, 582, bw, 10, 5, Pal.TRACK);
+        d.rect(c, bx, bot - 42, bw, 10, 5, Pal.TRACK);
         if (known) {
             float rw = (float) (bw * (100 - fsh) / 100);
-            if (rw > 0) d.rect(c, bx, 582, Math.max(10, rw), 10, 5, Pal.BLUE);
-            if (bw - rw - 3 > 0) d.rect(c, bx + rw + 3, 582, Math.max(10, bw - rw - 3), 10, 5, Pal.AMB);
+            if (rw > 0) d.rect(c, bx, bot - 42, Math.max(10, rw), 10, 5, Pal.BLUE);
+            if (bw - rw - 3 > 0) d.rect(c, bx + rw + 3, bot - 42, Math.max(10, bw - rw - 3), 10, 5, Pal.AMB);
         }
 
     }
 
     /** Camera on: the camera card on the right, see-through at VIDEO so the car's 360 picture shows. */
+    private final android.graphics.RectF videoRect = TrailCamera.videoInPage();
+
     private void camera(Canvas c, Draw d, float top, float bot) {
         boolean left = cam.view == TrailCamera.LEFT;
         d.card(c, 872, top, 1008, bot - top, left ? "LEFT CAMERA" : "RIGHT CAMERA", "tap the " + (left ? "right" : "left") + " half for the " + (left ? "right" : "left") + " camera", Pal.AMB);
         // clear to transparent: the camera window shows its video through here
-        c.drawRect(TrailCamera.VIDEO, CLEAR);
+        c.drawRect(videoRect, CLEAR);
     }
 
     private void dashed(Canvas c, Draw d, float x1, float y1, float x2, float y2) {

@@ -10,7 +10,7 @@ import android.graphics.RectF;
  * buttons only say so. Open all and Close all take a second tap within a few seconds.
  */
 final class CabinPage extends Page {
-    static final float TOP = 80, BOT = 624;
+    static final float TOP = 80, BOT = Pal.CY1;
     static final long CONFIRM_MS = 5000;
 
     private final Car car;

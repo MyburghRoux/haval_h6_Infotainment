@@ -61,11 +61,12 @@ final class OffRoadPage extends Page {
     }
 
     @Override void draw(Canvas c, Draw d, Car car) {
-        float top = 80, bot = 624;
-        airDown(c, d, 40, top, 860, bot - top);
-        track(c, d, 916, top, 480, bot - top);
-        tilt(c, d, 1412, top, 468, 262);
-        watch(c, d, 1412, top + 278, 468, bot - top - 278);
+        float top = 80, bot = Pal.CY1;
+        // Right-hand drive: air down (the hands-on part) on the driver's side.
+        airDown(c, d, 1020, top, 860, bot - top);
+        track(c, d, 524, top, 480, bot - top);
+        tilt(c, d, 40, top, 468, 300);
+        watch(c, d, 40, top + 316, 468, bot - top - 316);
     }
 
     // ------------------------------------------------------------------ air down / pump up
@@ -119,6 +120,8 @@ final class OffRoadPage extends Page {
             d.rect(c, cx, cy, cw, 120, 14, ok ? Pal.AMB_FILL : Pal.CARD2);
             d.rectS(c, cx, cy, cw, 120, 14, 0, ok ? Pal.GREEN : Pal.EDGE, ok ? 2 : 1);
             d.text(c, cx + 16, cy + 28, nm[i], 13, Pal.DIM, Draw.MED, Draw.L, 2);
+            // tyre temperature beside the name, as on the cluster's tyre page (warm tyres read high)
+            if (!Double.isNaN(car.tyreC[i])) d.text(c, cx + cw - 16, cy + 28, Math.round(car.tyreC[i]) + " °C", 15, Pal.SILVER, Draw.MED, Draw.R);
             d.text(c, cx + 16, cy + 74, Double.isNaN(v) ? Draw.DASH : String.format(Locale.US, "%.2f", v), 36, ok ? Pal.GREEN : Pal.TEXT, Draw.REG, Draw.L);
             String what = Double.isNaN(v) ? "" : n == 0 ? "at target" : String.format(Locale.US, n > 0 ? "let out %.2f" : "pump %.2f", Math.abs(v - t));
             d.text(c, cx + cw - 16, cy + 74, what, 18, ok ? Pal.GREEN : n > 0 ? Pal.AMB2 : Pal.WARN, Draw.MED, Draw.R);
