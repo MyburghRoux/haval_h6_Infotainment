@@ -146,7 +146,9 @@ public class MainActivity extends Activity implements DashView.Host {
     }};
 
     @Override protected void onStart() { super.onStart(); AutoService.screenUp = true; car.start(); AutoService.kick(this); }
-    @Override protected void onStop() { super.onStop(); car.stop(); AutoService.screenUp = false; }
+    // Leaving the screen mid-drive (maps, CarPlay): the background service takes over the logbook, track
+    // and puncture watch for the rest of the drive. Before, they stopped until the screen came back.
+    @Override protected void onStop() { super.onStop(); car.stop(); AutoService.screenUp = false; AutoService.kick(this); }
 
     private PopupGuard popupGuard;
     private PopupGuard popupGuard() { if (popupGuard == null) popupGuard = new PopupGuard(this, car.prefs); return popupGuard; }

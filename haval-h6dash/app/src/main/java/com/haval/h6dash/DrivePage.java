@@ -45,7 +45,7 @@ final class DrivePage extends Page {
                 long now = System.currentTimeMillis();
                 if (Car.ESP[i] == 2 && now - espArmed > ESP_CONFIRM_MS) { espArmed = now; return true; }   // first tap only arms it
                 espArmed = 0;
-                k.setting("Stability control " + Car.ESP_NAMES[i].toLowerCase(), Car.F_ESP_MODE, Car.ESP[i]);
+                k.setting("Stability control " + Car.ESP_NAMES[i].toLowerCase(java.util.Locale.ROOT), Car.F_ESP_MODE, Car.ESP[i]);
                 return true;
             }
         espArmed = 0;

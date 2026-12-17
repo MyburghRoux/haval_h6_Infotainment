@@ -240,7 +240,7 @@ final class VehiclePage extends Page {
     private View group(String title, final String action, int[] ids) {
         LinearLayout card = ui.card(null);
         LinearLayout head = ui.row();
-        TextView t = ui.caps(title.toUpperCase());
+        TextView t = ui.caps(title.toUpperCase(java.util.Locale.ROOT));
         head.addView(t, new LinearLayout.LayoutParams(0, Ui.WRAP, 1f));
         TextView open = ui.button("Open in car", false);
         open.setTextSize(android.util.TypedValue.COMPLEX_UNIT_PX, ui.px(15));
@@ -273,7 +273,7 @@ final class VehiclePage extends Page {
         if (n == null) return "Function " + id;
         n = n.replaceFirst("^FUNCTION_(LIGHT|DRIVING|SEAT|INTELLIGENT|HUD|COMFORT|RE300|OFFROAD|INFORMATION)_", "");
         n = n.replace("_ONOFF", "").replace("_SWITCH", "").replace("BRIGNTNESS", "BRIGHTNESS");
-        n = n.replace("HIGH_WAY", "HIGHWAY").replace('_', ' ').toLowerCase();
+        n = n.replace("HIGH_WAY", "HIGHWAY").replace('_', ' ').toLowerCase(java.util.Locale.ROOT);
         n = n.replace(" eps ", " EPS ").replace("hud", "HUD").replace(" dst", " DST").replace("re300", "RE300");
         if (n.startsWith("eps")) n = "EPS" + n.substring(3);
         return Character.toUpperCase(n.charAt(0)) + n.substring(1);
