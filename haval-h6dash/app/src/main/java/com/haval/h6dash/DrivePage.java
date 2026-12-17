@@ -146,7 +146,7 @@ final class DrivePage extends Page {
         d.text(c, gx, gy + 58, "km/h", 20, Pal.DIM, Draw.MED, Draw.C, 2);
         d.rect(c, gx - 36, gy + 80, 72, 42, 12, Pal.AMB_FILL);
         d.rectS(c, gx - 36, gy + 80, 72, 42, 12, 0, Pal.AMB, 1);
-        d.textFit(c, gx, gy + 109, Car.gearText(car.gearSel, car.gearCur), 22, 60, Pal.AMB2, Draw.MED, Draw.C);
+        d.textFit(c, gx, gy + 109, car.gearLabel(), 22, 60, Pal.AMB2, Draw.MED, Draw.C);
         d.text(c, gx, gy + 160, Double.isNaN(rpm) ? "— rpm" : (Math.round(rpm / 10.0) * 10 + " rpm"), 18, Pal.DIM, Draw.MED, Draw.C);
         String mode = car.driveMode >= 0 ? car.modeName(car.driveMode) : "—";
         d.button(c, 64, bot - 92, 382, 48, "Drive mode: " + mode + "  ›", true, tmp);

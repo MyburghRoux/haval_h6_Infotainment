@@ -133,6 +133,34 @@ public class FeaturesTest {
         return ac.get();
     }
 
+    /** Wheel speeds, spin and the actual gear from the car's driveline frames (decoded 2026-12-17). */
+    @Test public void drivelineFrames() throws Exception {
+        // FL 18.0, FR 18.6 (abs1); RL 18.3, RR 30.0 km/h (abs2): RR spins. In D, gearbox in 3rd.
+        CarPropertyManager.put(Car.P_V_ABS1, 0, new byte[]{1, (byte) 0x40, 0x01, 1, (byte) 0x4b, 0x01});
+        CarPropertyManager.put(Car.P_V_ABS2, 0, new byte[]{1, (byte) 0x45, 0x01, 1, (byte) 0x15, 0x02});
+        CarPropertyManager.put(Car.P_V_DCT5, 0, new byte[]{1, 3, 1, 0});
+        MainActivity a = start(2);
+        Car car = carOf(a);
+        startCard(a).dismiss();
+        waitFor(() -> !Double.isNaN(car.wheelKmh[3]), 5000);
+        assertEquals(18.0, car.wheelKmh[0], 0.01);
+        assertEquals(30.0, car.wheelKmh[3], 0.05);
+        double[] spin = car.wheelSpin();
+        assertEquals(0, spin[0], 0); assertEquals(0, spin[1], 0); assertEquals(0, spin[2], 0);
+        assertTrue("RR spinning: " + spin[3], spin[3] > 11);
+        assertEquals(3, car.dctGear);
+        car.gearSel = 8;
+        assertEquals("D3", car.gearLabel());
+        car.gearSel = 4;
+        assertEquals("P", car.gearLabel());
+        render(a, "live-trail-spin.png");
+        // a gentle turn is not spin: outside wheels 25 % faster
+        CarPropertyManager.put(Car.P_V_ABS2, 0, new byte[]{1, (byte) 0x45, 0x01, 1, (byte) 0x90, 0x01});
+        CarPropertyManager.put(Car.P_V_ABS1, 0, new byte[]{1, (byte) 0x40, 0x01, 1, (byte) 0x90, 0x01});
+        waitFor(() -> car.wheelKmh[3] < 25, 5000);
+        for (double v : car.wheelSpin()) assertEquals(0, v, 0);
+    }
+
     @Test public void startCardThenDriveIsLogged() throws Exception {
         MainActivity a = start(LOG);
         Car car = carOf(a);

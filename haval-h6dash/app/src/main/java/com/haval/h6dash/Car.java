@@ -178,7 +178,37 @@ final class Car {
     private double lastBearing = Double.NaN;
     private long lastBearingAt, latAt;
 
+    // From the head unit's own motion sensor (2026-12-17: the driver found the speed/GPS numbers off).
+    // Once "forward" has been learned (tilt), the accelerometer minus gravity, along forward and across
+    // it, is the car's push in g, many times a second. Speed and GPS stay as the fallback.
+    private volatile double imuLon = Double.NaN, imuLat = Double.NaN;
+    private volatile long imuAt;
+
+    /** On each motion-sensor reading: the push along and across the car, smoothed a little. */
+    private void imuStep() {
+        if (!haveAcc || !haveGrav || !gravSensor || !prefs.contains("fwd.x")) return;
+        double[] up = tiltUp();
+        double[] f = Tilt.unit(Tilt.reject(tiltForward(up), up));
+        if (f == null) return;
+        double[] right = Tilt.cross(f, up);
+        double[] lin = { acc[0] - grav[0], acc[1] - grav[1], acc[2] - grav[2] };
+        double lo = clamp(Tilt.dot(lin, f) / 9.81, -1.5, 1.5), la = clamp(Tilt.dot(lin, right) / 9.81, -1.5, 1.5);
+        imuLon = Double.isNaN(imuLon) ? lo : imuLon + 0.3 * (lo - imuLon);
+        imuLat = Double.isNaN(imuLat) ? la : imuLat + 0.3 * (la - imuLat);
+        imuAt = System.currentTimeMillis();
+    }
+    /** True when the G-meter reads the motion sensor (fresh, with forward known). */
+    boolean gFromSensor() { return System.currentTimeMillis() - imuAt < 1000; }
+
     void gStep(long now, double v) {
+        if (gFromSensor()) {
+            gLon = imuLon; gLat = imuLat;
+            if (!Double.isNaN(v) && v > 3) {
+                gPeak[0] = Math.max(gPeak[0], -gLon); gPeak[1] = Math.max(gPeak[1], gLon);
+                if (gLat < 0) gPeak[2] = Math.max(gPeak[2], -gLat); else gPeak[3] = Math.max(gPeak[3], gLat);
+            }
+            return;
+        }
         if (Double.isNaN(v)) { gLon = Double.NaN; return; }
         spV[spN % 8] = v; spT[spN % 8] = now; spN++;
         int n = Math.min(spN, 8);
@@ -200,6 +230,7 @@ final class Car {
 
     /** On each GPS fix with a heading: turning rate x speed. */
     void gTurn(long now, double bearing, double kmh) {
+        if (gFromSensor()) { lastBearing = bearing; lastBearingAt = now; return; }
         if (!Double.isNaN(lastBearing) && kmh > 10 && now - lastBearingAt < 3000 && now > lastBearingAt) {
             double rate = Math.toRadians(wrap(bearing - lastBearing)) / ((now - lastBearingAt) / 1000.0);
             double g = clamp(kmh / 3.6 * rate / 9.81, -1.5, 1.5);
@@ -656,6 +687,7 @@ final class Car {
             diffFront = level(aptiv.live(F_DIFF_FRONT), 3); diffMid = level(aptiv.live(F_DIFF_MID), 3); diffRear = level(aptiv.live(F_DIFF_REAR), 3);
             baroKpa = sane(baroToKpa(aptiv.live(F_BARO)), 30, 110);
         }
+        if (slow || tab == TAB_DRIVE || tab == TAB_TRAIL) { try { readDriveline(); } catch (Throwable t) { Log.w(Pal.TAG, "driveline: " + t); } }
         if (every5) { try { readVendorProps(); } catch (Throwable t) { Log.w(Pal.TAG, "vendor props: " + t); } }
         try { telltales = demo ? 0 : telltaleWord(bytes(P_V_TELLTALE)); } catch (Throwable t) { telltales = -1; }
         if (every5 || tab == TAB_CABIN) { try { readCabin(); } catch (Throwable t) { Log.w(Pal.TAG, "cabin: " + t); } }
@@ -821,6 +853,58 @@ final class Car {
     // Cluster warning lights: vendor prop APTIV_VEHICLE_TELLTALE_STATUS, a little-endian int, bit i = light i
     // (com.aptiv.aptivbean, which sends them to the car's smart manual). Parked dump: 0.
     static final int P_V_TELLTALE = 0x2170181a;
+
+    // ------------------------------------------------------------------ driveline frames (decoded 2026-12-17)
+    // From the first drive recording (12 min, against OBD speed): the ABS frames carry each wheel's
+    // speed as 16-bit little-endian in the car's 0.05625 km/h steps (r 0.993), two wheels per frame,
+    // each with a valid flag before it: [flag, lo, hi, flag, lo, hi]. In turns the second wheel of each
+    // frame runs faster turning one way and slower the other, so each frame is an axle, left then right.
+    // WHICH axle is abs1 (front, assumed) and which side comes first (left, assumed) still needs a check
+    // at the car: full lock left and creep. DCT5 byte 1 is the gear the gearbox is in (0-7).
+    static final int P_V_ABS1 = 561002690, P_V_ABS2 = 561002691, P_V_DCT5 = 561002703, P_V_HALDEX1 = 561002701;
+    /** Wheel speeds, km/h: FL, FR, RL, RR (positions still to confirm, see above). */
+    final double[] wheelKmh = { Double.NaN, Double.NaN, Double.NaN, Double.NaN };
+    /** The gear the gearbox is in (1-7), or -1. */
+    volatile int dctGear = -1;
+
+    void readDriveline() {
+        if (demo) return;
+        byte[] a = bytes(P_V_ABS1), r = bytes(P_V_ABS2), g = bytes(P_V_DCT5);
+        wheelPair(a, 0); wheelPair(r, 2);
+        int gg = g != null && g.length >= 2 && g[0] == 1 ? g[1] & 0xFF : -1;
+        dctGear = gg >= 1 && gg <= 7 ? gg : -1;
+    }
+    private void wheelPair(byte[] b, int at) {
+        if (b == null || b.length < 6) { wheelKmh[at] = wheelKmh[at + 1] = Double.NaN; return; }
+        wheelKmh[at] = b[0] == 1 ? ((b[1] & 0xFF) | (b[2] & 0xFF) << 8) * CAN_STEP_KMH : Double.NaN;
+        wheelKmh[at + 1] = b[3] == 1 ? ((b[4] & 0xFF) | (b[5] & 0xFF) << 8) * CAN_STEP_KMH : Double.NaN;
+    }
+
+    /**
+     * How much faster than the others each wheel turns, km/h (0 when it isn't spinning). A wheel
+     * counts as spinning when it runs 40 % plus 2 km/h above the median of the other three: turning
+     * at full lock alone makes the outside wheels up to about 30 % faster.
+     */
+    double[] wheelSpin() {
+        double[] out = new double[4];
+        for (int i = 0; i < 4; i++) {
+            double w = wheelKmh[i];
+            if (Double.isNaN(w)) continue;
+            double[] o = new double[3]; int n = 0;
+            for (int j = 0; j < 4; j++) if (j != i && !Double.isNaN(wheelKmh[j])) o[n++] = wheelKmh[j];
+            if (n < 3) continue;
+            java.util.Arrays.sort(o);
+            double ref = o[1];
+            if (w > 3 && w > ref * 1.4 + 2) out[i] = w - ref;
+        }
+        return out;
+    }
+
+    /** Gear for the speed dial: "D4" when the gearbox says which gear D is in. */
+    String gearLabel() {
+        String t = gearText(gearSel, gearCur);
+        return "D".equals(t) && dctGear > 0 ? "D" + dctGear : t;
+    }
     static final String[] TELLTALES = {
             "Coolant temperature", "Oil pressure", "Auto stop-start", "Check engine", "Engine service",
             "Tyre pressure", "Tyre temperature", "Brake system", "Electric handbrake", "ABS",
@@ -1090,6 +1174,7 @@ final class Car {
         gearSel = 8; gearCur = 128;
         frontTq = 40 + 15 * Math.sin(t / 4.0); rearTq = 60 - 15 * Math.sin(t / 4.0);
         gLon = 0.25 * Math.sin(t / 3.0); gLat = 0.35 * Math.sin(t / 4.3);
+        for (int i = 0; i < 4; i++) wheelKmh[i] = speedKmh * (1 + 0.02 * i); dctGear = 4;
         gPeak[0] = 0.62; gPeak[1] = 0.41; gPeak[2] = 0.55; gPeak[3] = 0.48;
         outsideC = 24; cabinC = 22.5; fuelPct = 64; rangeKm = 412; odoKm = 38412; ignition = 4;
         parkBrake = 0; night = 0; fuelLow = 0; diffFront = 0; diffMid = 0; diffRear = 0;
@@ -1123,7 +1208,7 @@ final class Car {
             if (!isGrav) {
                 if (!haveAcc) { System.arraycopy(e.values, 0, acc, 0, 3); haveAcc = true; }
                 for (int i = 0; i < 3; i++) acc[i] += 0.3f * (e.values[i] - acc[i]);
-                if (gravSensor) return;              // gravity comes from its own sensor
+                if (gravSensor) { imuStep(); return; }   // gravity comes from its own sensor
             }
             float a = isGrav ? 0.25f : 0.06f;   // low-pass harder on raw accel
             if (!haveGrav) { System.arraycopy(e.values, 0, grav, 0, 3); haveGrav = true; }

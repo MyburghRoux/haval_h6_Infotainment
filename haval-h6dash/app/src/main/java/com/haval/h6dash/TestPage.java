@@ -64,7 +64,7 @@ final class TestPage extends Page {
     /** Stepper values not sent yet, per row. */
     private final Map<TestTable.Row, Integer> stepVal = new HashMap<TestTable.Row, Integer>();
 
-    private TextView tControls, tArm, tFitted, tCount, tLast, tSpeed, tMark, tChanged, tRec;
+    private TextView tControls, tArm, tFitted, tCount, tLast, tSpeed, tMark, tChanged, tRec, tFast;
     final SignalRecorder recorder;
 
     TestPage(Context ctx, Car car) {
@@ -136,6 +136,10 @@ final class TestPage extends Page {
             if (recorder.running()) recorder.stop(); else recorder.start();
             sync();
         }});
+        tFast = button(box, new View.OnClickListener() { public void onClick(View v) {
+            if (recorder.running()) recorder.stop(); else recorder.start(true);
+            sync();
+        }});
         EditText search = new EditText(ctx);
         search.setHint("Search: name, group or number");
         search.setSingleLine(true);
@@ -201,8 +205,11 @@ final class TestPage extends Page {
         tFitted.setText(fittedOnly ? "Showing: on this car (tap for all)" : "Showing: all functions");
         tChanged.setText(changedOnly ? "Changed only: ON" : "Changed only");
         ui.lit(tChanged, changedOnly);
-        tRec.setText(recorder.running() ? "Recording all signals: " + recorder.status() + " (tap to stop)" : "Record all signals (for decoding)");
-        ui.lit(tRec, recorder.running());
+        boolean rf = recorder.running() && recorder.fast(), ra = recorder.running() && !recorder.fast();
+        tRec.setText(ra ? "Recording all signals: " + recorder.status() + " (tap to stop)" : "Record all signals (for decoding)");
+        ui.lit(tRec, ra);
+        tFast.setText(rf ? "Fast drivetrain recording: " + recorder.status() + " (tap to stop)" : "Fast drivetrain recording (AWD, gearbox, ABS)");
+        ui.lit(tFast, rf);
         int rows = 0;
         for (Object o : shown) if (o instanceof TestTable.Row) rows++;
         tCount.setText(rows + " of " + TestTable.ROWS.size() + " rows" + (scanned ? "" : " · checking which are on this car"));
