@@ -120,6 +120,8 @@ final class Car {
 
     // ---- snapshot (written by the poll thread, read by the UI) ----
     volatile double speedKmh = Double.NaN, rpm = Double.NaN, outsideC = Double.NaN, cabinC = Double.NaN;
+    /** Outside temperature by source, to compare: the car's sensor value, the engine ECU (OBD), the standard property. */
+    volatile double outsideCar = Double.NaN, outsideEcu = Double.NaN, outsideStd = Double.NaN;
     volatile double fuelPct = Double.NaN, rangeKm = Double.NaN, odoKm = Double.NaN;
     /** The car's speed number before scaling, and the display-speed property, both for the drive log. */
     volatile double speedRaw = Double.NaN, speedDisplayRaw = Double.NaN;
@@ -256,6 +258,8 @@ final class Car {
     }
 
     // ---- vendor properties decoded from aptiv.support.car with baksmali (2026-12-17); bytes are little-endian.
+    /** APTIV_OUTSIDE_TEMPERATURE (aptiv.support.car AptivCarHvac.getOutsideTemp): raw x 0.5 - 40, 254/255 invalid. */
+    static final int P_V_OUTSIDE = 0x21402039, A_V_OUTSIDE = 0x1000000;
     static final int P_V_FUEL = 0x21701819, P_V_SERVICE = 0x2170181c, P_V_OVERDUE = 0x2170181d;
     /** Litres from the head unit (int x 1e-6), NaN when absent. */
     volatile double headFuelL = Double.NaN;
@@ -519,8 +523,17 @@ final class Car {
         if (climateDirty && !demo) { climateDirty = false; readClimate(); try { readCabin(); } catch (Throwable t) { Log.w(Pal.TAG, "cabin: " + t); } }
         if (!slow) return;
 
-        outsideC = sane(b.num(P_OUTSIDE, 0), -50, 70);
+        // Outside: the car's own sensor value first (half degrees; dump 2026-12-16: raw 128 = 24.0 °C while the
+        // standard property said 25), then the standard property, then the cluster function.
+        // The engine ECU's ambient sensor (OBD PID 46) agreed with the car's value in the dump (24 °C both).
+        double ov = b.num(P_V_OUTSIDE, A_V_OUTSIDE);
+        outsideCar = Double.isNaN(ov) ? Double.NaN : clusterOutsideC((int) Math.round(ov));
+        outsideEcu = sane(obd.value(Elm.PID_AMBIENT), -50, 70);
+        outsideStd = sane(b.num(P_OUTSIDE, 0), -50, 70);
+        outsideC = !Double.isNaN(outsideCar) ? outsideCar : !Double.isNaN(outsideEcu) ? outsideEcu : outsideStd;
         if (Double.isNaN(outsideC)) outsideC = clusterOutsideC(aptiv.live(F_CLUSTER_OUTSIDE));
+        // Inside: no cabin sensor reaches the head unit on this H6. HVAC_TEMPERATURE_CURRENT only repeats the
+        // set temperature (16 / 20 in every dump, same as HVAC_TEMPERATURE_SET), so it isn't used.
         cabinC = sane(b.num(P_CABIN, A_DRIVER), -40, 80);
         double lvl = b.num(P_FUEL, 0), cap = b.num(P_FUEL_CAP, 0);
         fuelPct = fuelPercent(lvl, cap);

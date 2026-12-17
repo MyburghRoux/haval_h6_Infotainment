@@ -56,6 +56,8 @@ public class CabinTest {
         AptivCarSettingFunction.VALUES.put(Car.F_WPC, 0);
         AptivCarSettingFunction.VALUES.put(Car.F_AMB_STATIC, 0);
         AptivCarSettingFunction.VALUES.put(Car.F_AMB_DYN, 0);
+        CarPropertyManager.put(Car.P_OUTSIDE, 0, 25f);
+        CarPropertyManager.put(Car.P_V_OUTSIDE, Car.A_V_OUTSIDE, 128);   // the car's own value: 24.0 °C
         CarPropertyManager.put(Car.P_DOOR_LOCK, 1, true);
         CarPropertyManager.put(Car.P_DOOR_LOCK, 4, true);
         // oil pressure (bit 1, red), tyre pressure (bit 5, amber), adaptive cruise (bit 16, a status light)
@@ -96,6 +98,9 @@ public class CabinTest {
         assertEquals("Closed", Car.roofText(0, true));
         assertEquals("30% open", Car.roofText(30, false));
         assertEquals("closed", Car.tailgateText(2));
+        assertTrue("254 / 255: no value", Double.isNaN(Car.clusterOutsideC(255)));
+        assertTrue(Double.isNaN(Car.clusterOutsideC(254)));
+        assertEquals(24.0, Car.clusterOutsideC(128), 0.001);
     }
 
     @Test public void cabinControls() throws Exception {
@@ -111,6 +116,8 @@ public class CabinTest {
         assertEquals(Integer.valueOf(7), car.hudHeight);
         assertEquals(Integer.valueOf(1), car.doorsLocked);
         assertEquals(2, Car.warnings(car.telltales, 1));
+        assertEquals("the car's half-degree value wins", 24.0, car.outsideC, 0.01);
+        assertTrue("no inside temperature on this car", Double.isNaN(car.cabinC));
         render(a, "live-cabin.png");
 
         // Controls off: nothing goes out
