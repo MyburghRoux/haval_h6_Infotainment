@@ -128,7 +128,7 @@ final class VehiclePage extends Page {
     }
 
     // ------------------------------------------------------------------ automations (2026-12-17)
-    private TextView autoMode, autoHeat, autoBelow, autoSeat, autoWheel, autoNote;
+    private TextView autoMode, autoHeat, autoBelow, autoSeat, autoNote;
 
     /** Remember drive mode and automatic heating: their switches and settings. */
     private View autoCard(Ui u) {
@@ -149,11 +149,6 @@ final class VehiclePage extends Page {
         autoBelow = stepper(u, r2, Auto.K_HEAT_BELOW, Auto.HEAT_BELOW_DEF, Auto.BELOW_MIN, Auto.BELOW_MAX);
         r2.addView(u.gap(16, 1));
         autoSeat = stepper(u, r2, Auto.K_HEAT_SEAT, Auto.HEAT_SEAT_DEF, 1, 3);
-        r2.addView(u.gap(16, 1));
-        autoWheel = u.button("", false);
-        autoWheel.setOnClickListener(new View.OnClickListener() { public void onClick(View v) {
-            car.prefs.edit().putBoolean(Auto.K_HEAT_WHEEL, !Auto.wheel(car.prefs)).apply(); showAuto(); } });
-        r2.addView(autoWheel);
         card.addView(r2);
         autoNote = u.text("", 15, Pal.FAINT, Draw.MED);
         autoNote.setPadding(0, u.px(10), 0, 0);
@@ -198,11 +193,8 @@ final class VehiclePage extends Page {
         u().lit(autoHeat, heat);
         autoBelow.setText("below " + Auto.below(p) + " °C");
         autoSeat.setText("seat " + Auto.seatLevel(p));
-        boolean w = Auto.wheel(p);
-        autoWheel.setText(w ? "Wheel heat: yes" : "Wheel heat: no");
-        u().lit(autoWheel, w && heat);
         String note = "At each start, parked: the last drive mode comes back; when it's colder outside than the set "
-                + "temperature, the driver's seat and steering wheel heat come on. Works with H6 Dash closed too, "
+                + "temperature, the driver's seat heat comes on. Works with H6 Dash closed too, "
                 + "for 4 minutes after the head unit wakes.";
         autoNote.setText(Auto.last.isEmpty() ? note : "Last: " + Auto.last + "\n" + note);
     }

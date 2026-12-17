@@ -93,13 +93,14 @@ public class AutoTest {
     @Test public void coldStartHeating() throws Exception {
         MainActivity a = start(false, true, 12);   // 10 °C outside, heat below 12
         Car car = carOf(a);
-        waitFor(() -> AptivCarSettingFunction.SENT.contains("setting 64=2") && AptivCarSettingFunction.SENT.contains("setting 149=1"), 20000);
-        assertEquals(2, AptivCarSettingFunction.SENT.size());
+        waitFor(() -> AptivCarSettingFunction.SENT.contains("setting 64=2"), 20000);
+        pump(3000);
+        assertEquals("seat only: this H6 has no wheel heat", "[setting 64=2]", AptivCarSettingFunction.SENT.toString());
         assertTrue(Auto.last, Auto.last.startsWith("Cold start"));
         // the driver turns the seat off: it stays off
         AptivCarSettingFunction.VALUES.put(Car.F_SEAT_HEAT_D, 0);
         pump(7000);
-        assertEquals(2, AptivCarSettingFunction.SENT.size());
+        assertEquals(1, AptivCarSettingFunction.SENT.size());
     }
 
     @Test public void warmEnoughDoesNothing() throws Exception {
