@@ -244,7 +244,7 @@ public class SprintTest {
         Field pf = MainActivity.class.getDeclaredField("pages"); pf.setAccessible(true);
         for (Object p : (java.util.List<?>) pf.get(a)) if (p instanceof PerfPage) perf = (PerfPage) p;
         assertNotNull(perf);
-        assertTrue(perf.tap(1162, 590));
+        assertTrue(perf.tap(1162, 704));
         pump(600);
         assertEquals("peaks start again from what the car shows now", 0, car.peaks.max[0], 0.5);
         ac.pause().stop().destroy();

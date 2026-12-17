@@ -52,12 +52,14 @@ final class StartCard extends View {
         StringBuilder t = new StringBuilder();
         boolean tk = false;
         for (int i = 0; i < 4; i++) {
-            if (i > 0) t.append("  ");
+            if (i > 0) t.append(" · ");
             t.append(Double.isNaN(car.tyreBar[i]) ? Draw.DASH : String.format(Locale.US, "%.1f", car.tyreBar[i]));
+            // and the tyre's temperature, as the cluster's tyre page shows
+            if (!Double.isNaN(car.tyreC[i])) t.append(' ').append(Math.round(car.tyreC[i])).append('°');
             tk |= !Double.isNaN(car.tyreBar[i]);
         }
         String puncture = TyreWatch.get(getContext()).worst();
-        out.add(new Object[]{"Tyres", puncture != null ? puncture : tk ? t + " bar (FL FR RL RR)" : "not read yet", puncture != null ? Pal.WARN : Pal.TEXT});
+        out.add(new Object[]{"Tyres", puncture != null ? puncture : tk ? t + "  (bar; FL FR RL RR)" : "not read yet", puncture != null ? Pal.WARN : Pal.TEXT});
         int warn = Car.warnings(car.telltales, 1);
         out.add(new Object[]{"Warnings", warn == 0 ? "none" : warn + " warning light" + (warn == 1 ? "" : "s") + " (Cabin tab)",
                 warn == 0 ? Pal.GREEN : Car.warnings(car.telltales, 2) > 0 ? Pal.RED : Pal.WARN});

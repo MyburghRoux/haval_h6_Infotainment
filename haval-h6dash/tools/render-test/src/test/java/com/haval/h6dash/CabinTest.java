@@ -124,7 +124,7 @@ public class CabinTest {
         assertTrue(p.tap(744, 192));              // driver window Open
         assertTrue(AptivCarSettingFunction.SENT.isEmpty());
         assertEquals("Controls are off", car.controls.last);
-        assertTrue(p.tap(270, 575));              // Open all
+        assertTrue(p.tap(270, 689));              // Open all
         assertTrue(AptivCarSettingFunction.SENT.isEmpty());
 
         car.controls.setEnabled(true);
@@ -139,17 +139,17 @@ public class CabinTest {
 
         // Open all takes a second tap
         int n = AptivCarSettingFunction.SENT.size();
-        p.tap(270, 575);
+        p.tap(270, 689);
         assertEquals(n, AptivCarSettingFunction.SENT.size());
         render(a, "live-cabin-confirm.png");
-        p.tap(270, 575);
+        p.tap(270, 689);
         waitDone(car);
         List<String> sent = AptivCarSettingFunction.SENT.subList(n, AptivCarSettingFunction.SENT.size());
         assertEquals(sent.toString(), "[setting 321=2, setting 322=2, setting 323=2, setting 324=2, setting 325=100]", sent.toString());
         assertEquals(1, car.controls.lastOk);
         // Close all
         n = AptivCarSettingFunction.SENT.size();
-        p.tap(710, 575); p.tap(710, 575);
+        p.tap(710, 689); p.tap(710, 689);
         waitDone(car);
         assertTrue(AptivCarSettingFunction.SENT.toString(), AptivCarSettingFunction.SENT.subList(n, AptivCarSettingFunction.SENT.size()).contains("setting 325=101"));
 
@@ -201,7 +201,7 @@ public class CabinTest {
         p.tap(1079, 170);                         // HUD pill
         car.controls.setting("Sunroof open", Car.F_ROOF, Car.ROOF_OPEN);
         assertTrue(car.controls.last, car.controls.last.contains("not fitted"));
-        p.tap(270, 575); p.tap(270, 575);         // Open all: windows only
+        p.tap(270, 689); p.tap(270, 689);         // Open all: windows only
         waitDone(car);
         assertFalse(AptivCarSettingFunction.SENT.toString(), AptivCarSettingFunction.SENT.toString().contains("setting 325="));
         assertTrue(AptivCarSettingFunction.SENT.contains("setting 324=2"));

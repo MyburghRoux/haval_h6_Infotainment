@@ -54,7 +54,7 @@ final class DrivePage extends Page {
     }
 
     @Override void draw(Canvas c, Draw d, Car car) {
-        float top = 80, bot = 624;
+        float top = 80, bot = Pal.CY1;
         // Right-hand drive: the speed dial sits on the driver's side (right).
         c.save(); c.translate(1410, 0);
         speed(c, d, top, bot);

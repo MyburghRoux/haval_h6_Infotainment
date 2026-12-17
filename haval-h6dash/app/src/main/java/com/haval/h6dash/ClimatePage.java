@@ -14,13 +14,15 @@ final class ClimatePage extends Page {
     private final Launcher launcher;
     private final RectF openBtn = new RectF(), ctlBtn = new RectF();
     private final Runnable askSides;
-    static final RectF LEFT_ZONE = new RectF(40, 80, 460, 624), RIGHT_ZONE = new RectF(1460, 80, 1880, 624);
-    static final float TOP = 80, BOT = 624;
+    static final RectF LEFT_ZONE = new RectF(40, 80, 460, Pal.CY1), RIGHT_ZONE = new RectF(1460, 80, 1880, Pal.CY1);
+    static final float TOP = 80, BOT = Pal.CY1;
 
     // Hit areas, filled in by draw() (design units).
     private final RectF[] pills = new RectF[8];
     private final RectF[] fanBars = new RectF[7];
     private final RectF airBtn = new RectF();
+    private final RectF[] airTiles = {new RectF(), new RectF(), new RectF(), new RectF(), new RectF()};
+    private final android.graphics.Path ip = new android.graphics.Path();
     // [0] right (driver) panel, [1] left (passenger) panel
     private final RectF[] minus = { new RectF(), new RectF() }, plus = { new RectF(), new RectF() };
     private final RectF[][] heatSeg = new RectF[2][3], ventSeg = new RectF[2][3];
@@ -62,11 +64,8 @@ final class ClimatePage extends Page {
         for (int i = 0; i < fanBars.length; i++) {
             if (fanBars[i].contains(x, y)) { k.fan("Fan speed " + (i + 1), i + 1); return true; }
         }
-        if (airBtn.contains(x, y)) {
-            int cur = car.airflow;
-            int next = cur < 0 || cur >= Controls.AIRFLOW_MAX ? 0 : cur + 1;
-            k.value("Air to " + Car.airflowText(next), Car.H_AIRFLOW, next);
-            return true;
+        for (int i = 0; i < airTiles.length; i++) {
+            if (airTiles[i].contains(x, y)) { k.value("Air " + Car.airflowText(i), Car.H_AIRFLOW, i); return true; }
         }
         boolean sw = car.climateSidesSwapped();
         for (int s = 0; s < 2; s++) {
@@ -134,17 +133,32 @@ final class ClimatePage extends Page {
             d.rect(c, bx, fy + 34 - bh, 74, bh, 5, lit ? Pal.AMB : Pal.TRACK);
             fanBars[i].set(bx - 8, fy - 30, bx + 82, fy + 52);
         }
-        // temps and air direction
-        float ty = top + 340;
+        // temps
+        float ty = top + 316;
         d.line(c, 500, ty - 20, 1420, ty - 20, Pal.EDGE, 1);
         mini(c, d, 500, ty, "Outside", Draw.f0(car.outsideC), "°C");
         // This H6 sends no cabin temperature to the head unit (2026-12-17); say so rather than show a dash.
         mini(c, d, 800, ty, "Inside", Double.isNaN(car.cabinC) ? "not sent" : Draw.f1(car.cabinC), Double.isNaN(car.cabinC) ? "" : "°C");
-        // Where the air goes means nothing while the fan is off, so it's only shown with the fan running (or unknown).
-        String air = !Double.isNaN(fan) && fan <= 0 ? null : Car.airflowText(car.airflow < 0 ? null : car.airflow);
-        mini(c, d, 1100, ty, ctl ? "Air direction (tap)" : "Air direction", air == null ? Draw.DASH : air, "");
-        airBtn.set(1090, ty - 20, 1430, ty + 70);
-        if (ctl) d.rectS(c, 1090, ty - 14, 330, 84, 14, 0, Pal.EDGE, 1);
+
+        // Air direction as pictures, not words (the driver's ask, 2026-12-17): a seated person and red
+        // arrows for where the air goes. The car's setting is lit; with controls on, a tap picks one.
+        // Where the air goes means nothing while the fan is off, so nothing is lit then.
+        boolean fanOff = !Double.isNaN(fan) && fan <= 0;
+        int af = fanOff ? -1 : car.airflow;
+        float ay = ty + 96;
+        d.text(c, 500, ay, "AIR DIRECTION", 14, Pal.DIM, Draw.MED, Draw.L, 2.5f);
+        String note = fanOff ? "fan off" : af == 7 ? "automatic" : af < 0 ? "not reported" : ctl ? "tap one to change" : null;
+        if (note != null) d.text(c, 1420, ay, note, 15, af == 7 ? Pal.AMB2 : Pal.DIM, Draw.MED, Draw.R);
+        float tw = (920 - 4 * 12) / 5f, th = 92, tyy = ay + 14;
+        for (int i = 0; i <= Controls.AIRFLOW_MAX; i++) {
+            float tx = 500 + i * (tw + 12);
+            boolean on = af == i;
+            d.rect(c, tx, tyy, tw, th, 14, on ? Pal.AMB_FILL : Pal.CARD2);
+            d.rectS(c, tx, tyy, tw, th, 14, 0, on ? Pal.AMB : Pal.EDGE, on ? 1.5f : 1);
+            airIcon(c, d, tx + tw / 2, tyy + th / 2, i, on);
+            airTiles[i].set(tx, tyy, tx + tw, tyy + th);
+        }
+        airBtn.setEmpty();
 
         // last control result
         Controls k = car.controls;
@@ -200,6 +214,44 @@ final class ClimatePage extends Page {
         d.text(c, x + 40, y + h / 2 + 7, name, 18, lit ? Pal.AMB2 : v == null ? Pal.FAINT : Pal.TEXT, Draw.MED, Draw.L);
         if (!ctl) d.text(c, x + w - 14, y + h - 10, v == null ? "—" : lit ? "ON" : "OFF", 12, lit ? Pal.AMB : Pal.DIM, Draw.MED, Draw.R, 2);
         out.set(x, y, x + w, y + h);
+    }
+
+    /**
+     * A seated person facing right (the dash), on a 72 x 56 grid centred at cx, cy: arrows from the
+     * dash to the face (0), face and feet (1), feet (2), feet and windscreen (3), windscreen (4).
+     */
+    private void airIcon(Canvas c, Draw d, float cx, float cy, int mode, boolean on) {
+        float k = 1.15f, ox = cx - 36 * k, oy = cy - 28 * k;
+        android.graphics.Paint p = d.stroke;
+        p.setStrokeWidth(3 * k);
+        p.setColor(on ? Pal.SILVER : Pal.DIM);
+        ip.reset();
+        ip.addCircle(ox + 22 * k, oy + 14 * k, 6 * k, android.graphics.Path.Direction.CW);
+        ip.moveTo(ox + 22 * k, oy + 21 * k); ip.lineTo(ox + 25 * k, oy + 38 * k); ip.lineTo(ox + 41 * k, oy + 38 * k); ip.lineTo(ox + 44 * k, oy + 54 * k);
+        ip.moveTo(ox + 14 * k, oy + 22 * k); ip.lineTo(ox + 14 * k, oy + 46 * k); ip.lineTo(ox + 40 * k, oy + 46 * k);
+        c.drawPath(ip, p);
+        boolean face = mode == 0 || mode == 1, feet = mode >= 1 && mode <= 3, screen = mode >= 3;
+        if (screen) {   // the windscreen, and air up onto it
+            p.setStrokeWidth(3 * k); p.setColor(Pal.FAINT);
+            c.drawLine(ox + 54 * k, oy + 2 * k, ox + 68 * k, oy + 22 * k, p);
+        }
+        p.setStrokeWidth(3.5f * k);
+        p.setColor(on ? Pal.AMB2 : Pal.AMB);
+        ip.reset();
+        if (face) arrow(ox, oy, k, 66, 14, 34, 14);
+        if (feet) arrow(ox, oy, k, 66, 50, 50, 50);
+        if (screen) arrow(ox, oy, k, 58, 34, 62, 16);
+        c.drawPath(ip, p);
+    }
+
+    private void arrow(float ox, float oy, float k, float x1, float y1, float x2, float y2) {
+        ip.moveTo(ox + x1 * k, oy + y1 * k); ip.lineTo(ox + x2 * k, oy + y2 * k);
+        double a = Math.atan2(y2 - y1, x2 - x1), h = 6.2;
+        for (int sgn = -1; sgn <= 1; sgn += 2) {
+            double b = a + Math.PI - sgn * 0.5;
+            ip.moveTo(ox + x2 * k, oy + y2 * k);
+            ip.lineTo(ox + (float) (x2 + h * Math.cos(b)) * k, oy + (float) (y2 + h * Math.sin(b)) * k);
+        }
     }
 
     private void mini(Canvas c, Draw d, float x, float y, String label, String v, String unit) {

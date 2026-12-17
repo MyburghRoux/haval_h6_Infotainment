@@ -143,7 +143,7 @@ public class FeaturesTest {
         String all = "";
         for (Object[] l : sc.lines()) all += l[0] + "=" + l[1] + "; ";
         assertTrue(all, all.contains("Outside=-7 °C"));
-        assertTrue(all, all.contains("Tyres=2.4  1.6  2.4  2.4"));
+        assertTrue(all, all.contains("Tyres=2.4 20° · 1.6 20° · 2.4 20° · 2.4 20°"));
         render(a, "live-startcard.png");
         // a tap closes it
         long t = android.os.SystemClock.uptimeMillis();

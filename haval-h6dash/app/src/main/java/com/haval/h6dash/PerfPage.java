@@ -26,7 +26,7 @@ final class PerfPage extends Page {
     }
 
     @Override void draw(Canvas c, Draw d, Car car) {
-        float top = 80, bot = 624;
+        float top = 80, bot = Pal.CY1;
         long now = System.currentTimeMillis();
         timers(c, d, 1408, top, 472, bot - top, now);
         peaks(c, d, 932, top, 460, bot - top);

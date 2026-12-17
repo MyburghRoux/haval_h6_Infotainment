@@ -11,7 +11,10 @@ import android.graphics.Typeface;
 
 /** Canvas helpers that mirror the SVG design (all coordinates in 1920x720 design units). */
 final class Draw {
-    static final Typeface LIGHT = Typeface.create("sans-serif-light", Typeface.NORMAL);
+    /** Big numbers and titles: condensed, like the car's own cluster (Ambient Red, 2026-12-17). */
+    static final Typeface LIGHT = Typeface.create("sans-serif-condensed", Typeface.NORMAL);
+    static final Typeface COND = LIGHT;
+    static final Typeface COND_B = Typeface.create("sans-serif-condensed", Typeface.BOLD);
     static final Typeface REG = Typeface.create("sans-serif", Typeface.NORMAL);
     static final Typeface MED = Typeface.create("sans-serif-medium", Typeface.NORMAL);
     static final Typeface BOLD = Typeface.create("sans-serif", Typeface.BOLD);
@@ -128,9 +131,9 @@ final class Draw {
 
     // ---------------------------------------------------------------- composite pieces
     void card(Canvas c, float x, float y, float w, float h, String title, String sub, int accent) {
-        rect(c, x, y, w, h, 24, Pal.CARD);
-        rectS(c, x, y, w, h, 24, 0, accent != 0 ? accent : Pal.EDGE, accent != 0 ? 1.5f : 1f);
-        if (title != null) text(c, x + 24, y + 38, title, 14, accent != 0 ? accent : Pal.DIM, MED, L, 2.5f);
+        rect(c, x, y, w, h, 18, Pal.CARD);
+        rectS(c, x, y, w, h, 18, 0, accent != 0 ? accent : Pal.EDGE, accent != 0 ? 1.5f : 1f);
+        if (title != null) text(c, x + 24, y + 38, title, 14, accent != 0 ? Pal.AMB2 : Pal.DIM, MED, L, 2.5f);
         if (sub != null) text(c, x + w - 24, y + 38, sub, 14, Pal.DIM, MED, R);
     }
 
@@ -147,7 +150,7 @@ final class Draw {
     void button(Canvas c, float x, float y, float w, float h, String label, boolean primary, RectF out) {
         if (primary) { rect(c, x, y, w, h, h / 2.6f, Pal.AMB_FILL); rectS(c, x, y, w, h, h / 2.6f, 0, Pal.AMB, 1.5f); }
         else { rect(c, x, y, w, h, h / 2.6f, Pal.CARD2); rectS(c, x, y, w, h, h / 2.6f, 0, Pal.EDGE, 1); }
-        text(c, x + w / 2, y + h / 2 + 7, label, 18, primary ? Pal.AMB2 : Pal.TEXT, MED, C);
+        text(c, x + w / 2, y + h / 2 + 7, label, 18, Pal.TEXT, MED, C);
         if (out != null) out.set(x, y, x + w, y + h);
     }
 

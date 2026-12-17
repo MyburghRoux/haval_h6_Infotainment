@@ -25,7 +25,7 @@ final class TripPage extends Page {
 
     @Override void draw(Canvas c, Draw d, Car car) {
         Trip[] t = car.trips();
-        float top = 80, h = 544;
+        float top = 80, h = Pal.CY1 - 80;
         card(c, d, 1280, top, h, "THIS DRIVE", t[Car.TRIP_DRIVE], "Starts again when the ignition comes on.", false, true);
         card(c, d, 660, top, h, "THIS TANK", t[Car.TRIP_TANK], "Starts again when you fill up.", false, false);
         card(c, d, 40, top, h, "TRIP A", t[Car.TRIP_A], null, true, false);
