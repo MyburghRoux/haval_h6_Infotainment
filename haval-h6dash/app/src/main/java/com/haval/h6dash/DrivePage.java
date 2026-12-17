@@ -14,7 +14,10 @@ final class DrivePage extends Page {
     /** NORMAL, SPORT, ECO: the first three of Car.MODES. */
     static final int ROAD_MODES = 3;
     private final RectF modeBtn = new RectF(), closeBtn = new RectF(), panelBox = new RectF(), tmp = new RectF();
-    private final RectF[] modeR = rects(Car.MODES.length), steerR = rects(Car.STEER.length), ssR = rects(2);
+    private final RectF[] modeR = rects(Car.MODES.length), steerR = rects(Car.STEER.length), ssR = rects(2), espR = rects(Car.ESP.length);
+    /** "All off" needs a second tap within this long. */
+    static final long ESP_CONFIRM_MS = 5000;
+    private long espArmed;
     DrivePage(Car car) { super("Drive"); this.car = car; }
 
     private static RectF[] rects(int n) { RectF[] r = new RectF[n]; for (int i = 0; i < n; i++) r[i] = new RectF(); return r; }
@@ -31,6 +34,15 @@ final class DrivePage extends Page {
             if (steerR[i].contains(x, y)) { k.setting("Steering " + Car.STEER_NAMES[i], Car.F_STEERING, Car.STEER[i]); return true; }
         for (int i = 0; i < 2; i++)
             if (ssR[i].contains(x, y)) { k.setting("Auto stop-start " + (i == 0 ? "on" : "off"), Car.F_STOP_START, i == 0 ? 1 : 0); return true; }
+        for (int i = 0; i < espR.length; i++)
+            if (espR[i].contains(x, y)) {
+                long now = System.currentTimeMillis();
+                if (Car.ESP[i] == 2 && now - espArmed > ESP_CONFIRM_MS) { espArmed = now; return true; }   // first tap only arms it
+                espArmed = 0;
+                k.setting("Stability control " + Car.ESP_NAMES[i].toLowerCase(), Car.F_ESP_MODE, Car.ESP[i]);
+                return true;
+            }
+        espArmed = 0;
         if (closeBtn.contains(x, y) || !panelBox.contains(x, y)) { panel = false; return true; }
         return true;
     }
@@ -73,6 +85,13 @@ final class DrivePage extends Page {
         d.text(c, lx, y0 + 368, "Auto stop-start  " + (car.stopStart == null ? "(not reported)" : ""), 17, Pal.DIM, Draw.MED, Draw.L);
         for (int i = 0; i < 2; i++)
             choice(c, d, bx + i * (bw + gap), y0 + 382, bw, bh, i == 0 ? "On" : "Off", car.stopStart != null && car.stopStart == (i == 0 ? 1 : 0), ssR[i]);
+        float ex = x0 + 730, ebw = 196;
+        d.text(c, ex, y0 + 238, "Stability control (ESP)  " + (car.espMode == null ? "(not reported)" : ""), 17, Pal.DIM, Draw.MED, Draw.L);
+        for (int i = 0; i < Car.ESP.length; i++)
+            choice(c, d, ex + i * (ebw + gap), y0 + 252, ebw, bh, Car.ESP_NAMES[i], car.espMode != null && car.espMode == Car.ESP[i], espR[i]);
+        boolean armed = espArmed != 0 && System.currentTimeMillis() - espArmed <= ESP_CONFIRM_MS;
+        if (armed) d.text(c, ex, y0 + 350, "Tap All off again to switch ESP fully off", 17, Pal.WARN2, Draw.MED, Draw.L);
+        else if (car.espMode != null && car.espMode == 2) d.text(c, ex, y0 + 350, "ESP is fully off", 17, Pal.RED, Draw.MED, Draw.L);
         String line = !k.enabled() ? "Controls are off: turn them on on the Climate tab"
                 : System.currentTimeMillis() - k.lastAt < 15000 ? k.last : "Tap to change. The car confirms within a few seconds.";
         int col = !k.enabled() ? Pal.DIM : System.currentTimeMillis() - k.lastAt >= 15000 ? Pal.DIM : k.lastOk > 0 ? Pal.GREEN : k.lastOk == 0 ? Pal.AMB2 : Pal.RED;
@@ -150,7 +169,7 @@ final class DrivePage extends Page {
         boolean low = (car.fuelLow != null && car.fuelLow == 1) || (!Double.isNaN(fp) && fp < 12);
         // range worked out at a default consumption until this tank has taught it the car's own
         d.text(c, 824, y2 + 38, (car.rangeEst ? "est. · " : "") + (Double.isNaN(fp) ? Draw.DASH : Math.round(fp) + "%"), 16, low ? Pal.WARN2 : Pal.TEXT, Draw.MED, Draw.R);
-        if (car.fuelObd) d.text(c, 824, y2 + 130, Draw.f1(car.fuelL) + " L", 18, Pal.DIM, Draw.MED, Draw.R);
+        if (!Double.isNaN(car.fuelL)) d.text(c, 824, y2 + 130, Draw.f1(car.fuelL) + " L", 18, Pal.DIM, Draw.MED, Draw.R);
         d.bar(c, 550, y2 + 160, 274, 8, Double.isNaN(fp) ? Double.NaN : fp / 100, low ? Pal.WARN : Pal.GREEN);
     }
 
@@ -180,6 +199,7 @@ final class DrivePage extends Page {
             else if (cold) d.rect(c, 1216, y - 34, 650, 54, 14, Pal.WARN_ROW);
             float lw = d.text(c, 1228, y, lab[i], 19, Pal.TEXT, Draw.MED, Draw.L);
             if (car.slotObd[slotIx[i]]) d.text(c, 1228 + lw + 10, y - 1, "OBD", 11, Pal.DIM, Draw.MED, Draw.L, 2);
+            else if (i == 3 && !Double.isNaN(v) && v == car.gearboxC) d.text(c, 1228 + lw + 10, y - 1, "EST.", 11, Pal.DIM, Draw.MED, Draw.L, 2);
             if (Double.isNaN(v)) {
                 boolean mapped = car.slotMapped[slotIx[i]];
                 d.text(c, 1852, y, mapped ? Draw.DASH : "see All data", mapped ? 28 : 15, Pal.FAINT, Draw.MED, Draw.R);

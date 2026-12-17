@@ -34,7 +34,9 @@ final class VehiclePage extends Page {
     private final Launcher launcher;
     private View root;
     private Ui ui;
-    private TextView summary;
+    private TextView summary, service, themeNote;
+    private LinearLayout themeRow;
+    private String themeKey = "";
     private final List<int[]> rowIds = new ArrayList<int[]>();
     private final List<TextView> rowVals = new ArrayList<TextView>();
     private final Handler h = new Handler(Looper.getMainLooper());
@@ -55,6 +57,7 @@ final class VehiclePage extends Page {
         summary = u.text("Reading the car's settings…", 16, Pal.DIM, Draw.MED);
         summary.setPadding(u.px(8), 0, 0, u.px(14));
         body.addView(summary);
+        body.addView(carCard(u));
         // three columns of group cards; right-hand drive, so the first groups fill the right column
         LinearLayout cols = u.row();
         cols.setGravity(Gravity.TOP);
@@ -79,6 +82,53 @@ final class VehiclePage extends Page {
         sv.addView(body);
         root = sv;
         return sv;
+    }
+
+    /** Service due, the car's themes (through Controls) and the Engineer Mode shortcut. */
+    private View carCard(Ui u) {
+        LinearLayout card = u.card(null);
+        LinearLayout head = u.row();
+        service = u.text("Service: …", 19, Pal.TEXT, Draw.MED);
+        head.addView(service, new LinearLayout.LayoutParams(0, Ui.WRAP, 1f));
+        TextView eng = u.button("Engineer Mode", false);
+        eng.setOnClickListener(new View.OnClickListener() { public void onClick(View v) { launcher.openEngineer(); } });
+        head.addView(eng);
+        card.addView(head);
+        card.addView(u.gap(1, 12));
+        card.addView(u.caps("THEME (HEAD UNIT AND CLUSTER)"));
+        card.addView(u.gap(1, 8));
+        themeRow = u.row();
+        card.addView(themeRow);
+        themeNote = u.text("", 15, Pal.FAINT, Draw.MED);
+        themeNote.setPadding(0, u.px(8), 0, 0);
+        card.addView(themeNote);
+        themeKey = "";
+        LinearLayout.LayoutParams lp = new LinearLayout.LayoutParams(Ui.MATCH, Ui.WRAP);
+        lp.bottomMargin = u.px(16);
+        card.setLayoutParams(lp);
+        return card;
+    }
+
+    /** Rebuilt only when the list or the current theme changes. */
+    private void showThemes(List<ThemeBridge.Theme> list, int cur) {
+        if (themeRow == null) return;
+        StringBuilder k = new StringBuilder().append(cur);
+        for (ThemeBridge.Theme t : list) k.append(',').append(t.id);
+        Controls c = car.controls;
+        String note = list.isEmpty() ? (car.demo ? "Themes need the car" : car.themes.status())
+                : !c.enabled() ? "Turn controls on (Climate tab) to change the theme"
+                : System.currentTimeMillis() - c.lastAt < 15000 && c.last.startsWith("Theme") ? c.last
+                : "The car takes a few seconds to switch.";
+        themeNote.setText(note);
+        if (k.toString().equals(themeKey)) return;
+        themeKey = k.toString();
+        themeRow.removeAllViews();
+        for (final ThemeBridge.Theme t : list) {
+            TextView b = ui.button(ThemeBridge.label(t), t.id == cur);
+            b.setOnClickListener(new View.OnClickListener() { public void onClick(View v) { car.controls.theme(t); } });
+            themeRow.addView(b);
+            themeRow.addView(ui.gap(12, 1));
+        }
     }
 
     private View group(String title, final String action, int[] ids) {
@@ -145,6 +195,8 @@ final class VehiclePage extends Page {
         for (int i = 0; i < n; i++) ids[i] = rowIds.get(i)[0];
         new Thread(new Runnable() { public void run() {
             final Integer[] vals = new Integer[n];
+            final List<ThemeBridge.Theme> themes = car.themes.themes();
+            final int curTheme = car.themes.current();
             final String[] why = new String[n];
             if (car.demo) {
                 for (int i = 0; i < n; i++) vals[i] = isOnOff(ids[i]) ? (ids[i] % 3 == 0 ? 0 : 1) : ids[i] % 4;
@@ -174,6 +226,14 @@ final class VehiclePage extends Page {
                     } else {
                         v.setText(String.valueOf(x)); v.setTextColor(Pal.TEXT);
                     }
+                }
+                showThemes(themes, curTheme);
+                if (service != null) {
+                    Integer s = car.serviceKm, o = car.overdueKm;
+                    service.setText(o != null ? "Service overdue by " + o + " km"
+                            : s != null ? "Service due in " + String.format(java.util.Locale.US, "%,d", s).replace(',', ' ') + " km"
+                            : "Service: not reported");
+                    service.setTextColor(o != null ? Pal.RED : s != null && s < 1000 ? Pal.WARN2 : Pal.TEXT);
                 }
                 if (summary != null) summary.setText(got == 0
                         ? (car.aptiv.ready() || car.demo ? "The car isn't reporting these settings right now." : "Vehicle settings need the car's vendor service, which isn't connected.")

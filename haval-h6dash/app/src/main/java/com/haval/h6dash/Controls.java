@@ -65,6 +65,8 @@ final class Controls {
         if (fn == Car.F_DRIVE_MODE) { for (int m : Car.MODES) if (m == v) return true; return false; }
         if (fn == Car.F_STEERING) { for (int m : Car.STEER) if (m == v) return true; return false; }
         if (fn == Car.F_STOP_START) return v == 0 || v == 1;
+        // Stability control (driver's yes, 2026-12-17): the three values the car's Expert Mode sends.
+        if (fn == Car.F_ESP_MODE) return v >= 0 && v <= 2;
         return fn == Car.F_WHEEL_HEAT && (v == 0 || v == 1);
     }
 
@@ -144,6 +146,37 @@ final class Controls {
             public boolean took(AptivBridge a) { Integer r = a.value(fn); return r != null && (fn == Car.F_WHEEL_HEAT ? (r != 0) == (v != 0) : r == v); }
         });
     }
+
+    /**
+     * Switch the car's theme (driver's yes, 2026-12-17), only to a theme installed on the unit, through
+     * the theme service the car's Settings app uses; the service switches the cluster with it.
+     */
+    void theme(final ThemeBridge.Theme t) {
+        final String what = "Theme " + ThemeBridge.label(t);
+        if (!enabled()) { report("Controls are off", -1); return; }
+        if (car.demo) { report(what + ": demo mode, nothing sent", -1); return; }
+        report(what + ": sending", 0);
+        ex.execute(new Runnable() { public void run() {
+            ThemeBridge tb = car.themes;
+            boolean installed = false;
+            for (ThemeBridge.Theme x : tb.themes()) if (x.id == t.id) installed = true;
+            if (!installed) { refuse(what); return; }
+            String err = tb.switchTo(t);
+            if (err != null) { Log.w(Pal.TAG, "control: " + what + " not sent: " + err); report(what + ": not sent (" + err + ")", -1); return; }
+            sent++;
+            Log.i(Pal.TAG, "control: sent " + what);
+            long end = System.currentTimeMillis() + THEME_MS;
+            boolean ok = false;
+            while (!ok && System.currentTimeMillis() < end) {
+                try { Thread.sleep(500); } catch (InterruptedException e) { return; }
+                ok = tb.current() == t.id;
+            }
+            Log.i(Pal.TAG, "control: " + what + (ok ? " confirmed by the car" : " sent, not confirmed in " + THEME_MS / 1000 + " s"));
+            report(what + (ok ? ": car confirmed" : ": sent, car didn't confirm"), ok ? 1 : 0);
+        }});
+    }
+    /** The car's own switch can take tens of seconds (the service allows 40). */
+    static final long THEME_MS = 45000;
 
     private interface Op { String go(AptivBridge a); boolean took(AptivBridge a); }
 

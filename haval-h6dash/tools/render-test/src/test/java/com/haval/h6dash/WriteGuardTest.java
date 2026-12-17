@@ -48,7 +48,7 @@ public class WriteGuardTest {
         File[] files = src().listFiles();
         assertTrue("source not found at " + src().getAbsolutePath(), files != null && files.length > 5);
         StringBuilder hits = new StringBuilder();
-        int inBridge = 0, inCamera = 0;
+        int inBridge = 0, inCamera = 0, inTheme = 0;
         for (File f : files) {
             if (!f.getName().endsWith(".java")) continue;
             String[] lines = new String(Files.readAllBytes(f.toPath()), "UTF-8").split("\n");
@@ -58,12 +58,14 @@ public class WriteGuardTest {
                 boolean vendorSetter = SETTERS.contains(m.group().replace("\"", "")) || m.group().startsWith("setHvacFunction") || m.group().startsWith("setVehicleFunction");
                 if (f.getName().equals("AptivBridge.java") && vendorSetter) { inBridge++; continue; }
                 if (f.getName().equals("TrailCamera.java") && cameraOnly(lines[i])) { inCamera++; continue; }
+                if (f.getName().equals("ThemeBridge.java") && lines[i].contains("\"setTheme\"") && !OTHER_WRITE.matcher(lines[i]).find()) { inTheme++; continue; }
                 hits.append(f.getName()).append(':').append(i + 1).append(' ').append(lines[i].trim()).append('\n');
             }
         }
         assertEquals("", hits.toString());
         assertTrue("the bridge's setters weren't found, so the scan is broken", inBridge >= 3);
         assertTrue("the camera commands weren't found, so the scan is broken", inCamera >= 3);
+        assertTrue("the theme switch wasn't found, so the scan is broken", inTheme == 1);
     }
 
     /** Every method looked up by name is a read, or one of the three setters inside AptivBridge. */
@@ -73,7 +75,8 @@ public class WriteGuardTest {
         "getHvacFunctionValue", "getHvacFunctionState", "getVehicleGear", "toTemperatureValue",
         "getAptivAvmManager", "getAptivRvcManager", "isLiveFrameSupported", "getLatestLiveFrame",
         "getVehicleFunctionValueArray",
-        "createInsecureRfcommSocket"));   // Bluetooth: the dongle's channel-1 socket
+        "createInsecureRfcommSocket",   // Bluetooth: the dongle's channel-1 socket
+        "createThemeManager", "isConnected", "getLocalThemeList", "getCurrentTheme"));   // theme service reads   // Bluetooth: the dongle's channel-1 socket
     static final Pattern LOOKUP = Pattern.compile("get(?:Declared)?Method\\(\\s*\"(\\w+)\"");
 
     @Test public void onlyKnownMethodsAreLookedUp() throws Exception {
@@ -87,10 +90,25 @@ public class WriteGuardTest {
                 String n = m.group(1);
                 if (READS.contains(n)) continue;
                 if (SETTERS.contains(n) && f.getName().equals("AptivBridge.java")) continue;
+                if (n.equals("setTheme") && f.getName().equals("ThemeBridge.java")) continue;   // the theme switch, driver's yes 2026-12-17
                 bad.append(f.getName()).append(": ").append(n).append('\n');
             }
         }
         assertTrue("found no lookups at all, so the scan is broken", seen > 10);
+        assertEquals("", bad.toString());
+    }
+
+    /** Only Controls switches the theme. */
+    @Test public void onlyControlsSwitchesTheme() throws Exception {
+        StringBuilder bad = new StringBuilder();
+        int seen = 0;
+        Pattern apply = Pattern.compile("\\.switchTo\\(");
+        for (File f : src().listFiles()) {
+            if (!f.getName().endsWith(".java")) continue;
+            Matcher m = apply.matcher(new String(Files.readAllBytes(f.toPath()), "UTF-8"));
+            while (m.find()) { seen++; if (!f.getName().equals("Controls.java")) bad.append(f.getName()).append('\n'); }
+        }
+        assertEquals("Controls switches the theme once", 1, seen);
         assertEquals("", bad.toString());
     }
 
