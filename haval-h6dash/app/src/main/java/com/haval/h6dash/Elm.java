@@ -22,12 +22,14 @@ final class Elm {
     static final int PID_COOLANT = 0x05, PID_MAP = 0x0B, PID_INTAKE = 0x0F, PID_BARO = 0x33, PID_VOLTS = 0x42, PID_OIL = 0x5C;
     /** Engine detail for the Perf tab: calculated load, airflow, throttle position, fuel rate. */
     static final int PID_RPM = 0x0C, PID_LOAD = 0x04, PID_MAF = 0x10, PID_THROTTLE = 0x11, PID_FUEL_RATE = 0x5E;
+    /** Ambient air temperature: this H6's engine ECU supports it (0140 bitmap 7EDC0400; dump read 24 °C). */
+    static final int PID_AMBIENT = 0x46;
     /** PIDs read each round, gauges first. Baro is read now and then (it hardly changes). */
     /** Asked every round: they move fast. */
     static final int[] FAST = {PID_RPM, PID_MAP, PID_THROTTLE, PID_LOAD};
     /** One of these per round, in turn. -1 is the GWM oil temperature (mode 22). */
-    static final int[] SLOW = {PID_COOLANT, -1, PID_INTAKE, -1, PID_VOLTS, -1, PID_MAF, PID_FUEL_RATE, PID_OIL};
-    static final int[] POLL = {PID_RPM, PID_COOLANT, PID_MAP, PID_INTAKE, PID_VOLTS, PID_OIL, PID_LOAD, PID_THROTTLE, PID_MAF, PID_FUEL_RATE};
+    static final int[] SLOW = {PID_COOLANT, -1, PID_INTAKE, -1, PID_VOLTS, -1, PID_MAF, PID_FUEL_RATE, PID_OIL, PID_AMBIENT};
+    static final int[] POLL = {PID_RPM, PID_COOLANT, PID_MAP, PID_INTAKE, PID_VOLTS, PID_OIL, PID_LOAD, PID_THROTTLE, PID_MAF, PID_FUEL_RATE, PID_AMBIENT};
     /** Fault-code reads: stored codes (mode 03) and pending codes (mode 07). Nothing that clears them. */
     static final String STORED = "03", PENDING = "07";
 
@@ -172,7 +174,7 @@ final class Elm {
     static double decode(int pid, int[] b) {
         if (b == null || b.length < len(pid)) return Double.NaN;
         switch (pid) {
-            case PID_COOLANT: case PID_INTAKE: case PID_OIL: return b[0] - 40;
+            case PID_COOLANT: case PID_INTAKE: case PID_OIL: case PID_AMBIENT: return b[0] - 40;
             case PID_MAP: case PID_BARO: return b[0];
             case PID_RPM: return (256 * b[0] + b[1]) / 4.0;                   // rpm
             case PID_VOLTS: return (256 * b[0] + b[1]) / 1000.0;

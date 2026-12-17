@@ -151,14 +151,32 @@ final class CabinPage extends Page {
         pill(c, d, x + 226, TOP + 60, 190, "Phone charger", car.wpcFitted ? car.wpc : null, car.wpcFitted, wpcPill);
         pill(c, d, x + 24, TOP + 134, 190, "Ambient", car.ambStaticFitted ? car.ambStatic : null, car.ambStaticFitted, ambPill);
         pill(c, d, x + 226, TOP + 134, 190, "Dynamic", car.ambDynFitted ? car.ambDyn : null, car.ambDynFitted, dynPill);
-        stepper(c, d, x + 24, TOP + 240, "HUD height", car.hudFitted ? car.hudHeight : null, ctl && car.hudFitted, hMinus, hPlus);
-        stepper(c, d, x + 24, TOP + 320, "HUD brightness", car.hudFitted ? car.hudBright : null, ctl && car.hudFitted, bMinus, bPlus);
+        stepper(c, d, x + 24, TOP + 216, "HUD height", car.hudFitted ? car.hudHeight : null, ctl && car.hudFitted, hMinus, hPlus);
+        stepper(c, d, x + 24, TOP + 284, "HUD brightness", car.hudFitted ? car.hudBright : null, ctl && car.hudFitted, bMinus, bPlus);
+        // Temperatures: outside from the car's sensor; this H6 sends no inside temperature to the head unit.
+        d.line(c, x + 24, TOP + 352, x + w - 24, TOP + 352, Pal.EDGE, 1);
+        d.text(c, x + 24, TOP + 378, "Outside", 16, Pal.DIM, Draw.MED, Draw.L);
+        d.text(c, x + w - 24, TOP + 378, Double.isNaN(car.outsideC) ? Draw.DASH : Draw.f1(car.outsideC) + " °C", 20,
+                Double.isNaN(car.outsideC) ? Pal.FAINT : Pal.TEXT, Draw.MED, Draw.R);
+        d.text(c, x + 24, TOP + 400, sources(car), 13, Pal.FAINT, Draw.MED, Draw.L);
+        d.text(c, x + 24, TOP + 426, "Inside", 16, Pal.DIM, Draw.MED, Draw.L);
+        d.text(c, x + w - 24, TOP + 426, Double.isNaN(car.cabinC) ? "not sent by the car" : Draw.f1(car.cabinC) + " °C", 17,
+                Double.isNaN(car.cabinC) ? Pal.FAINT : Pal.TEXT, Draw.MED, Draw.R);
         Controls k = car.controls;
         if (k.lastAt != 0 && System.currentTimeMillis() - k.lastAt < 15000) {
             int col = k.lastOk > 0 ? Pal.GREEN : k.lastOk == 0 ? Pal.AMB2 : Pal.RED;
             d.textFit(c, x + w / 2, BOT - 96, k.last, 16, w - 40, col, Draw.MED, Draw.C);
         }
         d.button(c, x + 24, BOT - 76, w - 48, 58, ctl ? "Controls ON  (tap to turn off)" : "Controls OFF  (tap to turn on)", ctl, ctlBtn);
+    }
+
+    /** Each outside source side by side, so a wrong one shows. */
+    static String sources(Car car) {
+        StringBuilder s = new StringBuilder();
+        if (!Double.isNaN(car.outsideCar)) s.append("car ").append(Draw.f1(car.outsideCar));
+        if (!Double.isNaN(car.outsideEcu)) s.append(s.length() > 0 ? "  ·  " : "").append("engine ").append(Draw.f0(car.outsideEcu));
+        if (!Double.isNaN(car.outsideStd)) s.append(s.length() > 0 ? "  ·  " : "").append("standard ").append(Draw.f0(car.outsideStd));
+        return s.length() == 0 ? "" : "Sources: " + s;
     }
 
     private static void pill(Canvas c, Draw d, float x, float y, float w, String name, Integer v, boolean fitted, RectF out) {

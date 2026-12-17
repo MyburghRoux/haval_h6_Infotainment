@@ -138,7 +138,8 @@ final class ClimatePage extends Page {
         float ty = top + 340;
         d.line(c, 500, ty - 20, 1420, ty - 20, Pal.EDGE, 1);
         mini(c, d, 500, ty, "Outside", Draw.f0(car.outsideC), "°C");
-        mini(c, d, 800, ty, "Cabin", Draw.f1(car.cabinC), "°C");
+        // This H6 sends no cabin temperature to the head unit (2026-12-17); say so rather than show a dash.
+        mini(c, d, 800, ty, "Inside", Double.isNaN(car.cabinC) ? "not sent" : Draw.f1(car.cabinC), Double.isNaN(car.cabinC) ? "" : "°C");
         // Where the air goes means nothing while the fan is off, so it's only shown with the fan running (or unknown).
         String air = !Double.isNaN(fan) && fan <= 0 ? null : Car.airflowText(car.airflow < 0 ? null : car.airflow);
         mini(c, d, 1100, ty, ctl ? "Air direction (tap)" : "Air direction", air == null ? Draw.DASH : air, "");
