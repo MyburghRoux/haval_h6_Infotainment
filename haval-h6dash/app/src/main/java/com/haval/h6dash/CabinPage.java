@@ -46,10 +46,10 @@ final class CabinPage extends Page {
             if (winClose[i].contains(x, y)) { k.setting(w + " close", Car.F_WIN[i], Car.WIN_CLOSE); return true; }
         }
         for (int i = 0; i < 4; i++) {
-            if (roofBtn[i].contains(x, y)) { k.setting("Sunroof " + ROOF_LABELS[i].toLowerCase(), Car.F_ROOF, ROOF_VALUES[i]); return true; }
+            if (roofBtn[i].contains(x, y)) { k.setting("Sunroof " + ROOF_LABELS[i].toLowerCase(java.util.Locale.ROOT), Car.F_ROOF, ROOF_VALUES[i]); return true; }
         }
         for (int i = 0; i < 3; i++) {
-            if (shadeBtn[i].contains(x, y)) { k.setting("Sunshade " + SHADE_LABELS[i].toLowerCase(), Car.F_SHADE, SHADE_VALUES[i]); return true; }
+            if (shadeBtn[i].contains(x, y)) { k.setting("Sunshade " + SHADE_LABELS[i].toLowerCase(java.util.Locale.ROOT), Car.F_SHADE, SHADE_VALUES[i]); return true; }
         }
         if (allOpen.contains(x, y) || allClose.contains(x, y)) {
             int which = allOpen.contains(x, y) ? 1 : 2;
