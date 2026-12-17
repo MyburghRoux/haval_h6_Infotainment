@@ -106,6 +106,6 @@ Writes need Controls ON plus Test writes ON (off at every app start), a second t
 
 ## Next visit: all signals, recording, automations
 - Test tab now also lists every vendor signal the car publishes (~924, read-only), grouped. Use Mark values, do one thing on the car (lights, a door, a button), then Changed only: whatever moved is that thing's signal. Note what you find.
-- Record a drive: Test tab, "Record all signals", with the OBD dongle connected, ~15 minutes mixed driving (pull away hard once, some reversing, 4x4 lock if there is one). Pull the file from Android/data/com.haval.h6dash/files/signals/ (car.sh pull). This decodes the gearbox (DCT3/5/7), AWD coupling (HALDEX1), ABS and engine frames.
+- Record a drive: Test tab, "Record all signals", with the OBD dongle connected, ~15 minutes mixed driving (pull away hard once, some reversing, 4x4 lock if there is one). Pull the file from Android/data/com.haval.h6dash/files/signals/ (tools/car.sh pull does it). This decodes the gearbox (DCT3/5/7), AWD coupling (HALDEX1), ABS and engine frames.
 - Automations (Vehicle tab, "Automatic, once a drive"): turn on Remember drive mode, pick Sport, switch off, start again: does Sport come back? Same for Automatic heating with the temperature set above today's outside temperature.
 - Check whether the head unit boots or only wakes at each start (adb logcat -b events | grep boot_progress, or the "auto service: watching the start (boot|screen on)" line). Either works; note which.
