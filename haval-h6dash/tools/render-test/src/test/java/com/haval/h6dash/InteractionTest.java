@@ -124,9 +124,9 @@ public class InteractionTest {
         View dash = ((ViewGroup) ((ViewGroup) a.findViewById(android.R.id.content)).getChildAt(0)).getChildAt(0);
 
         for (int round = 0; round < 2; round++) {
-            for (int tab = 0; tab < 8; tab++) {   // Drive, Trip, Trail, Climate, Vehicle, All data, Perf, Cabin
+            for (int tab = 0; tab < 9; tab++) {   // Drive, Trip, Trail, Climate, Vehicle, All data, Perf, Cabin, Test
                 // switch with a real tap on the tab bar
-                tap(dash, 40 + 1840f / 8 * (tab + 0.5f), 672);
+                tap(dash, 40 + 1840f / 9 * (tab + 0.5f), 672);
                 idle(4);
                 layoutAndDraw(a);
                 // tap a grid over the content area (canvas pages handle it; view pages ignore it)

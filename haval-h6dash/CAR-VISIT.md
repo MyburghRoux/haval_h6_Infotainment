@@ -90,3 +90,14 @@ before the session. Controls can be turned off on the Climate tab at any time.
 - Vehicle tab: Wireless CarPlay on, Android Auto on; switch the car off and on, then try a phone. Turn them back off if they don't work (needs the same restart).
 - Temperatures (Cabin tab, Comfort card): the "Sources" line shows the car's sensor value, the engine ECU's (needs the dongle) and the standard property. Note each against the cluster's outside figure, parked and after 10 minutes of driving. The one that matches the cluster wins; tell Claude if it isn't "car".
 - Inside temperature: not sent to the head unit, and the A/C module (0x763) doesn't answer the dongle. Options in the 2026-12-17 notes: a BLE thermometer, or an adapter that reaches the other CAN pins.
+
+## Next visit: Test tab (last tab)
+Every function in the head unit's library with live values and the car's own value names (285 rows; 150 can be sent).
+Writes need Controls ON plus Test writes ON (off at every app start), a second tap within 5 s, and the car parked (windows/roof any time).
+- First, with writes off: scroll every group and note values that look wrong or unnamed. "Showing: on this car" hides what the car reports as not fitted; check that list matches the car (no massage, no diff locks, no side steps).
+- Then try harmless ones parked, reading the car's own Settings screen after each: dome lamp delay (17), follow-me-home (19), welcome lamp (18), HUD elements (133-136), tyre pressure unit (184), screen brightness (242-245), speed lock (49), unlock mode (48).
+- Windows with the new values: 4 = 5 % up, 5 = 5 % down, 6 = one-third open (driver window first, hand clear).
+- Sunroof 325 at 50: does it stop half open? The parked dump read 90 with the roof shut, so note what 325 reads when closed, tilted and open.
+- Climate rows send the value directly (setHvacFunctionValue), not the button press the Climate tab uses: note which ones take.
+- Head-unit switches: Torque display switch (def_torque_display_enable), Axle torque display; see if the launcher's torque widget changes.
+- Send Claude the log lines tagged "control:" afterwards.

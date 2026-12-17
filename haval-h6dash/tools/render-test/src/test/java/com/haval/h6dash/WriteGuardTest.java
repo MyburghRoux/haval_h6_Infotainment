@@ -74,7 +74,7 @@ public class WriteGuardTest {
         assertTrue("the theme switch wasn't found, so the scan is broken", inTheme == 1);
         assertTrue("one Expert preset write, in Controls", inExpert == 1);
         assertTrue("the popup guard sets and restores one key", inPopup == 2);
-        assertTrue("one projection switch write, in Controls", inProjection == 1);
+        assertTrue("one head-unit switch write, in Controls (projection keys and the Test tab's listed keys)", inProjection == 1);
     }
 
     /** Every method looked up by name is a read, or one of the three setters inside AptivBridge. */
