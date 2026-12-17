@@ -52,7 +52,11 @@ final class Car {
     /** Steering: 2 light, 0 comfort, 1 sport (3: none picked). */
     static final int[] STEER = { 2, 0, 1 };
     static final String[] STEER_NAMES = { "Light", "Comfort", "Sport" };
-    volatile Integer stopStart, steering;
+    volatile Integer stopStart, steering, espMode;
+    /** Stability control, as the car's Expert Mode sends it (ExpertModeActivity, function 213): 0 all on, 1 traction off, 2 all off. */
+    static final int F_ESP_MODE = 213;
+    static final int[] ESP = { 0, 1, 2 };
+    static final String[] ESP_NAMES = { "All on", "Traction off", "All off" };
     static int modeIndex(int m) { for (int i = 0; i < MODES.length; i++) if (MODES[i] == m) return i; return -1; }
     static String builtInModeName(int m) { for (int i = 0; i < MODES.length; i++) if (MODES[i] == m) return MODE_NAMES[i]; return null; }
     static String steeringName(Integer v) {
@@ -129,6 +133,7 @@ final class Car {
     /** Which gauges currently come from the OBD dongle. */
     final boolean[] slotObd = new boolean[Slots.KEYS.length];
     final AptivBridge aptiv;
+    final ThemeBridge themes;
     private final Context ctx;
     final SharedPreferences prefs;
     private final Handler ui = new Handler(Looper.getMainLooper());
@@ -145,6 +150,7 @@ final class Car {
         ctx = c.getApplicationContext();
         bridge = new CarBridge(ctx);
         aptiv = new AptivBridge(ctx);
+        themes = new ThemeBridge(ctx);
         prefs = ctx.getSharedPreferences("h6dash", Context.MODE_PRIVATE);
         demo = prefs.getBoolean("demo", false);
         speedUnit = prefs.getInt("speed.unit", 0);
@@ -188,11 +194,13 @@ final class Car {
         if (demo) { fuelObd = false; return; }
         fuelL = sane(obd.gwm(Elm.G_FUEL_L), 0, 200);
         fuelObd = !Double.isNaN(fuelL);
-        if (fuelObd) fuelPct = Math.min(100, fuelL / tankL * 100);
+        if (!fuelObd) fuelL = headFuelL;          // the head unit's own litres (vendor 0x21701819)
+        boolean haveL = !Double.isNaN(fuelL);
+        if (haveL) fuelPct = Math.min(100, fuelL / tankL * 100);
         Trip t = trips[TRIP_TANK];
         double km = t.km(), used = t.litres(tankL);
         per100Used = km >= 30 && used >= 2 ? sane(used / km * 100, 3, 40) : Double.NaN;
-        if (fuelObd && Double.isNaN(clusterRangeKm(aptiv.live(F_CLUSTER_RANGE)))) {
+        if (haveL && Double.isNaN(clusterRangeKm(aptiv.live(F_CLUSTER_RANGE)))) {
             rangeEst = Double.isNaN(per100Used);
             rangeKm = fuelL * 100 / (rangeEst ? DEFAULT_PER100 : per100Used);
         } else rangeEst = false;
@@ -205,6 +213,50 @@ final class Car {
         knockMax = k;
         misfires = obd.gwm(Elm.G_MISFIRES);
         acKpa = sane(obd.gwm(Elm.G_AC), 0, 4000);
+    }
+
+    // ---- vendor properties decoded from aptiv.support.car with baksmali (2026-12-17); bytes are little-endian.
+    static final int P_V_FUEL = 0x21701819, P_V_SERVICE = 0x2170181c, P_V_OVERDUE = 0x2170181d,
+            P_V_GEARBOX = 0x2170387a, P_V_OIL = 0x21703879, P_V_TORQUE = 0x21703876;
+    /** Litres from the head unit (int x 1e-6), NaN when absent. */
+    volatile double headFuelL = Double.NaN;
+    /** Service due in km, and km past due; null when the car doesn't say. */
+    volatile Integer serviceKm, overdueKm;
+    /** Gearbox oil, from the first byte minus 40: the usual GWM offset, not yet checked against the car. */
+    volatile double gearboxC = Double.NaN;
+    private String lastVendorRaw = "";
+
+    static long le(byte[] b, int n) {
+        if (b == null || b.length == 0) return Long.MIN_VALUE;
+        long v = 0;
+        for (int i = Math.min(n, b.length) - 1; i >= 0; i--) v = (v << 8) | (b[i] & 0xFF);
+        return v;
+    }
+    static String hex(byte[] b) {
+        if (b == null) return "-";
+        StringBuilder s = new StringBuilder();
+        for (byte x : b) s.append(String.format("%02x", x & 0xFF));
+        return s.length() == 0 ? "-" : s.toString();
+    }
+    private byte[] bytes(int id) { Object o = bridge.get(id, 0); return o instanceof byte[] ? (byte[]) o : null; }
+
+    /** Every 5 s: fuel, service distance, gearbox oil. The unchecked ones are logged raw when they change. */
+    void readVendorProps() {
+        if (demo) { headFuelL = 16.0; serviceKm = 14146; gearboxC = 68; return; }
+        byte[] f = bytes(P_V_FUEL), sv = bytes(P_V_SERVICE), od = bytes(P_V_OVERDUE), g = bytes(P_V_GEARBOX), o = bytes(P_V_OIL), t = bytes(P_V_TORQUE);
+        headFuelL = fuelLitres(le(f, 4));
+        long s = le(sv, 4), d = le(od, 4);
+        serviceKm = s < 0 || s > 100000 ? null : Integer.valueOf((int) s);
+        overdueKm = d <= 0 || d > 100000 ? null : Integer.valueOf((int) d);
+        gearboxC = gearboxTemp(g);
+        String raw = "gearbox " + hex(g) + " oil " + hex(o) + " torque " + hex(t) + " overdue " + hex(od);
+        if (!raw.equals(lastVendorRaw)) { lastVendorRaw = raw; Log.i(Pal.TAG, "vendor raw: " + raw + " rpm " + Math.round(rpm)); }
+    }
+    static double fuelLitres(long raw) { return raw == Long.MIN_VALUE || raw <= 0 ? Double.NaN : sane(raw * 1e-6, 0.5, 200); }
+    /** 0 means no reading (engine off); otherwise the first byte minus 40. */
+    static double gearboxTemp(byte[] g) {
+        if (g == null || g.length == 0 || (g[0] & 0xFF) == 0 || (g[0] & 0xFF) == 0xFF) return Double.NaN;
+        return sane((g[0] & 0xFF) - 40, -40, 160);
     }
 
     volatile double tankL = 61;            // litres; INFO_FUEL_CAPACITY when the car gives it
@@ -378,6 +430,7 @@ final class Car {
         if (needAptiv) {
             aptivTries++;
             String st = aptiv.connect();
+            if (!demo) themes.connect();
             Log.i(Pal.TAG, st);
             if (st.contains("not on this device")) aptivTries = 3;
             notifyUi();
@@ -471,6 +524,7 @@ final class Car {
             diffFront = level(aptiv.live(F_DIFF_FRONT), 3); diffMid = level(aptiv.live(F_DIFF_MID), 3); diffRear = level(aptiv.live(F_DIFF_REAR), 3);
             baroKpa = sane(baroToKpa(aptiv.live(F_BARO)), 30, 110);
         }
+        if (every5) { try { readVendorProps(); } catch (Throwable t) { Log.w(Pal.TAG, "vendor props: " + t); } }
         soc = sane(intToD(aptiv.live(F_SOC)), 0, 100);
         Integer dm = aptiv.live(F_DRIVE_MODE);
         if (dm == null) dm = aptiv.live(F_RE300_MODE);
@@ -478,6 +532,8 @@ final class Car {
         Integer ss = aptiv.live(F_STOP_START), st = aptiv.live(F_STEERING);
         stopStart = ss == null || ss < 0 || ss > 1 ? null : ss;
         steering = st == null || st < 0 || st > 3 ? null : st;
+        Integer em = aptiv.live(F_ESP_MODE);
+        espMode = em == null || em < 0 || em > 2 ? null : em;
         for (int i = 0; i < 4 && offRoad; i++) {
             Integer p = aptiv.live(F_TP[i]);
             tyreRaw[i] = p == null || p == 0xFFFF ? 0 : p;
@@ -551,6 +607,9 @@ final class Car {
                 oilObd = !Double.isNaN(v);
                 if (oilObd) slotMapped[i] = true;
                 else v = sane(bridge.num(P_OIL, 0), -40, 180);
+            } else if (i == 3) {
+                v = gearboxC;                                        // vendor gearbox oil, estimated scale
+                if (!Double.isNaN(v)) slotMapped[i] = true;
             } else {
                 v = Double.NaN;
             }

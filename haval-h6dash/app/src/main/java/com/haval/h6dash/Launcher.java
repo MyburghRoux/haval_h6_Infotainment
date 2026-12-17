@@ -24,6 +24,12 @@ final class Launcher {
         toast("Vehicle settings aren't available on this unit");
     }
 
+    /** The car's Engineer Mode (com.gwmv3.engineermode), as the hidden menu opens it. */
+    void openEngineer() {
+        if (start(comp("com.gwmv3.engineermode", "com.gwmv3.engineermode.screen.main.EngineerModeActivity"))) return;
+        toast("Engineer Mode isn't available on this unit");
+    }
+
     void openDashcam() {
         Intent i = null;
         try { i = a.getPackageManager().getLaunchIntentForPackage("com.gwmv3.dvr"); } catch (Throwable ignore) {}
