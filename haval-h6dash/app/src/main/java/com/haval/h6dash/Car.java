@@ -183,7 +183,7 @@ final class Car {
     private long tick;
     /** The tab on screen (MainActivity sets it). Values only that tab shows are read less often elsewhere. */
     volatile int tab = 0;
-    static final int TAB_DRIVE = 0, TAB_TRAIL = 2, TAB_CLIMATE = 3;
+    static final int TAB_DRIVE = 0, TAB_TRAIL = 2, TAB_CLIMATE = 3, TAB_CABIN = 7;
     private volatile long lastData;
 
     Car(Context c) {
@@ -516,7 +516,7 @@ final class Car {
         sprint.step(System.currentTimeMillis(), speedKmh);
         learnTilt(System.currentTimeMillis());
         readSlots(false);
-        if (climateDirty && !demo) { climateDirty = false; readClimate(); }
+        if (climateDirty && !demo) { climateDirty = false; readClimate(); try { readCabin(); } catch (Throwable t) { Log.w(Pal.TAG, "cabin: " + t); } }
         if (!slow) return;
 
         outsideC = sane(b.num(P_OUTSIDE, 0), -50, 70);
@@ -553,6 +553,8 @@ final class Car {
             baroKpa = sane(baroToKpa(aptiv.live(F_BARO)), 30, 110);
         }
         if (every5) { try { readVendorProps(); } catch (Throwable t) { Log.w(Pal.TAG, "vendor props: " + t); } }
+        try { telltales = demo ? 0 : telltaleWord(bytes(P_V_TELLTALE)); } catch (Throwable t) { telltales = -1; }
+        if (every5 || tab == TAB_CABIN) { try { readCabin(); } catch (Throwable t) { Log.w(Pal.TAG, "cabin: " + t); } }
         soc = sane(intToD(aptiv.live(F_SOC)), 0, 100);
         Integer dm = aptiv.live(F_DRIVE_MODE);
         if (dm == null) dm = aptiv.live(F_RE300_MODE);
@@ -611,6 +613,114 @@ final class Car {
         wheelHeat = level(aptiv.live(F_WHEEL_HEAT), 3);
         ventFitted = fitted(F_SEAT_VENT_D) || fitted(F_SEAT_VENT_P);
         wheelHeatFitted = fitted(F_WHEEL_HEAT);
+    }
+
+    // ------------------------------------------------------------------ cabin (Cabin tab)
+    // Windows, roof and tailgate: the car's voice-control functions 321-345 (aptiv.support.car, decoded
+    // 2026-12-17). Nothing on the head unit sends them; this H6's coding has them all (windows 3/4,
+    // sunroof 1, tailgate 2). Windows take 1 close, 2 open, 3 half; the roof and its shade 0 tilt (roof
+    // only), 13 stop, 100 open, 101 close: the car's library turns these into its own codes. Positions
+    // 329-332 read 1 up (closed), 2 down (open), 0 part way, 3 other. Parked dump: all 1, tailgate 2.
+    // The library calls 321/323 "driver" and "rear left": names below follow it (check at the car).
+    static final int[] F_WIN = {321, 322, 323, 324}, F_WIN_POS = {329, 330, 331, 332};
+    static final String[] WIN_NAMES = {"Driver", "Passenger", "Rear left", "Rear right"};
+    static final int WIN_CLOSE = 1, WIN_OPEN = 2, WIN_HALF = 3;
+    static final int POS_PART = 0, POS_UP = 1, POS_DOWN = 2;
+    static final int F_ROOF = 325, F_SHADE = 326, F_TAILGATE = 327;
+    static final int ROOF_TILT = 0, ROOF_STOP = 13, ROOF_OPEN = 100, ROOF_CLOSE = 101;
+    /** Standard door-lock property (DOOR_LOCK); the parked dump has it on areas 1 and 4. */
+    static final int P_DOOR_LOCK = 0x16200b02;
+    final Integer[] winPos = new Integer[4];
+    volatile Integer roof, shade, tailgate, doorsLocked;
+    volatile boolean winFitted = true, roofFitted = true, shadeFitted = true;
+    // Comfort switches the car's side menu sends (systemui PowerPresenter / VolumePresenter).
+    static final int F_HUD = 128, F_HUD_HEIGHT = 130, F_HUD_BRIGHT = 131, F_WPC = 146, F_AMB_STATIC = 20, F_AMB_DYN = 21;
+    static final int HUD_HEIGHT_MIN = 1, HUD_HEIGHT_MAX = 21, HUD_BRIGHT_MIN = 1, HUD_BRIGHT_MAX = 9;
+    volatile Integer hud, hudHeight, hudBright, wpc, ambStatic, ambDyn;
+    volatile boolean hudFitted = true, wpcFitted = true, ambStaticFitted = true, ambDynFitted = true;
+
+    static String windowText(Integer pos) {
+        if (pos == null) return null;
+        switch (pos) { case POS_UP: return "Closed"; case POS_DOWN: return "Open"; case POS_PART: return "Part open"; default: return "Moving"; }
+    }
+    /** Roof / shade position as the car reports it: 101 (or 0 for the shade) closed, 100 open, 102 vent. */
+    static String roofText(Integer v, boolean shade) {
+        if (v == null) return null;
+        if (v == ROOF_CLOSE || (shade && v == 0)) return "Closed";
+        if (v == ROOF_OPEN) return "Open";
+        if (v == 102) return "Vent";
+        if (v >= 0 && v < 100) return v + "% open";
+        return "code " + v;
+    }
+    static String tailgateText(Integer v) {
+        if (v == null) return null;
+        switch (v) {
+            case 1: return "open"; case 2: return "closed"; case 3: return "opening"; case 4: return "closing";
+            case 5: return "stopped"; case 6: return "unlatching"; case 7: return "latching"; default: return null;
+        }
+    }
+
+    /** Every 5 s, every tick while the Cabin tab shows, and after a control. */
+    void readCabin() {
+        if (demo) {
+            for (int i = 0; i < 4; i++) winPos[i] = POS_UP;
+            roof = ROOF_CLOSE; shade = ROOF_OPEN; tailgate = 2; doorsLocked = 0;
+            hud = 1; hudHeight = 11; hudBright = 5; wpc = 0; ambStatic = 1; ambDyn = 0;
+            return;
+        }
+        for (int i = 0; i < 4; i++) winPos[i] = level(aptiv.live(F_WIN_POS[i]), 3);
+        winFitted = fitted(F_WIN[0]);
+        Integer r = aptiv.live(F_ROOF), s = aptiv.live(F_SHADE);
+        roof = r == null || r < 0 || r > 102 ? null : r;
+        shade = s == null || s < 0 || s > 102 ? null : s;
+        roofFitted = fitted(F_ROOF); shadeFitted = fitted(F_SHADE);
+        tailgate = level(aptiv.live(F_TAILGATE), 7);
+        hud = level(aptiv.live(F_HUD), 1); hudFitted = fitted(F_HUD);
+        Integer hh = aptiv.live(F_HUD_HEIGHT), hb = aptiv.live(F_HUD_BRIGHT);
+        hudHeight = hh == null || hh < HUD_HEIGHT_MIN || hh > HUD_HEIGHT_MAX ? null : hh;
+        hudBright = hb == null || hb < HUD_BRIGHT_MIN || hb > HUD_BRIGHT_MAX ? null : hb;
+        wpc = level(aptiv.live(F_WPC), 1); wpcFitted = fitted(F_WPC);
+        ambStatic = level(aptiv.live(F_AMB_STATIC), 1); ambStaticFitted = fitted(F_AMB_STATIC);
+        ambDyn = level(aptiv.live(F_AMB_DYN), 1); ambDynFitted = fitted(F_AMB_DYN);
+        Integer l1 = toBool(bridge.num(P_DOOR_LOCK, 1)), l4 = toBool(bridge.num(P_DOOR_LOCK, 4));
+        doorsLocked = l1 == null ? l4 : l4 == null ? l1 : Integer.valueOf(l1 == 1 && l4 == 1 ? 1 : 0);
+        readProjection();
+    }
+
+    // Phone projection switches (aptiv.core AptivConfigurationManager): the CarPlay and Android Auto apps
+    // read them when they start, so a change needs the head unit restarted.
+    static final String K_CARPLAY_WIRELESS = "def_config_carplay_wireless_enable", K_ANDROID_AUTO = "def_config_android_auto_enable";
+    volatile Integer carplayWireless, androidAuto;
+    void readProjection() {
+        if (demo) { carplayWireless = 0; androidAuto = 0; return; }
+        android.content.ContentResolver cr = ctx.getContentResolver();
+        carplayWireless = android.provider.Settings.System.getInt(cr, K_CARPLAY_WIRELESS, 0) != 0 ? 1 : 0;   // the library's defaults
+        androidAuto = android.provider.Settings.System.getInt(cr, K_ANDROID_AUTO, 1) != 0 ? 1 : 0;
+    }
+
+    // Cluster warning lights: vendor prop APTIV_VEHICLE_TELLTALE_STATUS, a little-endian int, bit i = light i
+    // (com.aptiv.aptivbean, which sends them to the car's smart manual). Parked dump: 0.
+    static final int P_V_TELLTALE = 0x2170181a;
+    static final String[] TELLTALES = {
+            "Coolant temperature", "Oil pressure", "Auto stop-start", "Check engine", "Engine service",
+            "Tyre pressure", "Tyre temperature", "Brake system", "Electric handbrake", "ABS",
+            "Gearbox overheating", "Airbag", "Power steering", "Power steering fault", "Lane departure warning",
+            "Lane assist", "Adaptive cruise", "Intelligent cruise", "Forward collision warning", "Blind spot",
+            "Blind spot sensor limited", "Highway assist", "Rear diff lock" };
+    /** 2 red (stop), 1 amber (fault), 0 a status light. */
+    static final int[] TELLTALE_LEVEL = { 2, 2, 0, 1, 1, 1, 1, 2, 1, 1, 2, 2, 1, 2, 0, 0, 0, 0, 0, 0, 1, 0, 0 };
+    /** The bits, or -1 when the car doesn't say. */
+    volatile int telltales = -1;
+    static int telltaleWord(byte[] b) {
+        long v = le(b, 4);
+        return v == Long.MIN_VALUE ? -1 : (int) (v & ((1 << TELLTALES.length) - 1));
+    }
+    /** Red and amber lights on now (status lights such as cruise aren't counted). */
+    static int warnings(int word, int minLevel) {
+        if (word <= 0) return 0;
+        int n = 0;
+        for (int i = 0; i < TELLTALES.length; i++) if ((word >> i & 1) != 0 && TELLTALE_LEVEL[i] >= minLevel) n++;
+        return n;
     }
 
     /** Fitted unless the car's own state word says the function doesn't exist on this car. */

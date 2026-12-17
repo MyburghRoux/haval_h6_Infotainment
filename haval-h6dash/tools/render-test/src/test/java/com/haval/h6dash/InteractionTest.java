@@ -124,14 +124,14 @@ public class InteractionTest {
         View dash = ((ViewGroup) ((ViewGroup) a.findViewById(android.R.id.content)).getChildAt(0)).getChildAt(0);
 
         for (int round = 0; round < 2; round++) {
-            for (int tab = 0; tab < 7; tab++) {
+            for (int tab = 0; tab < 8; tab++) {   // Drive, Trip, Trail, Climate, Vehicle, All data, Perf, Cabin
                 // switch with a real tap on the tab bar
                 tap(dash, 40 + 1840f / 8 * (tab + 0.5f), 672);
                 idle(4);
                 layoutAndDraw(a);
                 // tap a grid over the content area (canvas pages handle it; view pages ignore it)
                 for (float y = 100; y < 620; y += 65) for (float x = 60; x < 1880; x += 120) tap(dash, x, y);
-                if (tab == 6) exerciseList(a);
+                if (tab == 5) exerciseList(a);
                 // press every clickable view on view pages, except ones that launch other apps
                 List<View> clicks = new ArrayList<View>();
                 collectClickables(a.getWindow().getDecorView(), clicks);

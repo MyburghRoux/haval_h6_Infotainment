@@ -55,6 +55,12 @@ final class Ui {
         return v;
     }
 
+    /** Restyle a button() as lit (primary) or not. */
+    void lit(TextView v, boolean primary) {
+        v.setTextColor(primary ? Pal.AMB2 : Pal.TEXT);
+        v.setBackground(primary ? box(Pal.AMB_FILL, Pal.AMB, 16, 1.5f) : box(Pal.CARD2, Pal.EDGE, 16, 1));
+    }
+
     LinearLayout row() {
         LinearLayout l = new LinearLayout(ctx);
         l.setOrientation(LinearLayout.HORIZONTAL);

@@ -73,6 +73,8 @@ public class MainActivity extends Activity implements DashView.Host {
         pages.add(new AllDataPage(this, car, new Runnable() { public void run() { dash.invalidate(); } }));
         // Added after All data (the Camera tab that sat before Vehicle went to Trail, 2026-12-16).
         pages.add(new PerfPage(car, new Runnable() { public void run() { askResetBest(); } }));
+        // Windows, roof, comfort switches and warning lights (2026-12-17); last, so the other tabs keep their places.
+        pages.add(new CabinPage(car));
 
         root = new FrameLayout(this);
         root.setBackgroundColor(Pal.BG);

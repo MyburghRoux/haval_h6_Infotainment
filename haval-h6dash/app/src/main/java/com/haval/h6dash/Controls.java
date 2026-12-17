@@ -8,7 +8,9 @@ import java.util.concurrent.ThreadFactory;
 
 /**
  * Everything H6 Dash sends to the car goes through here, and only what is on this list:
- * the climate calls the car's own app makes (FINDINGS 2b) and seat/wheel heat (2c).
+ * the climate calls the car's own app makes (FINDINGS 2b), seat/wheel heat (2c), drive and
+ * Expert Mode settings, the theme, and (2026-12-17) windows, roof, comfort switches and the
+ * phone projection switches.
  * Off until the driver turns it on (kept across restarts). Each send is logged, then read
  * back for up to 4 seconds, so a test drive shows which calls the car really takes.
  */
@@ -57,6 +59,13 @@ final class Controls {
     /** Not sent when the car says the feature isn't fitted. */
     boolean fitted(int fn) {
         if (fn == Car.F_WHEEL_HEAT) return car.wheelHeatFitted;
+        if (isWindow(fn)) return car.winFitted;
+        if (fn == Car.F_ROOF) return car.roofFitted;
+        if (fn == Car.F_SHADE) return car.shadeFitted;
+        if (fn == Car.F_HUD || fn == Car.F_HUD_HEIGHT || fn == Car.F_HUD_BRIGHT) return car.hudFitted;
+        if (fn == Car.F_WPC) return car.wpcFitted;
+        if (fn == Car.F_AMB_STATIC) return car.ambStaticFitted;
+        if (fn == Car.F_AMB_DYN) return car.ambDynFitted;
         if (fn == Car.F_SEAT_VENT_D || fn == Car.F_SEAT_VENT_P) return car.ventFitted;
         return true;
     }
@@ -71,7 +80,37 @@ final class Controls {
         // Stability control (driver's yes, 2026-12-17): the three values the car's Expert Mode sends.
         if (fn == Car.F_ESP_MODE) return v >= 0 && v <= 2;
         if (fn == Car.F_EXPERT_DRIVE) return v >= 0 && v <= 2;   // Expert Mode drive: standard, sport, eco
+        // Cabin (driver's yes, 2026-12-17: windows and sunroof at any time, plus open all / close all),
+        // with only the values the car's library takes for them.
+        if (isWindow(fn)) return v == Car.WIN_CLOSE || v == Car.WIN_OPEN || v == Car.WIN_HALF;
+        if (fn == Car.F_ROOF) return v == Car.ROOF_TILT || v == Car.ROOF_STOP || v == Car.ROOF_OPEN || v == Car.ROOF_CLOSE;
+        if (fn == Car.F_SHADE) return v == Car.ROOF_STOP || v == Car.ROOF_OPEN || v == Car.ROOF_CLOSE;
+        // Comfort switches from the car's side menu (same day): head-up display, phone charger, ambient light.
+        if (fn == Car.F_HUD || fn == Car.F_WPC || fn == Car.F_AMB_STATIC || fn == Car.F_AMB_DYN) return v == 0 || v == 1;
+        if (fn == Car.F_HUD_HEIGHT) return v >= Car.HUD_HEIGHT_MIN && v <= Car.HUD_HEIGHT_MAX;
+        if (fn == Car.F_HUD_BRIGHT) return v >= Car.HUD_BRIGHT_MIN && v <= Car.HUD_BRIGHT_MAX;
         return fn == Car.F_WHEEL_HEAT && (v == 0 || v == 1);
+    }
+
+    static boolean isWindow(int fn) { for (int w : Car.F_WIN) if (w == fn) return true; return false; }
+    static boolean isBody(int fn) { return isWindow(fn) || fn == Car.F_ROOF || fn == Car.F_SHADE; }
+    /** Glass and roof take seconds to travel, so they're read back for longer. */
+    long bodyMs = 15000;
+
+    /** Whether the car shows a body command done: windows by their position, the rest by the value. */
+    static boolean bodyTook(AptivBridge a, int fn, int v) {
+        for (int i = 0; i < 4; i++) {
+            if (Car.F_WIN[i] != fn) continue;
+            Integer p = a.value(Car.F_WIN_POS[i]);
+            int want = v == Car.WIN_OPEN ? Car.POS_DOWN : v == Car.WIN_CLOSE ? Car.POS_UP : Car.POS_PART;
+            if (p != null && p == want) return true;
+            Integer r = a.value(fn);
+            return r != null && r == v;
+        }
+        Integer r = a.value(fn);
+        if (r == null) return false;
+        if (v == Car.ROOF_STOP) return true;
+        return r == v || (v == Car.ROOF_CLOSE && fn == Car.F_SHADE && r == 0);
     }
 
     /**
@@ -148,8 +187,62 @@ final class Controls {
         if (expertOnly(fn) && !car.expertOn && !car.demo) { report(name + ": turn Expert Mode on first (Expert key on the console)", -1); return; }
         send(name, new Op() {
             public String go(AptivBridge a) { return a.sendSetting(fn, v); }
-            public boolean took(AptivBridge a) { Integer r = a.value(fn); return r != null && (fn == Car.F_WHEEL_HEAT ? (r != 0) == (v != 0) : r == v); }
-        });
+            public boolean took(AptivBridge a) {
+                if (isBody(fn)) return bodyTook(a, fn, v);
+                Integer r = a.value(fn); return r != null && (fn == Car.F_WHEEL_HEAT ? (r != 0) == (v != 0) : r == v);
+            }
+        }, isBody(fn) ? bodyMs : verifyMs);
+    }
+
+    /**
+     * Open all / close all: every window, then the sunroof (driver's ask, 2026-12-17). One command after
+     * another, as the car's voice skill would send them; fitted ones only.
+     */
+    void allOpenings(final boolean open) {
+        final String what = open ? "Open all" : "Close all";
+        final java.util.List<int[]> steps = new java.util.ArrayList<int[]>();
+        if (car.winFitted) for (int fn : Car.F_WIN) steps.add(new int[]{fn, open ? Car.WIN_OPEN : Car.WIN_CLOSE});
+        if (car.roofFitted) steps.add(new int[]{Car.F_ROOF, open ? Car.ROOF_OPEN : Car.ROOF_CLOSE});
+        if (steps.isEmpty()) { report(what + ": no windows or roof reported by the car", -1); return; }
+        for (int[] st : steps) if (!allowedSetting(st[0], st[1])) { refuse(what); return; }
+        send(what, new Op() {
+            public String go(AptivBridge a) {
+                for (int[] st : steps) {
+                    String e = a.sendSetting(st[0], st[1]);
+                    if (e != null) return e;
+                    sleep(PRESS_MS);
+                }
+                return null;
+            }
+            public boolean took(AptivBridge a) {
+                for (int[] st : steps) if (!bodyTook(a, st[0], st[1])) return false;
+                return true;
+            }
+        }, bodyMs);
+    }
+
+    /** The phone projection switches the CarPlay and Android Auto apps read (driver's yes, 2026-12-17). */
+    static final String[] PROJECTION_KEYS = { Car.K_CARPLAY_WIRELESS, Car.K_ANDROID_AUTO };
+    static String projectionName(String key) { return Car.K_CARPLAY_WIRELESS.equals(key) ? "Wireless CarPlay" : Car.K_ANDROID_AUTO.equals(key) ? "Android Auto" : key; }
+
+    void projection(final String key, final boolean on) {
+        boolean listed = false;
+        for (String k : PROJECTION_KEYS) if (k.equals(key)) listed = true;
+        final String what = projectionName(key) + (on ? " on" : " off");
+        if (!listed) { refuse(what); return; }
+        if (!enabled()) { report("Controls are off", -1); return; }
+        if (car.demo) { report(what + ": demo mode, nothing sent", -1); return; }
+        try {
+            android.content.ContentResolver cr = car.context().getContentResolver();
+            android.provider.Settings.System.putInt(cr, key, on ? 1 : 0);
+            boolean ok = android.provider.Settings.System.getInt(cr, key, -1) == (on ? 1 : 0);
+            sent++;
+            Log.i(Pal.TAG, "control: " + what + (ok ? " set" : " not kept"));
+            car.readProjection();
+            report(what + (ok ? ": set. Restart the head unit (car off and on) to apply" : ": the setting didn't keep"), ok ? 1 : -1);
+        } catch (Throwable t) {
+            report(what + ": not set (" + CarBridge.why(t) + ")", -1);
+        }
     }
 
     /**
@@ -228,7 +321,9 @@ final class Controls {
         report(name + ": not allowed", -1);
     }
 
-    private void send(final String what, final Op op) {
+    private void send(final String what, final Op op) { send(what, op, verifyMs); }
+
+    private void send(final String what, final Op op, final long verify) {
         if (!enabled()) { report("Controls are off", -1); return; }
         if (car.demo) { report(what + ": demo mode, nothing sent", -1); return; }
         report(what + ": sending", 0);
@@ -242,13 +337,13 @@ final class Controls {
             }
             sent++;
             Log.i(Pal.TAG, "control: sent " + what);
-            long end = System.currentTimeMillis() + verifyMs;
+            long end = System.currentTimeMillis() + verify;
             boolean ok = false;
             while (!ok && System.currentTimeMillis() < end) {
                 try { Thread.sleep(stepMs); } catch (InterruptedException e) { return; }
                 ok = op.took(a);
             }
-            Log.i(Pal.TAG, "control: " + what + (ok ? " confirmed by the car" : " sent, car did not confirm in " + verifyMs / 1000 + " s"));
+            Log.i(Pal.TAG, "control: " + what + (ok ? " confirmed by the car" : " sent, car did not confirm in " + verify / 1000 + " s"));
             report(what + (ok ? ": car confirmed" : ": sent, car didn't confirm"), ok ? 1 : 0);
             car.climateNow();
         }});
