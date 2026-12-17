@@ -203,6 +203,9 @@ public class MainActivity extends Activity implements DashView.Host {
 
     @Override public void onModeChip(final int mode) {
         if (mode < 0 || car.demo || isFinishing()) return;   // demo numbers are made up: don't name them
+        // Only modes the app doesn't know can be named: a known mode (Eco is 6) renamed by mistake
+        // showed the wrong name for good (2026-12-17).
+        if (Car.builtInModeName(mode) != null) return;
         if (car.moving()) { parkedOnly(); return; }
         final String[] items = new String[MODE_NAMES.length + 1];
         System.arraycopy(MODE_NAMES, 0, items, 0, MODE_NAMES.length);
