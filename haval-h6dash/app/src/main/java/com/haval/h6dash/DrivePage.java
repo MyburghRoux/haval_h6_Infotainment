@@ -53,21 +53,17 @@ final class DrivePage extends Page {
         return true;
     }
 
+    // Concept board layout (2026-12-17): temperatures and tyres | power split and fuel | speed on the
+    // driver's side (right-hand drive). Flat cards, silver bars, red only for what matters.
+    static final float C1 = 40, C2 = 696, C3 = 1352, W12 = 636, W3 = 528, GAP = 20;
+
     @Override void draw(Canvas c, Draw d, Car car) {
         float top = 80, bot = Pal.CY1;
-        // Right-hand drive: the speed dial sits on the driver's side (right).
-        c.save(); c.translate(1410, 0);
-        speed(c, d, top, bot);
-        c.restore();
-        c.save(); c.translate(-486, 0);
-        split(c, d, top);
-        float y2 = top + 352;
-        fuel(c, d, y2, bot);
-        battery(c, d, y2, bot);
-        temps(c, d, top);
-        tyres(c, d, y2, bot);
-        boost(c, d, y2, bot);
-        c.restore();
+        temps(c, d, C1, top, W12, 190);
+        tyres(c, d, C1, top + 190 + GAP, W12, bot - top - 190 - GAP);
+        split(c, d, C2, top, W12, 226);
+        fuel(c, d, C2, top + 226 + GAP, W12, bot - top - 226 - GAP);
+        speed(c, d, C3, top, W3, bot - top);
         if (panel) drivePanel(c, d);
     }
 
@@ -120,164 +116,165 @@ final class DrivePage extends Page {
         out.set(x, y, x + w, y + h);
     }
 
-    private void speed(Canvas c, Draw d, float top, float bot) {
-        d.card(c, 40, top, 470, bot - top, "SPEED", null, 0);
-        float gx = 275, gy = 352, gr = 186;
-        d.glow(c, gx, gy, 220, 220, Pal.GLOW, 0.6f);
-        d.arc(c, gx, gy, gr, -135, 135, Pal.TRACK, 14);
-        double rpm = car.rpm;
-        float frac = Double.isNaN(rpm) ? 0 : (float) Math.max(0, Math.min(1, rpm / 7000.0));
-        if (frac > 0.002f) d.arcGrad(c, gx, gy, gr, -135, -135 + 270 * frac, Pal.AMB_LO, Pal.AMB2, 14);
-        for (int i = 0; i < 8; i++) {
-            float a = -135 + 270 * i / 7f;
-            int col = i >= 6 ? Pal.RED : Pal.FAINT;
-            d.line(c, Draw.px(gx, gr - 22, a), Draw.py(gy, gr - 22, a), Draw.px(gx, gr - 34, a), Draw.py(gy, gr - 34, a), col, 3);
-            if (i > 0 && i < 7)
-                d.text(c, Draw.px(gx, gr - 54, a), Draw.py(gy, gr - 54, a) + 6, String.valueOf(i), 15, i >= 6 ? Pal.RED : Pal.DIM, Draw.MED, Draw.C);
-        }
-        if (!Double.isNaN(rpm)) {
-            float ea = -135 + 270 * frac;
-            float ex = Draw.px(gx, gr, ea), ey = Draw.py(gy, gr, ea);
-            d.glow(c, ex, ey, 30, 30, Pal.AMB2, 0.9f);
-            d.circle(c, ex, ey, 8, 0xFFFFFFFF);
-        }
-        double spd = car.speedOrGps();
-        d.textFit(c, gx, gy + 22, Draw.f0(spd), 128, 330, Double.isNaN(spd) ? Pal.FAINT : Pal.TEXT, Draw.LIGHT, Draw.C);
-        d.text(c, gx, gy + 58, "km/h", 20, Pal.DIM, Draw.MED, Draw.C, 2);
-        d.rect(c, gx - 36, gy + 80, 72, 42, 12, Pal.AMB_FILL);
-        d.rectS(c, gx - 36, gy + 80, 72, 42, 12, 0, Pal.AMB, 1);
-        d.textFit(c, gx, gy + 109, car.gearLabel(), 22, 60, Pal.AMB2, Draw.MED, Draw.C);
-        d.text(c, gx, gy + 160, Double.isNaN(rpm) ? "— rpm" : (Math.round(rpm / 10.0) * 10 + " rpm"), 18, Pal.DIM, Draw.MED, Draw.C);
-        String mode = car.driveMode >= 0 ? car.modeName(car.driveMode) : "—";
-        d.button(c, 64, bot - 92, 382, 48, "Drive mode: " + mode + "  ›", true, tmp);
-        modeBtn.set(1410 + 64, bot - 92, 1410 + 446, bot - 44);
-        d.text(c, 64, bot - 26, "Odometer " + Draw.grouped(car.odoKm) + " km", 15, Pal.FAINT, Draw.MED, Draw.L);
+    /** An outlined pill, red-edged when lit (the boards' chips). Returns its width. */
+    static float pill(Canvas c, Draw d, float x, float y, String label, boolean lit) {
+        float w = 30 + d.width(label, 16, Draw.MED), h = 36;
+        d.rect(c, x, y, w, h, h / 2, lit ? Pal.AMB_FILL : Pal.CARD);
+        d.rectS(c, x, y, w, h, h / 2, 0, lit ? Pal.AMB : Pal.EDGE, lit ? 1.5f : 1.2f);
+        d.text(c, x + w / 2, y + 24, label, 16, Pal.TEXT, Draw.MED, Draw.C);
+        return w;
     }
 
-    /** The AWD card from the coupling: front always driven, the rear clutched in 0-100 %. */
-    private void couplingCard(Canvas c, Draw d, float top, double cp) {
-        d.card(c, 526, top, 660, 336, "ALL-WHEEL DRIVE", "rear coupling, from the car", 0);
-        d.carTop(c, 856, top + 182, 380, 154, 1.0, cp / 100, null);
-        d.text(c, 1162, top + 128, "ON", 44, Pal.TEXT, Draw.REG, Draw.R);
-        d.text(c, 1162, top + 152, "FRONT", 13, Pal.AMB, Draw.MED, Draw.R, 3);
-        d.text(c, 550, top + 128, Math.round(cp) + "%", 44, cp > 0 ? Pal.TEXT : Pal.DIM, Draw.REG, Draw.L);
-        d.text(c, 550, top + 152, "REAR", 13, Pal.BLUE, Draw.MED, Draw.L, 3);
-        float bx = 550, by = top + 286, bw = 612;
-        d.rect(c, bx, by, bw, 10, 5, Pal.TRACK);
-        if (cp > 0) d.rect(c, bx, by, Math.max(10, (float) (bw * cp / 100)), 10, 5, Pal.BLUE);
-        d.text(c, bx, by + 34, cp < 1 ? "front-wheel drive now" : "rear axle engaged", 15, Pal.DIM, Draw.MED, Draw.L);
-        d.text(c, bx + bw, by + 34, "of the coupling's full range", 15, Pal.DIM, Draw.MED, Draw.R);
+    /** A card's right-hand caption in the boards' small capitals. */
+    static void caps(Canvas c, Draw d, float xr, float y, String s, int col) {
+        d.text(c, xr, y, s.toUpperCase(java.util.Locale.ROOT), 14, col, Draw.MED, Draw.R, 2.5f);
     }
 
-    private void split(Canvas c, Draw d, float top) {
-        double fsh = car.frontShare();
-        boolean known = !Double.isNaN(fsh);
-        // Without the torque figures, the AWD coupling (decoded 2026-12-17) shows how hard the rear is driven.
-        double cp = car.coupling;
-        boolean cpl = !known && !Double.isNaN(cp);
-        if (cpl) { couplingCard(c, d, top, cp); return; }
-        d.card(c, 526, top, 660, 336, "POWER SPLIT", known ? "axle torque, 0 to 100 each" : "no torque reported", 0);
-        d.carTop(c, 856, top + 182, 380, 154, known ? fsh / 100 : Double.NaN, known ? 1 - fsh / 100 : Double.NaN, null);
-        String fs = known ? Math.round(fsh) + "%" : Draw.DASH, rs = known ? Math.round(100 - fsh) + "%" : Draw.DASH;
-        d.text(c, 1162, top + 128, fs, 44, known ? Pal.TEXT : Pal.FAINT, Draw.REG, Draw.R);
-        d.text(c, 1162, top + 152, "FRONT", 13, Pal.AMB, Draw.MED, Draw.R, 3);
-        d.text(c, 550, top + 128, rs, 44, known ? Pal.TEXT : Pal.FAINT, Draw.REG, Draw.L);
-        d.text(c, 550, top + 152, "REAR", 13, Pal.BLUE, Draw.MED, Draw.L, 3);
-        float bx = 550, by = top + 286, bw = 612;
-        d.rect(c, bx, by, bw, 10, 5, Pal.TRACK);
-        if (known) {
-            float rw = (float) (bw * (100 - fsh) / 100);
-            if (rw > 0) d.rect(c, bx, by, Math.max(10, rw), 10, 5, Pal.BLUE);
-            if (bw - rw - 3 > 0) d.rect(c, bx + rw + 3, by, Math.max(10, bw - rw - 3), 10, 5, Pal.AMB);
-        }
-        d.text(c, bx, by + 34, "rear " + Draw.f0(car.rearTq), 15, Pal.DIM, Draw.MED, Draw.L);
-        d.text(c, bx + bw, by + 34, "front " + Draw.f0(car.frontTq), 15, Pal.DIM, Draw.MED, Draw.R);
+    /** Big condensed number with a small unit after it; returns the right edge. */
+    static float numUnit(Canvas c, Draw d, float x, float y, String n, float size, String unit, float usize, int col) {
+        float w = d.text(c, x, y, n, size, col, Draw.COND, Draw.L);
+        if (unit == null) return x + w;
+        return x + w + 6 + d.text(c, x + w + 6, y, unit, usize, Pal.DIM, Draw.COND, Draw.L);
     }
 
-    private void fuel(Canvas c, Draw d, float y2, float bot) {
-        d.card(c, 526, y2, 322, bot - y2, "FUEL & RANGE", null, 0);
-        String rk = Draw.f0(car.rangeKm);
-        float w = d.text(c, 550, y2 + 130, rk, 64, Double.isNaN(car.rangeKm) ? Pal.FAINT : Pal.TEXT, Draw.LIGHT, Draw.L);
-        d.text(c, 556 + w, y2 + 130, "km", 18, Pal.DIM, Draw.MED, Draw.L);
-        double fp = car.fuelPct;
-        boolean low = (car.fuelLow != null && car.fuelLow == 1) || (!Double.isNaN(fp) && fp < 12);
-        // range worked out at a default consumption until this tank has taught it the car's own
-        d.text(c, 824, y2 + 38, (car.rangeEst ? "est. · " : "") + (Double.isNaN(fp) ? Draw.DASH : Math.round(fp) + "%"), 16, low ? Pal.WARN2 : Pal.TEXT, Draw.MED, Draw.R);
-        if (!Double.isNaN(car.fuelL)) d.text(c, 824, y2 + 130, Draw.f1(car.fuelL) + " L", 18, Pal.DIM, Draw.MED, Draw.R);
-        d.bar(c, 550, y2 + 160, 274, 8, Double.isNaN(fp) ? Double.NaN : fp / 100, low ? Pal.WARN : Pal.GREEN);
-    }
-
-    private void battery(Canvas c, Draw d, float y2, float bot) {
-        // The 12 V battery: this H6 is the 2.0T petrol, so there is no high-voltage charge to show.
-        double v = car.slot[5];
-        d.card(c, 864, y2, 322, bot - y2, "BATTERY", car.slotObd[5] ? "OBD" : car.slotMapped[5] ? null : "volts: see All data", 0);
-        float w = d.text(c, 888, y2 + 130, Double.isNaN(v) ? Draw.DASH : Draw.f1(v), 64, Double.isNaN(v) ? Pal.FAINT : Pal.TEXT, Draw.LIGHT, Draw.L);
-        d.text(c, 894 + w, y2 + 130, "V", 18, Pal.DIM, Draw.MED, Draw.L);
-        // 11.8 V flat .. 14.8 V charging; under 12.2 with the engine off is low
-        boolean lowV = !Double.isNaN(v) && v < 12.2;
-        d.bar(c, 888, y2 + 160, 274, 8, Double.isNaN(v) ? Double.NaN : Math.max(0, Math.min(1, (v - 11.8) / 3.0)), lowV ? Pal.WARN : Pal.GREEN);
-    }
-
-    private void temps(Canvas c, Draw d, float top) {
-        d.card(c, 1202, top, 678, 336, "TEMPERATURES", "warn: coolant <60 / ≥110 · intake ≥45", 0);
-        String[] lab = {"Coolant", "Engine oil", "Intake air", "Gearbox"};
-        int[] slotIx = {0, 1, 2, 3};
-        double[] lo = {40, 40, -10, 20}, hi = {130, 150, 80, 140};
-        double[] wlo = {60, Double.NaN, Double.NaN, Double.NaN}, whi = {110, 130, 45, 120};
+    private void temps(Canvas c, Draw d, float x, float y, float w, float h) {
+        d.card(c, x, y, w, h, "TEMPERATURES", null, 0);
+        caps(c, d, x + w - 24, y + 38, "°C", Pal.DIM);
+        String[] lab = {"Coolant", "Oil", "Gearbox", "Intake air"};
+        int[] slotIx = {0, 1, 3, 2};
+        double[] lo = {40, 40, 20, -10}, hi = {130, 150, 140, 80};
+        double[] wlo = {60, Double.NaN, Double.NaN, Double.NaN}, whi = {110, 130, 120, 45};
+        float cw = (w - 48 - 32) / 2;
         for (int i = 0; i < 4; i++) {
-            float y = top + 100 + i * 60;
+            float cx = x + 24 + (i % 2) * (cw + 32), ly = y + 76 + (i / 2) * 64;
             double v = car.slot[slotIx[i]];
             boolean hot = !Double.isNaN(v) && v >= whi[i];
             boolean cold = !Double.isNaN(v) && !Double.isNaN(wlo[i]) && v < wlo[i];
-            if (hot) d.rect(c, 1216, y - 34, 650, 54, 14, Pal.HOT_ROW);
-            else if (cold) d.rect(c, 1216, y - 34, 650, 54, 14, Pal.WARN_ROW);
-            float lw = d.text(c, 1228, y, lab[i], 19, Pal.TEXT, Draw.MED, Draw.L);
-            if (car.slotObd[slotIx[i]]) d.text(c, 1228 + lw + 10, y - 1, "OBD", 11, Pal.DIM, Draw.MED, Draw.L, 2);
+            float lw = d.text(c, cx, ly, lab[i], 18, Pal.SILVER, Draw.MED, Draw.L);
+            if (car.slotObd[slotIx[i]]) d.text(c, cx + lw + 8, ly - 1, "OBD", 11, Pal.DIM, Draw.MED, Draw.L, 2);
             if (Double.isNaN(v)) {
                 boolean mapped = car.slotMapped[slotIx[i]];
-                d.text(c, 1852, y, mapped ? Draw.DASH : "see All data", mapped ? 28 : 15, Pal.FAINT, Draw.MED, Draw.R);
+                d.text(c, cx + cw, ly + 2, mapped ? Draw.DASH : "see All data", mapped ? 30 : 15, Pal.FAINT, mapped ? Draw.COND : Draw.MED, Draw.R);
             } else {
-                d.text(c, 1852, y, Math.round(v) + "°", 28, hot ? Pal.RED : cold ? Pal.WARN2 : Pal.TEXT, Draw.REG, Draw.R);
+                d.text(c, cx + cw, ly + 4, String.valueOf(Math.round(v)), 34, hot ? Pal.RED : cold ? Pal.WARN2 : Pal.TEXT, Draw.COND, Draw.R);
             }
-            float bx0 = 1410, bw0 = 330;
-            int col = hot ? Pal.RED : cold ? Pal.WARN : Pal.GREEN;
-            d.bar(c, bx0, y - 8, bw0, 8, Double.isNaN(v) ? Double.NaN : (v - lo[i]) / (hi[i] - lo[i]), col);
-            double[] th = {wlo[i], whi[i]};
-            for (double t : th) {
-                if (Double.isNaN(t)) continue;
-                float xx = (float) (bx0 + bw0 * (t - lo[i]) / (hi[i] - lo[i]));
-                d.line(c, xx, y - 16, xx, y + 8, Draw.alpha(Pal.RED, 0.8f), 2);
-            }
+            d.bar(c, cx, ly + 18, cw, 6, Double.isNaN(v) ? Double.NaN : (v - lo[i]) / (hi[i] - lo[i]), hot ? Pal.RED : cold ? Pal.WARN : Pal.BLUE);
         }
     }
 
-    private void tyres(Canvas c, Draw d, float y2, float bot) {
-        d.card(c, 1202, y2, 420, bot - y2, "TYRES", "bar · °C", 0);
-        String[] k = {"FL", "FR", "RL", "RR"};
+    private void tyres(Canvas c, Draw d, float x, float y, float w, float h) {
+        d.card(c, x, y, w, h, "TYRES", null, 0);
+        String alert = null;
+        boolean fast = false;
+        try { TyreWatch tw = TyreWatch.get(car.context()); alert = tw.worst(); fast = tw.anyFast(); } catch (Throwable ignore) {}
+        if (alert != null) caps(c, d, x + w - 24, y + 38, "WATCH: " + alert, fast ? Pal.RED : Pal.WARN2);
+        else caps(c, d, x + w - 24, y + 38, "WATCH: ALL HOLDING", Pal.GREEN);
+        // top-down outline, nose up: FL top left (right-hand drive or not, the wheels are where they are)
+        float cx = x + w / 2, cy = y + 40 + (h - 40) / 2, cw = 66, ch = 156;
+        d.rectS(c, cx - cw / 2, cy - ch / 2, cw, ch, 24, 0, Pal.BLUE, 2.5f);
         for (int i = 0; i < 4; i++) {
-            float x = 1222 + (i % 2) * 196, y = y2 + 56 + (i / 2) * 68;
+            float wx = (i % 2 == 0) ? cx - cw / 2 - 7 : cx + cw / 2 - 5, wy = (i / 2 == 0) ? cy - ch / 2 + 22 : cy + ch / 2 - 52;
+            d.rect(c, wx, wy, 12, 30, 3, Pal.BLUE);
+        }
+        for (int i = 0; i < 4; i++) {
+            boolean left = i % 2 == 0;
+            float ty = (i / 2 == 0) ? cy - ch / 2 + 6 : cy + ch / 2 + 22;
             double p = car.tyreBar[i];
             boolean warn = !Double.isNaN(p) && (p < 1.8 || p > 3.2);
-            d.rect(c, x, y, 184, 60, 14, warn ? Pal.WARN_ROW : Pal.CARD2);
-            d.rectS(c, x, y, 184, 60, 14, 0, warn ? Pal.WARN : Pal.EDGE, 1);
-            d.text(c, x + 16, y + 37, k[i], 13, Pal.DIM, Draw.MED, Draw.L, 2);
-            d.text(c, x + 118, y + 41, car.tyreText(i), 28, Double.isNaN(p) ? (car.tyreRaw(i) ? Pal.DIM : Pal.FAINT) : warn ? Pal.WARN2 : Pal.TEXT, Draw.REG, Draw.R);
-            d.text(c, x + 170, y + 38, Double.isNaN(car.tyreC[i]) ? "" : Math.round(car.tyreC[i]) + "°", 15, Pal.DIM, Draw.MED, Draw.R);
+            String n = car.tyreText(i);
+            String unit = "bar" + (Double.isNaN(car.tyreC[i]) ? "" : " · " + Math.round(car.tyreC[i]) + "°");
+            float nw = d.width(n, 44, Draw.COND), uw = d.width(unit, 18, Draw.MED), tw = nw + 8 + uw;
+            float tx = left ? cx - cw / 2 - 40 - tw : cx + cw / 2 + 40;
+            int col = Double.isNaN(p) ? (car.tyreRaw(i) ? Pal.DIM : Pal.FAINT) : warn ? Pal.WARN2 : Pal.TEXT;
+            d.text(c, tx, ty, n, 44, col, Draw.COND, Draw.L);
+            d.text(c, tx + nw + 8, ty, unit, 18, Pal.DIM, Draw.MED, Draw.L);
         }
     }
 
-    private void boost(Canvas c, Draw d, float y2, float bot) {
-        double b = car.slot[4];
-        d.card(c, 1638, y2, 242, bot - y2, "BOOST", car.slotObd[4] ? "OBD" : car.slotMapped[4] ? null : "see All data", 0);
-        float gx = 1759, gy = y2 + 176, gr = 86;
-        d.arc(c, gx, gy, gr, -90, 90, Pal.TRACK, 12);
-        if (!Double.isNaN(b)) {
-            float f = (float) Math.max(0, Math.min(1, b / 1.6));
-            if (f > 0.005f) d.arc(c, gx, gy, gr, -90, -90 + 180 * f, Pal.AMB, 12);
-            d.text(c, gx, gy - 18, Draw.f1(b), 40, Pal.TEXT, Draw.REG, Draw.C);
-        } else {
-            d.text(c, gx, gy - 18, Draw.DASH, 40, Pal.FAINT, Draw.REG, Draw.C);
+    private void split(Canvas c, Draw d, float x, float y, float w, float h) {
+        double fsh = car.frontShare();
+        boolean known = !Double.isNaN(fsh);
+        // No torque figures on this car: the AWD coupling (decoded 2026-12-17) shows how hard the rear is driven.
+        double cp = car.coupling;
+        boolean cpl = !known && !Double.isNaN(cp);
+        d.card(c, x, y, w, h, known ? "POWER SPLIT" : "ALL-WHEEL DRIVE", null, 0);
+        caps(c, d, x + w - 24, y + 38, known ? "AXLE TORQUE %" : cpl ? "REAR COUPLING" : "NOT REPORTED", Pal.DIM);
+        double ff = known ? fsh / 100 : cpl ? 1 : Double.NaN, rf = known ? 1 - fsh / 100 : cpl ? cp / 100 : Double.NaN;
+        String fv = known ? String.valueOf(Math.round(fsh)) : cpl ? "ON" : Draw.DASH;
+        String rv = known ? String.valueOf(Math.round(100 - fsh)) : cpl ? Math.round(cp) + "%" : Draw.DASH;
+        float bx = x + 110, bw = w - 110 - 104;
+        String[] lab = {"Front", "Rear"};
+        double[] f = {ff, rf};
+        String[] v = {fv, rv};
+        for (int i = 0; i < 2; i++) {
+            float ry = y + 84 + i * 50;
+            d.text(c, x + 24, ry, lab[i], 19, Pal.SILVER, Draw.MED, Draw.L);
+            d.bar(c, bx, ry - 13, bw, 13, f[i], i == 0 ? Pal.BLUE : Pal.AMB);
+            d.text(c, x + w - 24, ry + 4, v[i], 34, Double.isNaN(f[i]) ? Pal.FAINT : Pal.TEXT, Draw.COND, Draw.R);
         }
-        d.text(c, gx, gy + 6, Double.isNaN(car.boostTgtBar) ? "bar" : "bar · target " + Draw.f1(car.boostTgtBar), 14, Pal.DIM, Draw.MED, Draw.C);
+        // what the driveline is doing, as the boards' chips
+        float px = x + 24, py = y + h - 60;
+        boolean rearOn = known ? fsh < 99 : cpl && cp >= 1;
+        px += pill(c, d, px, py, known || cpl ? (rearOn ? "Rear axle engaged" : "Front-wheel drive") : "Drive split unknown", false) + 10;
+        double[] spin = car.wheelSpin();
+        String[] wn = {"FL", "FR", "RL", "RR"};
+        int worst = -1;
+        for (int i = 0; i < 4; i++) if (spin[i] > 0 && (worst < 0 || spin[i] > spin[worst])) worst = i;
+        boolean wheels = !Double.isNaN(car.wheelKmh[0]);
+        if (worst >= 0) pill(c, d, px, py, "Wheel spin " + wn[worst] + " +" + Math.round(spin[worst]), true);
+        else if (wheels) pill(c, d, px, py, "No wheel spin", false);
+    }
+
+    private void fuel(Canvas c, Draw d, float x, float y, float w, float h) {
+        d.card(c, x, y, w, h, "FUEL & RANGE", null, 0);
+        double fp = car.fuelPct;
+        boolean low = (car.fuelLow != null && car.fuelLow == 1) || (!Double.isNaN(fp) && fp < 12);
+        String sub = !Double.isNaN(car.per100Used) ? Draw.f1(car.per100Used) + " L/100 THIS TANK"
+                : car.rangeEst ? "RANGE ESTIMATED" : null;
+        if (sub != null) caps(c, d, x + w - 24, y + 38, sub, Pal.DIM);
+        float nx = numUnit(c, d, x + 24, y + 128, Draw.f0(car.rangeKm), 78, "km", 26, Double.isNaN(car.rangeKm) ? Pal.FAINT : Pal.TEXT);
+        if (!Double.isNaN(car.fuelL)) numUnit(c, d, nx + 34, y + 128, Draw.f0(car.fuelL), 50, "L", 24, Pal.TEXT);
+        d.bar(c, x + 24, y + 160, w - 48, 10, Double.isNaN(fp) ? Double.NaN : fp / 100, low ? Pal.WARN : Pal.BLUE);
+        d.text(c, x + 24, y + 200, Double.isNaN(fp) ? "" : Math.round(fp) + "% in the tank" + (low ? " · low" : ""), 17, low ? Pal.WARN2 : Pal.DIM, Draw.MED, Draw.L);
+        // The 12 V battery (this H6 is the 2.0T petrol: no high-voltage pack) and the odometer, as the board's footer.
+        double v = car.slot[5];
+        boolean lowV = !Double.isNaN(v) && v < 12.2;
+        float fy = y + h - 30, fx = x + 24;
+        fx += d.text(c, fx, fy, "Battery ", 19, Pal.SILVER, Draw.MED, Draw.L);
+        String bv = Double.isNaN(v) ? (car.slotMapped[5] || car.slotObd[5] ? Draw.DASH : "see All data") : Draw.f1(v) + " V";
+        fx += d.text(c, fx, fy + 1, bv, Double.isNaN(v) && !car.slotMapped[5] ? 16 : 26, lowV ? Pal.WARN2 : Double.isNaN(v) ? Pal.FAINT : Pal.TEXT, Double.isNaN(v) && !car.slotMapped[5] ? Draw.MED : Draw.COND, Draw.L) + 36;
+        fx += d.text(c, fx, fy, "Odometer ", 19, Pal.SILVER, Draw.MED, Draw.L);
+        d.text(c, fx, fy + 1, Draw.grouped(car.odoKm) + " km", 26, Pal.TEXT, Draw.COND, Draw.L);
+    }
+
+    private void speed(Canvas c, Draw d, float x, float y, float w, float h) {
+        d.card(c, x, y, w, h, "SPEED", null, 0);
+        // The drive mode in red capitals, as on the board; tapping it opens the drive settings.
+        String mode = car.driveMode >= 0 ? car.modeName(car.driveMode) : "Drive settings";
+        String ms = mode.toUpperCase(java.util.Locale.ROOT) + "  ›";
+        float mw = d.width(ms, 14, Draw.MED) + ms.length() * 2.5f;
+        caps(c, d, x + w - 24, y + 38, ms, Pal.AMB);
+        modeBtn.set(x + w - 24 - mw - 24, y, x + w, y + 70);
+        float gx = x + w / 2, gy = y + 300, gr = 186;
+        d.arc(c, gx, gy, gr, -135, 135, Pal.TRACK, 16);
+        d.ring(c, gx, gy, gr - 40, Pal.EDGE, 2);
+        double spd = car.speedOrGps();
+        float frac = Double.isNaN(spd) ? 0 : (float) Math.max(0, Math.min(1, spd / 200.0));
+        if (frac > 0.003f) d.arc(c, gx, gy, gr, -135, -135 + 270 * frac, Pal.AMB, 16);
+        d.textFit(c, gx, gy + 46, Draw.f0(spd), 150, 290, Double.isNaN(spd) ? Pal.FAINT : Pal.TEXT, Draw.COND, Draw.C);
+        d.text(c, gx, gy + 86, "km/h", 20, Pal.SILVER, Draw.MED, Draw.C);
+        // gear, rpm, boost along the bottom
+        double rpm = car.rpm, b = car.slot[4];
+        String[] lab = {"GEAR", "RPM", "BOOST"};
+        String[] val = {car.gearLabel(), Double.isNaN(rpm) ? Draw.DASH : String.valueOf(Math.round(rpm / 10.0) * 10), Double.isNaN(b) ? Draw.DASH : Draw.f1(b)};
+        float colW = (w - 48) / 3;
+        for (int i = 0; i < 3; i++) {
+            float cx = x + 24 + colW * i + colW / 2;
+            d.text(c, cx, y + h - 92, lab[i], 14, Pal.DIM, Draw.MED, Draw.C, 2.5f);
+            float vw = d.width(val[i], 44, Draw.COND), uw = i == 2 && !Double.isNaN(b) ? 6 + d.width("bar", 20, Draw.COND) : 0;
+            float vx = cx - (vw + uw) / 2;
+            d.textFit(c, vx, y + h - 36, val[i], 44, colW - 10, val[i].equals(Draw.DASH) ? Pal.FAINT : Pal.TEXT, Draw.COND, Draw.L);
+            if (uw > 0) d.text(c, vx + vw + 6, y + h - 36, "bar", 20, Pal.DIM, Draw.COND, Draw.L);
+        }
     }
 }

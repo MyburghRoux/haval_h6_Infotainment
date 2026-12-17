@@ -12,12 +12,38 @@ import android.graphics.Typeface;
 /** Canvas helpers that mirror the SVG design (all coordinates in 1920x720 design units). */
 final class Draw {
     /** Big numbers and titles: condensed, like the car's own cluster (Ambient Red, 2026-12-17). */
-    static final Typeface LIGHT = Typeface.create("sans-serif-condensed", Typeface.NORMAL);
-    static final Typeface COND = LIGHT;
-    static final Typeface COND_B = Typeface.create("sans-serif-condensed", Typeface.BOLD);
-    static final Typeface REG = Typeface.create("sans-serif", Typeface.NORMAL);
-    static final Typeface MED = Typeface.create("sans-serif-medium", Typeface.NORMAL);
-    static final Typeface BOLD = Typeface.create("sans-serif", Typeface.BOLD);
+    // Barlow and Barlow Condensed, the concept boards' type (SIL Open Font License, assets/fonts/OFL.txt),
+    // bundled so the car shows them rather than its own system font. loadFonts() swaps them in at start;
+    // until then (and if a file is missing) the system's fonts stand in.
+    static Typeface LIGHT = Typeface.create("sans-serif-condensed", Typeface.NORMAL);
+    static Typeface COND = LIGHT;
+    static Typeface COND_B = Typeface.create("sans-serif-condensed", Typeface.BOLD);
+    static Typeface REG = Typeface.create("sans-serif", Typeface.NORMAL);
+    static Typeface MED = Typeface.create("sans-serif-medium", Typeface.NORMAL);
+    static Typeface BOLD = Typeface.create("sans-serif", Typeface.BOLD);
+    private static boolean fontsLoaded;
+
+    /** From the app's assets, or (tests) from the folder the h6dash.fonts property names. */
+    static synchronized void loadFonts(android.content.Context c) {
+        if (fontsLoaded) return;
+        String dir = System.getProperty("h6dash.fonts");
+        LIGHT = font(c, dir, "BarlowCondensed-Medium", LIGHT);
+        COND = font(c, dir, "BarlowCondensed-SemiBold", COND);
+        COND_B = font(c, dir, "BarlowCondensed-Bold", COND_B);
+        REG = font(c, dir, "Barlow-Regular", REG);
+        MED = font(c, dir, "Barlow-Medium", MED);
+        BOLD = font(c, dir, "Barlow-SemiBold", BOLD);
+        fontsLoaded = true;
+    }
+    private static Typeface font(android.content.Context c, String dir, String name, Typeface fallback) {
+        try {
+            if (dir != null) return Typeface.createFromFile(dir + "/" + name + ".ttf");
+            return Typeface.createFromAsset(c.getAssets(), "fonts/" + name + ".ttf");
+        } catch (Throwable t) {
+            android.util.Log.w(Pal.TAG, "font " + name + ": " + t);
+            return fallback;
+        }
+    }
     static final int L = 0, C = 1, R = 2;
 
     final Paint fill = new Paint(Paint.ANTI_ALIAS_FLAG);
