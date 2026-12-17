@@ -228,7 +228,19 @@ final class Controls {
     void projection(final String key, final boolean on) {
         boolean listed = false;
         for (String k : PROJECTION_KEYS) if (k.equals(key)) listed = true;
-        final String what = projectionName(key) + (on ? " on" : " off");
+        if (!listed) { refuse(projectionName(key) + (on ? " on" : " off")); return; }
+        systemSwitch(key, on, projectionName(key), ": set. Restart the head unit (car off and on) to apply");
+    }
+
+    /**
+     * Set a head-unit 0/1 switch in Settings.System: the projection keys, or a key the Test tab lists as
+     * writable (TestFns, from the car's apps). Nothing else.
+     */
+    private void systemSwitch(final String key, final boolean on, String name, String okNote) {
+        TestTable.Row r = TestTable.key(key);
+        boolean listed = r != null && r.writable(on ? 1 : 0);
+        for (String k : PROJECTION_KEYS) if (k.equals(key)) listed = true;
+        final String what = name + (on ? " on" : " off");
         if (!listed) { refuse(what); return; }
         if (!enabled()) { report("Controls are off", -1); return; }
         if (car.demo) { report(what + ": demo mode, nothing sent", -1); return; }
@@ -239,7 +251,7 @@ final class Controls {
             sent++;
             Log.i(Pal.TAG, "control: " + what + (ok ? " set" : " not kept"));
             car.readProjection();
-            report(what + (ok ? ": set. Restart the head unit (car off and on) to apply" : ": the setting didn't keep"), ok ? 1 : -1);
+            report(what + (ok ? okNote : ": the setting didn't keep"), ok ? 1 : -1);
         } catch (Throwable t) {
             report(what + ": not set (" + CarBridge.why(t) + ")", -1);
         }
@@ -312,6 +324,39 @@ final class Controls {
     }
 
     /** The car's own switch can take tens of seconds (the service allows 40). */
+    // ------------------------------------------------------------------ Test tab (driver's ask, 2026-12-17)
+    /** Test writes need their own switch on the Test tab as well as Controls; off whenever the app starts. */
+    volatile boolean testArmed;
+
+    /** Parked: the car reports a speed, and it's under 1 km/h. */
+    boolean parked() { double v = car.speedKmh; return !Double.isNaN(v) && v < 1; }
+
+    /**
+     * Send a value from the Test tab: only a value the generated table marks writable for that function
+     * (names from the car's own library), only while parked (windows and roof any time, as on the Cabin
+     * tab), never to a function the car says isn't fitted. Read back like every other control.
+     */
+    void test(final TestTable.Row r, final int v) {
+        if (r == null) return;
+        final String what = r.label + " = " + r.name(v);
+        if (!r.writable(v)) { refuse(what); return; }
+        if (!testArmed) { report("Test writes are off (switch on the right of the Test tab)", -1); return; }
+        final boolean body = r.kind == TestTable.SETTING && isBody(r.id);
+        if (!body && !parked() && !car.demo) { report(what + ": only while parked", -1); return; }
+        if (r.kind == TestTable.KEY) { systemSwitch(r.key, v == 1, r.label, ": set"); return; }
+        if (r.kind == TestTable.SETTING && car.aptiv != null && "not on this car".equals(car.aptiv.stateNote(r.id))) {
+            report(what + ": not on this car", -1); return;
+        }
+        send(what, new Op() {
+            public String go(AptivBridge a) { return r.kind == TestTable.HVAC ? a.sendHvacValue(r.id, v) : a.sendSetting(r.id, v); }
+            public boolean took(AptivBridge a) {
+                if (body) return bodyTook(a, r.id, v);
+                Integer got = r.kind == TestTable.HVAC ? a.hvacValue(r.id) : a.value(r.id);
+                return got != null && got == v;
+            }
+        }, body ? bodyMs : verifyMs);
+    }
+
     static final long THEME_MS = 45000;
 
     private interface Op { String go(AptivBridge a); boolean took(AptivBridge a); }

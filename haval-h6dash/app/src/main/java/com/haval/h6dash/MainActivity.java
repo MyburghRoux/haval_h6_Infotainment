@@ -75,6 +75,8 @@ public class MainActivity extends Activity implements DashView.Host {
         pages.add(new PerfPage(car, new Runnable() { public void run() { askResetBest(); } }));
         // Windows, roof, comfort switches and warning lights (2026-12-17); last, so the other tabs keep their places.
         pages.add(new CabinPage(car));
+        // Every car function with live values and decoded buttons (2026-12-17); after Cabin, for the same reason.
+        pages.add(new TestPage(this, car));
 
         root = new FrameLayout(this);
         root.setBackgroundColor(Pal.BG);
