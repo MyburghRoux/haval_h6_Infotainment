@@ -46,12 +46,17 @@ final class TestPage extends Page {
     });
 
     /** What the car says for each row: value (null: none) and why there's none. */
-    static final class Live { volatile Integer value; volatile String text; volatile String note; volatile boolean absent; }
+    static final class Live {
+        volatile Integer value; volatile String text; volatile String note; volatile boolean absent;
+        /** The text when Mark was tapped (null: not marked). */
+        volatile String mark;
+        boolean changed() { return mark != null && text != null && !mark.equals(text); }
+    }
     private final Map<TestTable.Row, Live> live = new HashMap<TestTable.Row, Live>();
     /** List items: a group title (String) or a row. */
     private final List<Object> shown = new ArrayList<Object>();
     private String filter = "";
-    boolean fittedOnly = true;
+    boolean fittedOnly = true, changedOnly;
     private volatile boolean visible, reading, scanned;
 
     /** The value waiting for its second tap. */
@@ -59,12 +64,14 @@ final class TestPage extends Page {
     /** Stepper values not sent yet, per row. */
     private final Map<TestTable.Row, Integer> stepVal = new HashMap<TestTable.Row, Integer>();
 
-    private TextView tControls, tArm, tFitted, tCount, tLast, tSpeed;
+    private TextView tControls, tArm, tFitted, tCount, tLast, tSpeed, tMark, tChanged, tRec;
+    final SignalRecorder recorder;
 
     TestPage(Context ctx, Car car) {
         super("Test");
         this.ctx = ctx; this.car = car;
         for (TestTable.Row r : TestTable.ROWS) live.put(r, new Live());
+        recorder = new SignalRecorder(ctx, car, this);
     }
 
     @Override boolean hasView() { return true; }
@@ -117,6 +124,18 @@ final class TestPage extends Page {
         tFitted = button(box, new View.OnClickListener() { public void onClick(View v) {
             fittedOnly = !fittedOnly; applyFilter(); sync();
         }});
+        LinearLayout marks = ui.row();
+        tMark = half(marks, "Mark values", new View.OnClickListener() { public void onClick(View v) { mark(); } });
+        tChanged = half(marks, "", new View.OnClickListener() { public void onClick(View v) {
+            changedOnly = !changedOnly; applyFilter(); sync();
+        }});
+        LinearLayout.LayoutParams mp = new LinearLayout.LayoutParams(Ui.MATCH, Ui.WRAP);
+        mp.topMargin = ui.px(10);
+        box.addView(marks, mp);
+        tRec = button(box, new View.OnClickListener() { public void onClick(View v) {
+            if (recorder.running()) recorder.stop(); else recorder.start();
+            sync();
+        }});
         EditText search = new EditText(ctx);
         search.setHint("Search: name, group or number");
         search.setSingleLine(true);
@@ -145,6 +164,23 @@ final class TestPage extends Page {
         return box;
     }
 
+    private TextView half(LinearLayout row, String t, View.OnClickListener l) {
+        TextView b = ui.button(t, false);
+        b.setOnClickListener(l);
+        LinearLayout.LayoutParams p = new LinearLayout.LayoutParams(0, Ui.WRAP, 1f);
+        if (row.getChildCount() > 0) p.leftMargin = ui.px(10);
+        row.addView(b, p);
+        return b;
+    }
+
+    /** Remember every value now, so the ones that move when something is done on the car stand out. */
+    void mark() {
+        for (Live l : live.values()) l.mark = l.text;
+        android.util.Log.i(Pal.TAG, "test: values marked");
+        tMark.setText("Marked: do something, then Changed");
+        applyFilter();
+    }
+
     private TextView button(LinearLayout box, View.OnClickListener l) {
         TextView b = ui.button("", false);
         b.setOnClickListener(l);
@@ -163,6 +199,10 @@ final class TestPage extends Page {
         tArm.setText(armed ? "Test writes ON (tap to turn off)" : "Test writes OFF");
         ui.lit(tArm, armed);
         tFitted.setText(fittedOnly ? "Showing: on this car (tap for all)" : "Showing: all functions");
+        tChanged.setText(changedOnly ? "Changed only: ON" : "Changed only");
+        ui.lit(tChanged, changedOnly);
+        tRec.setText(recorder.running() ? "Recording all signals: " + recorder.status() + " (tap to stop)" : "Record all signals (for decoding)");
+        ui.lit(tRec, recorder.running());
         int rows = 0;
         for (Object o : shown) if (o instanceof TestTable.Row) rows++;
         tCount.setText(rows + " of " + TestTable.ROWS.size() + " rows" + (scanned ? "" : " · checking which are on this car"));
@@ -183,6 +223,7 @@ final class TestPage extends Page {
         for (TestTable.Row r : TestTable.ROWS) {
             Live l = live.get(r);
             if (fittedOnly && l.absent) continue;
+            if (changedOnly && !l.changed()) continue;
             if (!filter.isEmpty()) {
                 String hay = (r.group + " " + r.label + " " + r.id() + " " + r.note).toLowerCase(Locale.US);
                 if (!hay.contains(filter)) continue;
@@ -249,6 +290,14 @@ final class TestPage extends Page {
     void read(TestTable.Row r) {
         Live l = live.get(r);
         try {
+            if (r.kind == TestTable.VENDOR) {
+                Object o = car.bridge.get(r.id, r.area);
+                l.absent = o == null;
+                l.value = o instanceof Integer ? (Integer) o : o instanceof Boolean ? (((Boolean) o) ? 1 : 0) : null;
+                l.text = o == null ? "—" : decode(r, o);
+                l.note = null;
+                return;
+            }
             if (r.kind == TestTable.KEY) {
                 String s = android.provider.Settings.System.getString(car.context().getContentResolver(), r.key);
                 Integer v = null;
@@ -268,6 +317,40 @@ final class TestPage extends Page {
             l.text = v == null ? "—" : r.name(v).equals(Integer.toString(v)) ? Integer.toString(v) : v + " = " + r.name(v);
         } catch (Throwable t) { l.value = null; l.text = "—"; l.note = CarBridge.why(t); }
     }
+
+    /** A vendor value as text: raw, with the meaning where it is decoded. */
+    static String decode(TestTable.Row r, Object o) {
+        String raw = raw(o);
+        if (r.id == Car.P_V_OUTSIDE && o instanceof Integer) {
+            double c = Car.clusterOutsideC((Integer) o);
+            return Double.isNaN(c) ? raw + " = no value" : raw + " = " + Draw.f1(c) + " °C";
+        }
+        if (r.id == Car.P_V_TELLTALE && o instanceof byte[]) {
+            int w = Car.telltaleWord((byte[]) o);
+            StringBuilder s = new StringBuilder();
+            for (int i = 0; i < Car.TELLTALES.length; i++) if ((w >> i & 1) != 0) s.append(s.length() > 0 ? ", " : "").append(Car.TELLTALES[i]);
+            return raw + " = " + (s.length() == 0 ? "no lights" : s);
+        }
+        return raw;
+    }
+
+    static String raw(Object o) {
+        if (o instanceof byte[]) {
+            byte[] b = (byte[]) o;
+            StringBuilder s = new StringBuilder();
+            for (int i = 0; i < b.length; i++) s.append(i > 0 && i % 4 == 0 ? " " : "").append(String.format(Locale.US, "%02x", b[i] & 0xFF));
+            return s.length() == 0 ? "(empty)" : s.toString();
+        }
+        if (o instanceof int[]) return java.util.Arrays.toString((int[]) o);
+        if (o instanceof float[]) return java.util.Arrays.toString((float[]) o);
+        if (o instanceof long[]) return java.util.Arrays.toString((long[]) o);
+        if (o instanceof Object[]) return java.util.Arrays.toString((Object[]) o);
+        if (o instanceof Float) return Draw.f1((Float) o);
+        return String.valueOf(o);
+    }
+
+    /** The row's value as shown, for the recorder. */
+    String text(TestTable.Row r) { return live.get(r).text; }
 
     // ------------------------------------------------------------------ taps
     /** A value button: the first tap arms it, the second within 5 s sends it. */
@@ -326,12 +409,13 @@ final class TestPage extends Page {
         TestTable.Row r = hd.row;
         Live l = live.get(r);
         hd.val.setText(l.text == null ? "…" : l.text);
-        hd.val.setTextColor(l.value == null ? Pal.FAINT : Pal.TEXT);
+        hd.val.setTextColor(l.changed() ? Pal.AMB2 : l.text == null || "—".equals(l.text) ? Pal.FAINT : Pal.TEXT);
         StringBuilder sub = new StringBuilder(r.id());
         if (r.mode == TestTable.READ) sub.append("  ·  status only");
         if (r.mode == TestTable.BLOCKED) sub.append("  ·  not sent from here: ").append(r.note);
         else if (!r.note.isEmpty()) sub.append("  ·  ").append(r.note);
         if (l.note != null) sub.append("  ·  ").append(l.note);
+        if (l.changed()) sub.append("  ·  was ").append(l.mark);
         hd.sub.setText(sub);
         for (int i = 0; i < hd.vb.size(); i++) {
             int v = hd.vv.get(i);
@@ -385,8 +469,8 @@ final class TestPage extends Page {
         top.addView(names, new LinearLayout.LayoutParams(0, Ui.WRAP, 1f));
         hd.val = ui.text("", 18, Pal.TEXT, Draw.REG);
         hd.val.setGravity(Gravity.END);
-        hd.val.setSingleLine(true);
-        top.addView(hd.val, new LinearLayout.LayoutParams(ui.px(360), Ui.WRAP));
+        hd.val.setSingleLine(r.kind != TestTable.VENDOR);
+        top.addView(hd.val, new LinearLayout.LayoutParams(ui.px(r.kind == TestTable.VENDOR ? 520 : 360), Ui.WRAP));
         box.addView(top);
         if (r.mode == TestTable.WRITE) {
             LinearLayout btns = ui.row();

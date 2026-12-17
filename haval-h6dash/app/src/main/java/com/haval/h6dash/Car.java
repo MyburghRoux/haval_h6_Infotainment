@@ -371,6 +371,7 @@ final class Car {
 
     /** Once a second with live data. */
     void stepTrips(long now) {
+        if (quiet) return;
         double odo = odoKm, fuel = fuelPct, sp = speedKmh;
         boolean haveAny = !Double.isNaN(odo) || !Double.isNaN(sp);
         if (!haveAny) return;
@@ -425,10 +426,17 @@ final class Car {
         poller = new Thread(new Runnable() { public void run() { loop(g); } }, "h6dash-poll");
         poller.setDaemon(true);
         poller.start();
-        if (!demo) obd.start();
+        if (!demo && !quiet) obd.start();
     }
 
-    void stop() { running = false; if (poller != null) poller.interrupt(); obd.stop(); saveTripsNow(); driveLog.flush(); }
+    void stop() { running = false; if (poller != null) poller.interrupt(); obd.stop(); if (!quiet) { saveTripsNow(); driveLog.flush(); } }
+
+    /**
+     * The background automations' car (AutoService): reads and the automations only. No OBD dongle,
+     * no trips, no drive log, so it never competes with the screen's car.
+     */
+    volatile boolean quiet;
+    void startQuiet() { quiet = true; start(); }
 
     /** Activity gone: let go of the car service binding (the vendor clients have no public release). */
     void release() { stop(); bridge.disconnect(); }
@@ -586,13 +594,15 @@ final class Car {
             tyreC[i] = t == null ? Double.NaN : sane(t > 150 ? t - 40 : t, -40, 150);
         }
         if (every5 || tab == TAB_CLIMATE) readClimate();
+        // Remember drive mode / automatic heating, once a drive (2026-12-17)
+        if (slow) { try { Auto.tick(this); } catch (Throwable t) { Log.w(Pal.TAG, "auto: " + t); } }
         readSlots(true);
         readEngine();
         peaks.note(speedKmh, rpm, slot[4], slot[0], slot[1], slot[2]);
         if (sprint.dirty) { SharedPreferences.Editor e = prefs.edit(); sprint.save(e); e.apply(); }
         if (!Double.isNaN(outsideC) || !Double.isNaN(odoKm)) lastData = System.currentTimeMillis();
         try { stepTrips(System.currentTimeMillis()); } catch (Throwable t) { Log.w(Pal.TAG, "trip: " + t); }
-        if (!demo && lastData != 0) driveLog.write(this);
+        if (!demo && !quiet && lastData != 0) driveLog.write(this);
     }
 
     private void readClimate() {

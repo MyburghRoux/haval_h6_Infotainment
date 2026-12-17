@@ -7,9 +7,8 @@
 
     <uses-sdk android:minSdkVersion="28" android:targetSdkVersion="28" />
 
-    <!-- READ permissions only. The app never writes a car property or vendor
-         function. Running as android.uid.system (platform test-key signature,
-         same as haval-monitor) is what actually grants these. -->
+    <!-- Running as android.uid.system (platform test-key signature, same as haval-monitor)
+         is what actually grants these. Writes go only through Controls (allow-list). -->
     <uses-permission android:name="android.car.permission.CAR_INFO" />
     <uses-permission android:name="android.car.permission.CAR_SPEED" />
     <uses-permission android:name="android.car.permission.CAR_MILEAGE" />
@@ -28,6 +27,8 @@
     <!-- OBD backup: talk to a paired Bluetooth ELM327 dongle (mode 01 reads only). -->
     <uses-permission android:name="android.permission.BLUETOOTH" />
     <uses-permission android:name="android.permission.BLUETOOTH_ADMIN" />
+    <!-- Automations (remember drive mode, automatic heating): watch the start after boot. -->
+    <uses-permission android:name="android.permission.RECEIVE_BOOT_COMPLETED" />
 
     <uses-feature android:name="android.hardware.camera" android:required="false" />
     <uses-feature android:name="android.hardware.bluetooth" android:required="false" />
@@ -56,5 +57,11 @@
                 <category android:name="android.intent.category.LAUNCHER" />
             </intent-filter>
         </activity>
+        <service android:name=".AutoService" android:exported="false" />
+        <receiver android:name=".AutoService$Boot" android:exported="true">
+            <intent-filter>
+                <action android:name="android.intent.action.BOOT_COMPLETED" />
+            </intent-filter>
+        </receiver>
     </application>
 </manifest>

@@ -8,7 +8,7 @@ import java.util.List;
 final class TestTable {
     private TestTable() {}
 
-    static final char SETTING = 'S', HVAC = 'H', KEY = 'K';
+    static final char SETTING = 'S', HVAC = 'H', KEY = 'K', VENDOR = 'V';
     static final char WRITE = 'W', READ = 'R', BLOCKED = 'B';
 
     static final class Row {
@@ -18,6 +18,8 @@ final class TestTable {
         final int[] vals; final String[] names;
         final int lo, hi, step;
         final int[] writeVals;
+        /** Vendor signals: the property's area. */
+        final int area;
 
         Row(String spec) {
             String[] f = spec.split("\\|", -1);
@@ -36,7 +38,9 @@ final class TestTable {
                 lo = Integer.parseInt(r[0]); hi = Integer.parseInt(r[1]); step = Integer.parseInt(r[2]);
             } else { lo = 0; hi = -1; step = 1; }
             note = f[7];
+            area = kind == VENDOR ? Integer.parseInt(f[8]) : 0;
             if (kind == KEY) { key = f[8]; writeVals = null; }
+            else if (kind == VENDOR) { key = null; writeVals = null; }
             else {
                 key = null;
                 if (f[8].isEmpty()) writeVals = null;
@@ -71,7 +75,10 @@ final class TestTable {
             return false;
         }
 
-        String id() { return kind == KEY ? key : (kind == HVAC ? "climate " : "fn ") + id; }
+        String id() {
+            if (kind == VENDOR) return String.format(java.util.Locale.US, "0x%08x", id) + (area != 0 ? " area " + area : "");
+            return kind == KEY ? key : (kind == HVAC ? "climate " : "fn ") + id;
+        }
     }
 
     static final List<Row> ROWS;
@@ -82,7 +89,7 @@ final class TestTable {
     }
 
     static Row find(char kind, int id) {
-        for (Row r : ROWS) if (r.kind == kind && r.id == id && kind != KEY) return r;
+        for (Row r : ROWS) if (r.kind == kind && r.id == id && kind != KEY) return r;   // vendor ids are unique too
         return null;
     }
 

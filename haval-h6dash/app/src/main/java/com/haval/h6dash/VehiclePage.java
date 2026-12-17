@@ -58,6 +58,7 @@ final class VehiclePage extends Page {
         summary.setPadding(u.px(8), 0, 0, u.px(14));
         body.addView(summary);
         body.addView(carCard(u));
+        body.addView(autoCard(u));
         // three columns of group cards; right-hand drive, so the first groups fill the right column
         LinearLayout cols = u.row();
         cols.setGravity(Gravity.TOP);
@@ -125,6 +126,88 @@ final class VehiclePage extends Page {
         card.setLayoutParams(lp);
         return card;
     }
+
+    // ------------------------------------------------------------------ automations (2026-12-17)
+    private TextView autoMode, autoHeat, autoBelow, autoSeat, autoWheel, autoNote;
+
+    /** Remember drive mode and automatic heating: their switches and settings. */
+    private View autoCard(Ui u) {
+        LinearLayout card = u.card("AUTOMATIC, ONCE A DRIVE");
+        card.addView(u.gap(1, 12));
+        LinearLayout r1 = u.row();
+        autoMode = u.button("", false);
+        autoMode.setOnClickListener(new View.OnClickListener() { public void onClick(View v) {
+            flip(Auto.K_MODE); } });
+        r1.addView(autoMode);
+        card.addView(r1);
+        card.addView(u.gap(1, 12));
+        LinearLayout r2 = u.row();
+        autoHeat = u.button("", false);
+        autoHeat.setOnClickListener(new View.OnClickListener() { public void onClick(View v) { flip(Auto.K_HEAT); } });
+        r2.addView(autoHeat);
+        r2.addView(u.gap(16, 1));
+        autoBelow = stepper(u, r2, Auto.K_HEAT_BELOW, Auto.HEAT_BELOW_DEF, Auto.BELOW_MIN, Auto.BELOW_MAX);
+        r2.addView(u.gap(16, 1));
+        autoSeat = stepper(u, r2, Auto.K_HEAT_SEAT, Auto.HEAT_SEAT_DEF, 1, 3);
+        r2.addView(u.gap(16, 1));
+        autoWheel = u.button("", false);
+        autoWheel.setOnClickListener(new View.OnClickListener() { public void onClick(View v) {
+            car.prefs.edit().putBoolean(Auto.K_HEAT_WHEEL, !Auto.wheel(car.prefs)).apply(); showAuto(); } });
+        r2.addView(autoWheel);
+        card.addView(r2);
+        autoNote = u.text("", 15, Pal.FAINT, Draw.MED);
+        autoNote.setPadding(0, u.px(10), 0, 0);
+        card.addView(autoNote);
+        LinearLayout.LayoutParams lp = new LinearLayout.LayoutParams(Ui.MATCH, Ui.WRAP);
+        lp.bottomMargin = u.px(16);
+        card.setLayoutParams(lp);
+        showAuto();
+        return card;
+    }
+
+    private void flip(String key) {
+        boolean on = !car.prefs.getBoolean(key, false);
+        car.prefs.edit().putBoolean(key, on).apply();
+        android.util.Log.i(Pal.TAG, "auto: " + key + (on ? " on" : " off"));
+        if (on) AutoService.kick(ctx);
+        showAuto();
+    }
+
+    /** A "−  value  +" group for an integer preference. */
+    private TextView stepper(Ui u, LinearLayout row, final String key, final int def, final int lo, final int hi) {
+        TextView minus = u.button("−", false), plus = u.button("+", false), val = u.text("", 17, Pal.TEXT, Draw.MED);
+        val.setGravity(Gravity.CENTER);
+        val.setPadding(u.px(12), 0, u.px(12), 0);
+        minus.setOnClickListener(new View.OnClickListener() { public void onClick(View v) {
+            car.prefs.edit().putInt(key, Math.max(lo, car.prefs.getInt(key, def) - 1)).apply(); showAuto(); } });
+        plus.setOnClickListener(new View.OnClickListener() { public void onClick(View v) {
+            car.prefs.edit().putInt(key, Math.min(hi, car.prefs.getInt(key, def) + 1)).apply(); showAuto(); } });
+        row.addView(minus); row.addView(val); row.addView(plus);
+        return val;
+    }
+
+    void showAuto() {
+        if (autoMode == null) return;
+        android.content.SharedPreferences p = car.prefs;
+        boolean mode = Auto.modeOn(p), heat = Auto.heatOn(p);
+        int saved = Auto.savedMode(p);
+        autoMode.setText(mode ? "Remember drive mode: ON" + (Auto.validMode(saved) ? " (" + car.modeName(saved) + " next start)" : "")
+                : "Remember drive mode: OFF");
+        u().lit(autoMode, mode);
+        autoHeat.setText(heat ? "Automatic heating: ON" : "Automatic heating: OFF");
+        u().lit(autoHeat, heat);
+        autoBelow.setText("below " + Auto.below(p) + " °C");
+        autoSeat.setText("seat " + Auto.seatLevel(p));
+        boolean w = Auto.wheel(p);
+        autoWheel.setText(w ? "Wheel heat: yes" : "Wheel heat: no");
+        u().lit(autoWheel, w && heat);
+        String note = "At each start, parked: the last drive mode comes back; when it's colder outside than the set "
+                + "temperature, the driver's seat and steering wheel heat come on. Works with H6 Dash closed too, "
+                + "for 4 minutes after the head unit wakes.";
+        autoNote.setText(Auto.last.isEmpty() ? note : "Last: " + Auto.last + "\n" + note);
+    }
+
+    private Ui u() { return ui; }
 
     /** Rebuilt only when the list or the current theme changes. */
     private void showThemes(List<ThemeBridge.Theme> list, int cur) {
@@ -260,6 +343,7 @@ final class VehiclePage extends Page {
                 }
                 showThemes(themes, curTheme);
                 showProjection();
+                showAuto();
                 if (service != null) {
                     Integer s = car.serviceKm, o = car.overdueKm;
                     service.setText(o != null ? "Service overdue by " + o + " km"

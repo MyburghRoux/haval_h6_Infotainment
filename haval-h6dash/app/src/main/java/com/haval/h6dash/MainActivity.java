@@ -138,8 +138,8 @@ public class MainActivity extends Activity implements DashView.Host {
         ui.postDelayed(this, 10000);
     }};
 
-    @Override protected void onStart() { super.onStart(); car.start(); }
-    @Override protected void onStop() { super.onStop(); car.stop(); }
+    @Override protected void onStart() { super.onStart(); AutoService.screenUp = true; car.start(); AutoService.kick(this); }
+    @Override protected void onStop() { super.onStop(); car.stop(); AutoService.screenUp = false; }
 
     private PopupGuard popupGuard;
     private PopupGuard popupGuard() { if (popupGuard == null) popupGuard = new PopupGuard(this, car.prefs); return popupGuard; }
