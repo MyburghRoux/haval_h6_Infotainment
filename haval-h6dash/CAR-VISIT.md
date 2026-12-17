@@ -101,3 +101,5 @@ Writes need Controls ON plus Test writes ON (off at every app start), a second t
 - Climate rows send the value directly (setHvacFunctionValue), not the button press the Climate tab uses: note which ones take.
 - Head-unit switches: Torque display switch (def_torque_display_enable), Axle torque display; see if the launcher's torque widget changes.
 - Send Claude the log lines tagged "control:" afterwards.
+- The cluster shows head-unit settings, so use it to confirm Test tab writes: cluster brightness (243), tyre pressure/temperature units (184/185), day/night mode (241), and the lighting display items (37-42). Note which ones the cluster changes for.
+- Outside temperature: the cluster's figure is the reference. No app on the head unit shows outside temperature, and the cluster's own outside value (function 1809) and every other cluster function (1790-1819) read empty in the dump. So the head unit only has its own copy (Cabin tab "Sources" line). Note the cluster figure next to each source, parked and after driving.
