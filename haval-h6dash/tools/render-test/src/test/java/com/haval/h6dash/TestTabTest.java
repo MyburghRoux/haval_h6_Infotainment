@@ -87,6 +87,15 @@ public class TestTabTest {
         assertTrue(TestTable.key("def_torque_display_enable").writable(1));
         assertFalse(TestTable.key("video_limit").writable(0));
         assertNull("only listed keys", TestTable.key("adb_enabled"));
+        // vendor signals: all of them from the dump, read-only, with the decoded ones explained
+        int vendor = 0;
+        for (TestTable.Row r : TestTable.ROWS) if (r.kind == TestTable.VENDOR) { vendor++; assertFalse(r.label, r.mode == TestTable.WRITE); }
+        assertTrue("every vendor signal in the dump: " + vendor, vendor > 900);
+        TestTable.Row out = TestTable.find(TestTable.VENDOR, Car.P_V_OUTSIDE);
+        assertEquals("Climate signals", out.group);
+        assertEquals("128 = 24.0 °C", TestPage.decode(out, 128));
+        assertEquals("01020304 05", TestPage.raw(new byte[]{1, 2, 3, 4, 5}));
+        assertEquals("CAN frames: drivetrain", TestTable.find(TestTable.VENDOR, 0x217038c1).group);
         for (TestTable.Row r : TestTable.ROWS) {
             if (r.group.startsWith("Hybrid")) assertFalse(r.label, r.mode == TestTable.WRITE);
             for (int v : r.buttons()) assertTrue(r.label + " " + v, r.writable(v));

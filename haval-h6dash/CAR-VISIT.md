@@ -103,3 +103,9 @@ Writes need Controls ON plus Test writes ON (off at every app start), a second t
 - Send Claude the log lines tagged "control:" afterwards.
 - The cluster shows head-unit settings, so use it to confirm Test tab writes: cluster brightness (243), tyre pressure/temperature units (184/185), day/night mode (241), and the lighting display items (37-42). Note which ones the cluster changes for.
 - Outside temperature: the cluster's figure is the reference. No app on the head unit shows outside temperature, and the cluster's own outside value (function 1809) and every other cluster function (1790-1819) read empty in the dump. So the head unit only has its own copy (Cabin tab "Sources" line). Note the cluster figure next to each source, parked and after driving.
+
+## Next visit: all signals, recording, automations
+- Test tab now also lists every vendor signal the car publishes (~924, read-only), grouped. Use Mark values, do one thing on the car (lights, a door, a button), then Changed only: whatever moved is that thing's signal. Note what you find.
+- Record a drive: Test tab, "Record all signals", with the OBD dongle connected, ~15 minutes mixed driving (pull away hard once, some reversing, 4x4 lock if there is one). Pull the file from Android/data/com.haval.h6dash/files/signals/ (car.sh pull). This decodes the gearbox (DCT3/5/7), AWD coupling (HALDEX1), ABS and engine frames.
+- Automations (Vehicle tab, "Automatic, once a drive"): turn on Remember drive mode, pick Sport, switch off, start again: does Sport come back? Same for Automatic heating with the temperature set above today's outside temperature.
+- Check whether the head unit boots or only wakes at each start (adb logcat -b events | grep boot_progress, or the "auto service: watching the start (boot|screen on)" line). Either works; note which.

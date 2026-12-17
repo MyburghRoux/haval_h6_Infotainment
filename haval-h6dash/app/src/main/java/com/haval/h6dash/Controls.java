@@ -368,8 +368,28 @@ final class Controls {
 
     private void send(final String what, final Op op) { send(what, op, verifyMs); }
 
-    private void send(final String what, final Op op, final long verify) {
-        if (!enabled()) { report("Controls are off", -1); return; }
+    private void send(final String what, final Op op, final long verify) { send(what, op, verify, false); }
+
+    /**
+     * An automation the driver switched on (Auto: remembered drive mode, automatic heating): the same
+     * allow-list and read-back as a tap, without needing the Controls switch, since the automation's own
+     * toggle is the driver's yes. Never while moving.
+     */
+    void auto(final String name, final int fn, final int v) {
+        if (!allowedSetting(fn, v)) { refuse(name); return; }
+        if (!fitted(fn)) { report(name + ": not fitted to this car", -1); return; }
+        if (!parked()) { report(name + ": not while moving", -1); return; }
+        Log.i(Pal.TAG, "control: auto " + name);
+        send(name, new Op() {
+            public String go(AptivBridge a) { return a.sendSetting(fn, v); }
+            public boolean took(AptivBridge a) {
+                Integer r = a.value(fn); return r != null && (fn == Car.F_WHEEL_HEAT ? (r != 0) == (v != 0) : r == v);
+            }
+        }, verifyMs, true);
+    }
+
+    private void send(final String what, final Op op, final long verify, boolean auto) {
+        if (!auto && !enabled()) { report("Controls are off", -1); return; }
         if (car.demo) { report(what + ": demo mode, nothing sent", -1); return; }
         report(what + ": sending", 0);
         ex.execute(new Runnable() { public void run() {
