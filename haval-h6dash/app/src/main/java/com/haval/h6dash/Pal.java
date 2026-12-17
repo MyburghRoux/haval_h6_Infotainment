@@ -2,9 +2,8 @@ package com.haval.h6dash;
 
 /**
  * Colours and shared constants: the "Ambient Red" look chosen on 2026-12-17, from the car itself.
- * Black trim for the background, the paint's red for the accent (like the ambient lighting),
- * silver for detail, the cream headliner for text. Two strengths: normal, and a dimmer one for
- * night (tap the clock). Warnings stay amber so they never read as the accent; real danger is a
+ * Day is the cream headliner with the paint's red and dark trim for the rail; night is the black
+ * trim with cream text and red like the ambient lighting (headlights on, or tap the clock). Warnings stay amber so they never read as the accent; real danger is a
  * brighter orange-red. Colours are read on every frame, so apply() takes effect on the next draw.
  * The names (AMB = accent) are kept from the first look so the pages need no renaming.
  */
@@ -15,7 +14,7 @@ final class Pal {
     static int TEXT, DIM, FAINT, CARD, CARD2, CARD_ALT, EDGE, TRACK, TABBAR, INSET, VIDEO;
     static int GREEN, BLUE, RED, BODY1, BODY2, BODY_EDGE, GLASS, WHEEL;
     /** Silver (rims) for bars and detail; RAIL for the navigation strip and its red edge. */
-    static int SILVER, RAIL, RAIL_EDGE;
+    static int SILVER, RAIL, RAIL_EDGE, RAIL_TEXT, RAIL_DIM, RAIL_SEL, OK_FILL;
     /** True while the night palette is in use. */
     static boolean night;
     /** Goes up by one each time the palette changes, so view pages know to rebuild. */
@@ -29,15 +28,17 @@ final class Pal {
         night = toNight;
         gen++;
         if (!toNight) {
-            BG = 0xFF0B0B0C; BG_TOP = 0xFF161013;
-            AMB = 0xFFE0243A; AMB2 = 0xFFFF6B78; AMB_FILL = 0xFF200D11; AMB_ROW = 0xFF1C0C10; AMB_LO = 0xFF8E1020; GLOW = 0xFF3A1218;
-            WARN = 0xFFF2A33A; WARN2 = 0xFFFFC46B; WARN_ROW = 0xFF241B0E; HOT_ROW = 0xFF2A1210;
-            TEXT = 0xFFF1EADB; DIM = 0xFF9AA0A6; FAINT = 0xFF5C6068;
-            CARD = 0xFF141416; CARD2 = 0xFF1D1D20; CARD_ALT = 0xFF111113; EDGE = 0xFF26262A; TRACK = 0xFF26262A;
-            TABBAR = 0xFF070708; INSET = 0xFF0E0E10; VIDEO = 0xFF000000;
-            GREEN = 0xFF3FB97A; BLUE = 0xFFC9CDD2; RED = 0xFFFF5A3C;
-            BODY1 = 0xFF2A2B30; BODY2 = 0xFF1E1F23; BODY_EDGE = 0xFF4A4C52; GLASS = 0xFF0E0F12; WHEEL = 0xFF08080A;
-            SILVER = 0xFFC9CDD2; RAIL = 0xFF070708; RAIL_EDGE = 0xFF8E1020;
+            // Day: Concept B's cream (the headliner) with the paint's red, on Concept A's layout.
+            BG = 0xFFEFE6D4; BG_TOP = 0xFFF6EFE2;
+            AMB = 0xFFB00E26; AMB2 = 0xFFA30D22; AMB_FILL = 0xFFF6DDE0; AMB_ROW = 0xFFF3E3DF; AMB_LO = 0xFFE2B3B9; GLOW = 0xFFF2C9CE;
+            WARN = 0xFFB26A00; WARN2 = 0xFF8A5200; WARN_ROW = 0xFFF6E7C8; HOT_ROW = 0xFFF6D9D0;
+            TEXT = 0xFF141416; DIM = 0xFF665F52; FAINT = 0xFFA39B88;
+            CARD = 0xFFFBF7EE; CARD2 = 0xFFEAE2D1; CARD_ALT = 0xFFF4EEE2; EDGE = 0xFFDDD4C1; TRACK = 0xFFDDD4C1;
+            TABBAR = 0xFF141416; INSET = 0xFFF1EADB; VIDEO = 0xFF000000;
+            GREEN = 0xFF1D6B43; BLUE = 0xFF6E747C; RED = 0xFFC43D1C;
+            BODY1 = 0xFFD3CAB7; BODY2 = 0xFFE2D9C6; BODY_EDGE = 0xFF8A8478; GLASS = 0xFFB9B09C; WHEEL = 0xFF2A2A2E;
+            SILVER = 0xFF4E535A; RAIL = 0xFF141416; RAIL_EDGE = 0xFFB00E26;
+            RAIL_TEXT = 0xFFFBF7EE; RAIL_DIM = 0xFFB9B2A3; RAIL_SEL = 0xFF2A1014; OK_FILL = 0xFFDDEFE3;
         } else {
             BG = 0xFF000000; BG_TOP = 0xFF0A0607;
             AMB = 0xFFC81F33; AMB2 = 0xFFE85A66; AMB_FILL = 0xFF16080B; AMB_ROW = 0xFF12070A; AMB_LO = 0xFF6E0C18; GLOW = 0xFF280C11;
@@ -48,6 +49,7 @@ final class Pal {
             GREEN = 0xFF33A06A; BLUE = 0xFF9EA3A9; RED = 0xFFE8502F;
             BODY1 = 0xFF18191C; BODY2 = 0xFF111214; BODY_EDGE = 0xFF2E3034; GLASS = 0xFF050506; WHEEL = 0xFF030304;
             SILVER = 0xFF9EA3A9; RAIL = 0xFF000000; RAIL_EDGE = 0xFF6E0C18;
+            RAIL_TEXT = 0xFFD9D2C3; RAIL_DIM = 0xFF80868C; RAIL_SEL = 0xFF12070A; OK_FILL = 0xFF0C2418;
         }
         return true;
     }

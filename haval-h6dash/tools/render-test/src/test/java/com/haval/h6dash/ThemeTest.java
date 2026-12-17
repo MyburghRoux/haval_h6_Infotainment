@@ -116,10 +116,13 @@ public class ThemeTest {
         assertNotEquals(day, Pal.BG);
         // warnings stay amber: more red than blue
         for (int c : new int[]{Pal.WARN, Pal.WARN2}) assertTrue(((c >> 16) & 0xFF) > (c & 0xFF) + 80);
-        // night text is dimmer than day text
+        // night: light text on black; day: dark text on the cream headliner colour
         int nightText = Pal.TEXT;
+        assertTrue((nightText & 0xFF) > 0x80);
         Pal.apply(false);
-        assertTrue((nightText & 0xFF) + ((nightText >> 8) & 0xFF) < (Pal.TEXT & 0xFF) + ((Pal.TEXT >> 8) & 0xFF));
+        assertEquals("cream by day", 0xFFEFE6D4, Pal.BG);
+        assertTrue((Pal.TEXT & 0xFF) < 0x40);
+        assertTrue("the rail stays dark with light text", (Pal.RAIL & 0xFF) < 0x40 && (Pal.RAIL_TEXT & 0xFF) > 0xC0);
     }
 
     @Test public void followsHeadlightsAndRenders() throws Exception {
