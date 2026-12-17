@@ -57,6 +57,45 @@ final class Car {
     static final int F_ESP_MODE = 213;
     static final int[] ESP = { 0, 1, 2 };
     static final String[] ESP_NAMES = { "All on", "Traction off", "All off" };
+    /**
+     * Expert Mode (decoded 2026-12-17 from com.gwmv3.vehicle ExpertModeActivity and systemui Vehicle):
+     * the console's Expert key and the car's own warning turn it on (210 = 1); only then do the
+     * expert drive mode (212), steering (58) and ESP (213) take. The three presets live in
+     * Settings.System, written by the car's Expert Mode screen; def_expert_mode_select is the one in use.
+     */
+    static final int F_EXPERT_ON = 210, F_EXPERT_DRIVE = 212;
+    static final String[] EXPERT_DRIVE_NAMES = { "Standard", "Sport", "Eco" };
+    static final String EXPERT_SELECT = "def_expert_mode_select";
+    static String expertKey(int preset, String what) { return "def_expert_mode_" + (preset + 1) + "_" + what; }
+    volatile boolean expertOn;
+    volatile int expertSelect = -1;
+    /** Per preset: drive (212 value), steering (58 value), ESP (213 value). */
+    final int[][] expertPresets = new int[3][3];
+    volatile boolean expertRead;
+    static String steerName(int v) { return v == 0 ? "Comfort" : v == 1 ? "Sport" : v == 2 ? "Light" : "—"; }
+    static String expertDriveName(int v) { return v >= 0 && v < 3 ? EXPERT_DRIVE_NAMES[v] : "—"; }
+    static String espName(int v) { return v >= 0 && v < 3 ? ESP_NAMES[v] : "—"; }
+
+    void readExpert() {
+        if (demo) {
+            expertOn = false; expertSelect = 0;
+            int[][] d = {{1, 1, 1}, {0, 0, 0}, {2, 2, 0}};
+            for (int i = 0; i < 3; i++) System.arraycopy(d[i], 0, expertPresets[i], 0, 3);
+            expertRead = true; return;
+        }
+        Integer on = aptiv.live(F_EXPERT_ON);
+        expertOn = on != null && on == 1;
+        android.content.ContentResolver cr = ctx.getContentResolver();
+        try {
+            expertSelect = android.provider.Settings.System.getInt(cr, EXPERT_SELECT, 0);
+            for (int i = 0; i < 3; i++) {
+                expertPresets[i][0] = android.provider.Settings.System.getInt(cr, expertKey(i, "drive_mode"), 0);
+                expertPresets[i][1] = android.provider.Settings.System.getInt(cr, expertKey(i, "steer_mode"), 0);
+                expertPresets[i][2] = android.provider.Settings.System.getInt(cr, expertKey(i, "esp_setting"), 0);
+            }
+            expertRead = true;
+        } catch (Throwable t) { Log.w(Pal.TAG, "expert presets: " + t); }
+    }
     static int modeIndex(int m) { for (int i = 0; i < MODES.length; i++) if (MODES[i] == m) return i; return -1; }
     static String builtInModeName(int m) { for (int i = 0; i < MODES.length; i++) if (MODES[i] == m) return MODE_NAMES[i]; return null; }
     static String steeringName(Integer v) {
@@ -135,6 +174,7 @@ final class Car {
     final AptivBridge aptiv;
     final ThemeBridge themes;
     private final Context ctx;
+    Context context() { return ctx; }
     final SharedPreferences prefs;
     private final Handler ui = new Handler(Looper.getMainLooper());
     private final List<Runnable> listeners = new ArrayList<Runnable>();
@@ -534,6 +574,7 @@ final class Car {
         steering = st == null || st < 0 || st > 3 ? null : st;
         Integer em = aptiv.live(F_ESP_MODE);
         espMode = em == null || em < 0 || em > 2 ? null : em;
+        if (every5 || tab == TAB_DRIVE) { try { readExpert(); } catch (Throwable t) { Log.w(Pal.TAG, "expert: " + t); } }
         for (int i = 0; i < 4 && offRoad; i++) {
             Integer p = aptiv.live(F_TP[i]);
             tyreRaw[i] = p == null || p == 0xFFFF ? 0 : p;

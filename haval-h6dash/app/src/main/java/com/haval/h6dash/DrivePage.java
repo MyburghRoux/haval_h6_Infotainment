@@ -10,7 +10,10 @@ import android.graphics.RectF;
  */
 final class DrivePage extends Page {
     private final Car car;
+    private final Launcher launcher;
     private boolean panel;
+    private final RectF[] presetR = rects(3);
+    private final RectF expertBtn = new RectF();
     /** NORMAL, SPORT, ECO: the first three of Car.MODES. */
     static final int ROAD_MODES = 3;
     private final RectF modeBtn = new RectF(), closeBtn = new RectF(), panelBox = new RectF(), tmp = new RectF();
@@ -18,7 +21,7 @@ final class DrivePage extends Page {
     /** "All off" needs a second tap within this long. */
     static final long ESP_CONFIRM_MS = 5000;
     private long espArmed;
-    DrivePage(Car car) { super("Drive"); this.car = car; }
+    DrivePage(Car car, Launcher launcher) { super("Drive"); this.car = car; this.launcher = launcher; }
 
     private static RectF[] rects(int n) { RectF[] r = new RectF[n]; for (int i = 0; i < n; i++) r[i] = new RectF(); return r; }
 
@@ -34,6 +37,9 @@ final class DrivePage extends Page {
             if (steerR[i].contains(x, y)) { k.setting("Steering " + Car.STEER_NAMES[i], Car.F_STEERING, Car.STEER[i]); return true; }
         for (int i = 0; i < 2; i++)
             if (ssR[i].contains(x, y)) { k.setting("Auto stop-start " + (i == 0 ? "on" : "off"), Car.F_STOP_START, i == 0 ? 1 : 0); return true; }
+        for (int i = 0; i < presetR.length; i++)
+            if (presetR[i].contains(x, y)) { espArmed = 0; k.expertPreset(i); return true; }
+        if (expertBtn.contains(x, y)) { espArmed = 0; if (launcher != null) launcher.openExpert(); return true; }
         for (int i = 0; i < espR.length; i++)
             if (espR[i].contains(x, y)) {
                 long now = System.currentTimeMillis();
@@ -86,12 +92,21 @@ final class DrivePage extends Page {
         for (int i = 0; i < 2; i++)
             choice(c, d, bx + i * (bw + gap), y0 + 382, bw, bh, i == 0 ? "On" : "Off", car.stopStart != null && car.stopStart == (i == 0 ? 1 : 0), ssR[i]);
         float ex = x0 + 730, ebw = 196;
-        d.text(c, ex, y0 + 238, "Stability control (ESP)  " + (car.espMode == null ? "(not reported)" : ""), 17, Pal.DIM, Draw.MED, Draw.L);
+        // Expert Mode: the car's three presets. The Expert key and the car's own warning turn it on.
+        d.text(c, ex, y0 + 108, "Expert Mode  " + (car.expertOn ? "on" : "off: press the Expert key on the console"), 17, car.expertOn ? Pal.AMB2 : Pal.DIM, Draw.MED, Draw.L);
+        for (int i = 0; i < 3; i++) {
+            float px = ex + i * (ebw + gap);
+            choice(c, d, px, y0 + 122, ebw, 50, "Preset " + (i + 1), car.expertOn && car.expertSelect == i, presetR[i]);
+            int[] p = car.expertPresets[i];
+            if (car.expertRead) d.text(c, px + ebw / 2, y0 + 192, Car.expertDriveName(p[0]) + " · " + Car.steerName(p[1]) + " · " + Car.espName(p[2]), 13, Pal.DIM, Draw.MED, Draw.C);
+        }
+        d.text(c, ex, y0 + 238, "Stability control (ESP)  " + (!car.expertOn ? "(in Expert Mode)" : car.espMode == null ? "(not reported)" : ""), 17, Pal.DIM, Draw.MED, Draw.L);
         for (int i = 0; i < Car.ESP.length; i++)
             choice(c, d, ex + i * (ebw + gap), y0 + 252, ebw, bh, Car.ESP_NAMES[i], car.espMode != null && car.espMode == Car.ESP[i], espR[i]);
         boolean armed = espArmed != 0 && System.currentTimeMillis() - espArmed <= ESP_CONFIRM_MS;
         if (armed) d.text(c, ex, y0 + 350, "Tap All off again to switch ESP fully off", 17, Pal.WARN2, Draw.MED, Draw.L);
         else if (car.espMode != null && car.espMode == 2) d.text(c, ex, y0 + 350, "ESP is fully off", 17, Pal.RED, Draw.MED, Draw.L);
+        d.button(c, ex, y0 + 382, 300, 56, "Edit presets in car", false, expertBtn);
         String line = !k.enabled() ? "Controls are off: turn them on on the Climate tab"
                 : System.currentTimeMillis() - k.lastAt < 15000 ? k.last : "Tap to change. The car confirms within a few seconds.";
         int col = !k.enabled() ? Pal.DIM : System.currentTimeMillis() - k.lastAt >= 15000 ? Pal.DIM : k.lastOk > 0 ? Pal.GREEN : k.lastOk == 0 ? Pal.AMB2 : Pal.RED;

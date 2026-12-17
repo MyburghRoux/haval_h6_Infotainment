@@ -64,7 +64,7 @@ public class MainActivity extends Activity implements DashView.Host {
         applyIntent(getIntent());
         Pal.apply(car.wantNight(System.currentTimeMillis()));   // before any page is built
         Launcher launcher = new Launcher(this);
-        pages.add(new DrivePage(car));
+        pages.add(new DrivePage(car, launcher));
         pages.add(new TripPage(car, new Runnable() { public void run() { askResetTripA(); } }));
         trail = new TrailPage(car);
         pages.add(trail);
