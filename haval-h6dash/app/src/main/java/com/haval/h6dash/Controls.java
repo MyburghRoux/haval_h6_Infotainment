@@ -51,6 +51,9 @@ final class Controls {
             default: return false;
         }
     }
+    /** The car's Expert Mode values; they only take while Expert Mode is on. */
+    static boolean expertOnly(int fn) { return fn == Car.F_ESP_MODE || fn == Car.F_EXPERT_DRIVE; }
+
     /** Not sent when the car says the feature isn't fitted. */
     boolean fitted(int fn) {
         if (fn == Car.F_WHEEL_HEAT) return car.wheelHeatFitted;
@@ -67,6 +70,7 @@ final class Controls {
         if (fn == Car.F_STOP_START) return v == 0 || v == 1;
         // Stability control (driver's yes, 2026-12-17): the three values the car's Expert Mode sends.
         if (fn == Car.F_ESP_MODE) return v >= 0 && v <= 2;
+        if (fn == Car.F_EXPERT_DRIVE) return v >= 0 && v <= 2;   // Expert Mode drive: standard, sport, eco
         return fn == Car.F_WHEEL_HEAT && (v == 0 || v == 1);
     }
 
@@ -141,6 +145,7 @@ final class Controls {
     void setting(final String name, final int fn, final int v) {
         if (!allowedSetting(fn, v)) { refuse(name); return; }
         if (!fitted(fn)) { report(name + ": not fitted to this car", -1); return; }
+        if (expertOnly(fn) && !car.expertOn && !car.demo) { report(name + ": turn Expert Mode on first (Expert key on the console)", -1); return; }
         send(name, new Op() {
             public String go(AptivBridge a) { return a.sendSetting(fn, v); }
             public boolean took(AptivBridge a) { Integer r = a.value(fn); return r != null && (fn == Car.F_WHEEL_HEAT ? (r != 0) == (v != 0) : r == v); }
@@ -175,6 +180,44 @@ final class Controls {
             report(what + (ok ? ": car confirmed" : ": sent, car didn't confirm"), ok ? 1 : 0);
         }});
     }
+    /**
+     * Apply one of the car's three Expert Mode presets, as the car's Expert Mode screen does: mark it
+     * as the one in use (else the car's system UI files the new values under the old preset), then
+     * drive mode, steering (value, then 3, as the car sends it) and ESP. Only while Expert Mode is on.
+     */
+    void expertPreset(final int preset) {
+        final String what = "Expert preset " + (preset + 1);
+        if (preset < 0 || preset > 2) { refuse(what); return; }
+        if (!enabled()) { report("Controls are off", -1); return; }
+        if (car.demo) { report(what + ": demo mode, nothing sent", -1); return; }
+        if (!car.expertOn) { report(what + ": turn Expert Mode on first (Expert key on the console)", -1); return; }
+        final int[] p = car.expertPresets[preset].clone();
+        if (!allowedSetting(Car.F_EXPERT_DRIVE, p[0]) || !allowedSetting(Car.F_STEERING, p[1]) || !allowedSetting(Car.F_ESP_MODE, p[2])) { refuse(what); return; }
+        report(what + ": sending", 0);
+        ex.execute(new Runnable() { public void run() {
+            AptivBridge a = car.aptiv;
+            try {
+                android.provider.Settings.System.putInt(car.context().getContentResolver(), Car.EXPERT_SELECT, preset);
+            } catch (Throwable t) { report(what + ": not sent (" + CarBridge.why(t) + ")", -1); return; }
+            String err = a.sendSetting(Car.F_EXPERT_DRIVE, p[0]);
+            if (err == null) err = a.sendSetting(Car.F_STEERING, p[1]);
+            if (err == null) err = a.sendSetting(Car.F_STEERING, 3);
+            if (err == null) err = a.sendSetting(Car.F_ESP_MODE, p[2]);
+            if (err != null) { Log.w(Pal.TAG, "control: " + what + " not sent: " + err); report(what + ": not sent (" + err + ")", -1); return; }
+            sent++;
+            Log.i(Pal.TAG, "control: sent " + what + " drive " + p[0] + " steer " + p[1] + " esp " + p[2]);
+            long end = System.currentTimeMillis() + verifyMs;
+            boolean ok = false;
+            while (!ok && System.currentTimeMillis() < end) {
+                try { Thread.sleep(stepMs); } catch (InterruptedException e) { return; }
+                Integer d = a.value(Car.F_EXPERT_DRIVE), e = a.value(Car.F_ESP_MODE);
+                ok = d != null && d == p[0] && e != null && e == p[2];
+            }
+            Log.i(Pal.TAG, "control: " + what + (ok ? " confirmed by the car" : " sent, car did not confirm"));
+            report(what + (ok ? ": car confirmed" : ": sent, car didn't confirm"), ok ? 1 : 0);
+        }});
+    }
+
     /** The car's own switch can take tens of seconds (the service allows 40). */
     static final long THEME_MS = 45000;
 

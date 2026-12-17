@@ -48,7 +48,7 @@ public class WriteGuardTest {
         File[] files = src().listFiles();
         assertTrue("source not found at " + src().getAbsolutePath(), files != null && files.length > 5);
         StringBuilder hits = new StringBuilder();
-        int inBridge = 0, inCamera = 0, inTheme = 0;
+        int inBridge = 0, inCamera = 0, inTheme = 0, inExpert = 0;
         for (File f : files) {
             if (!f.getName().endsWith(".java")) continue;
             String[] lines = new String(Files.readAllBytes(f.toPath()), "UTF-8").split("\n");
@@ -58,6 +58,8 @@ public class WriteGuardTest {
                 boolean vendorSetter = SETTERS.contains(m.group().replace("\"", "")) || m.group().startsWith("setHvacFunction") || m.group().startsWith("setVehicleFunction");
                 if (f.getName().equals("AptivBridge.java") && vendorSetter) { inBridge++; continue; }
                 if (f.getName().equals("TrailCamera.java") && cameraOnly(lines[i])) { inCamera++; continue; }
+                // Expert Mode: which of the car's presets is in use, as the car's own screen records it (2026-12-17)
+                if (f.getName().equals("Controls.java") && lines[i].contains("Settings.System.putInt(") && lines[i].contains("Car.EXPERT_SELECT")) { inExpert++; continue; }
                 if (f.getName().equals("ThemeBridge.java") && lines[i].contains("\"setTheme\"") && !OTHER_WRITE.matcher(lines[i]).find()) { inTheme++; continue; }
                 hits.append(f.getName()).append(':').append(i + 1).append(' ').append(lines[i].trim()).append('\n');
             }
@@ -66,6 +68,7 @@ public class WriteGuardTest {
         assertTrue("the bridge's setters weren't found, so the scan is broken", inBridge >= 3);
         assertTrue("the camera commands weren't found, so the scan is broken", inCamera >= 3);
         assertTrue("the theme switch wasn't found, so the scan is broken", inTheme == 1);
+        assertTrue("one Expert preset write, in Controls", inExpert == 1);
     }
 
     /** Every method looked up by name is a read, or one of the three setters inside AptivBridge. */

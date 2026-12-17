@@ -77,3 +77,4 @@ before the session. Controls can be turned off on the Climate tab at any time.
 - Drive tab: fuel card shows litres without the dongle; Gearbox row fills with EST. Compare with Car Scanner or the cluster if it shows one.
 - ESP: Traction off, then All on (All off needs two taps). Check the dash ESP light matches.
 - After the drive: `adb logcat -d | grep "vendor raw"` to get the gearbox / oil / torque bytes and confirm their scaling.
+- Expert Mode: press the console's Expert key, Confirm the car's warning. Drive panel should say "Expert Mode on" and list the three presets as saved in the car. Tap a preset: drive mode, steering and ESP change, and the car's Expert Mode screen shows the same preset picked. ESP buttons only work while Expert Mode is on. "Edit presets in car" opens the car's screen.

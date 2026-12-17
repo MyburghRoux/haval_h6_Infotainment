@@ -223,6 +223,33 @@ public class ControlsTest {
         waitDone(car);
         assertTrue(AptivCarSettingFunction.SENT.contains("setting 52=0"));
         assertEquals(1, car.controls.lastOk);
+        // ESP is an Expert Mode value: refused while Expert Mode is off
+        p.tap(1079, 381);                      // Traction off
+        assertFalse(AptivCarSettingFunction.SENT.toString().contains("setting 213="));
+        assertTrue(car.controls.last, car.controls.last.contains("Expert Mode"));
+        // the console's Expert key turned it on; preset 2 as the car's Expert Mode screen stored it
+        android.content.ContentResolver cr = a.getContentResolver();
+        android.provider.Settings.System.putInt(cr, "def_expert_mode_2_drive_mode", 1);
+        android.provider.Settings.System.putInt(cr, "def_expert_mode_2_steer_mode", 1);
+        android.provider.Settings.System.putInt(cr, "def_expert_mode_2_esp_setting", 1);
+        AptivCarSettingFunction.VALUES.put(Car.F_EXPERT_ON, 1);
+        until = System.currentTimeMillis() + 8000;
+        while (System.currentTimeMillis() < until && (!car.expertOn || car.expertPresets[1][0] != 1)) pump(200);
+        assertTrue(car.expertOn);
+        render(a, "live-drive-settings-expert.png");
+        p.tap(1079, 243);                      // Preset 2
+        waitDone(car);
+        String sent = AptivCarSettingFunction.SENT.toString();
+        assertTrue(sent, sent.contains("setting 212=1") && sent.contains("setting 58=1") && sent.contains("setting 58=3") && sent.contains("setting 213=1"));
+        assertEquals(1, android.provider.Settings.System.getInt(cr, "def_expert_mode_select", 0));
+        // All off takes two taps
+        int n = AptivCarSettingFunction.SENT.size();
+        p.tap(1290, 381);
+        assertEquals(n, AptivCarSettingFunction.SENT.size());
+        p.tap(1290, 381);
+        waitDone(car);
+        assertTrue(AptivCarSettingFunction.SENT.contains("setting 213=2"));
+        AptivCarSettingFunction.VALUES.remove(Car.F_EXPERT_ON);
         // terrain modes live on the Trail tab (this car has no diff locks)
         Page trail = pagesOf(a).get(2);
         a.runOnUiThread(new Runnable() { public void run() {} });

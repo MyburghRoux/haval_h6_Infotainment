@@ -30,6 +30,13 @@ final class Launcher {
         toast("Engineer Mode isn't available on this unit");
     }
 
+    /** The car's own Expert Mode screen, where the three presets are edited. */
+    void openExpert() {
+        if (start(new Intent("com.gwmv3.vehicle.expertmode"))) return;
+        if (start(comp("com.gwmv3.vehicle", "com.gwmv3.vehicle.screen.vehicle.expertmode.ExpertModeActivity"))) return;
+        toast("Expert Mode isn't available on this unit");
+    }
+
     void openDashcam() {
         Intent i = null;
         try { i = a.getPackageManager().getLaunchIntentForPackage("com.gwmv3.dvr"); } catch (Throwable ignore) {}
