@@ -136,7 +136,8 @@ final class TrailPage extends Page {
         float cx = 960, cy = (top + bot) / 2 - 24;
         d.carTop(c, cx, cy, 470, 190, known ? fsh / 100 : Double.NaN, known ? 1 - fsh / 100 : Double.NaN, wheels);
         String[] k = {"FL", "FR", "RL", "RR"};
-        float ww = 470 * 0.13f;
+        float ww = 470 * 0.13f, wh = 190 * 0.17f;
+        double[] spin = car.wheelSpin();
         for (int i = 0; i < 4; i++) {
             float wx = wheels[i * 2], wy = wheels[i * 2 + 1];
             boolean front = i < 2, up = (i % 2) == 0;
@@ -144,12 +145,26 @@ final class TrailPage extends Page {
             dashed(c, d, wx + (front ? ww / 2 : -ww / 2), wy, bx + (front ? 0 : 180), by + 50);
             double pr = car.tyreBar[i];
             boolean warn = !Double.isNaN(pr) && (pr < 1.8 || pr > 3.2);
-            d.rect(c, bx, by, 180, 100, 18, warn ? Pal.WARN_ROW : Pal.CARD2);
-            d.rectS(c, bx, by, 180, 100, 18, 0, warn ? Pal.WARN : Pal.EDGE, 1);
+            // wheel spin (from the ABS wheel speeds): the wheel and its box go red
+            boolean spinning = spin[i] > 0;
+            if (spinning) {
+                d.glow(c, wx, wy, ww * 1.6f, wh * 2.4f, Pal.AMB, 0.9f);
+                d.rectS(c, wx - ww / 2 - 5, wy - wh / 2 - 5, ww + 10, wh + 10, 8, 0, Pal.AMB2, 3);
+            }
+            d.rect(c, bx, by, 180, 100, 18, spinning ? Pal.AMB_FILL : warn ? Pal.WARN_ROW : Pal.CARD2);
+            d.rectS(c, bx, by, 180, 100, 18, 0, spinning ? Pal.AMB : warn ? Pal.WARN : Pal.EDGE, spinning ? 2 : 1);
             d.text(c, bx + 16, by + 30, k[i], 13, Pal.DIM, Draw.MED, Draw.L, 2);
-            d.text(c, bx + 164, by + 30, Double.isNaN(car.tyreC[i]) ? "" : Math.round(car.tyreC[i]) + "°C", 14, Pal.DIM, Draw.MED, Draw.R);
+            if (spinning) d.text(c, bx + 164, by + 30, "SPIN +" + Math.round(spin[i]), 14, Pal.AMB2, Draw.BOLD, Draw.R);
+            else d.text(c, bx + 164, by + 30, Double.isNaN(car.tyreC[i]) ? "" : Math.round(car.tyreC[i]) + "°C", 14, Pal.DIM, Draw.MED, Draw.R);
             float w = d.text(c, bx + 16, by + 78, car.tyreText(i), 42, Double.isNaN(pr) ? (car.tyreRaw(i) ? Pal.DIM : Pal.FAINT) : warn ? Pal.WARN2 : Pal.TEXT, Draw.REG, Draw.L);
             d.text(c, bx + 22 + w, by + 78, car.tyreRaw(i) ? "raw" : "bar", 15, Pal.DIM, Draw.MED, Draw.L);
+        }
+        // wheel grip summary from the four wheel speeds
+        boolean anyW = false; int nSpin = 0;
+        for (int i = 0; i < 4; i++) { anyW |= !Double.isNaN(car.wheelKmh[i]); if (spin[i] > 0) nSpin++; }
+        if (anyW) {
+            String g = nSpin == 0 ? "All four wheels gripping" : nSpin == 1 ? "One wheel spinning" : nSpin + " wheels spinning";
+            d.text(c, 960, bot - 70, g, 17, nSpin > 0 ? Pal.AMB2 : Pal.GREEN, Draw.MED, Draw.C);
         }
         d.text(c, 480, bot - 32, "REAR " + (known ? Math.round(100 - fsh) + "%" : Draw.DASH), 14, Pal.BLUE, Draw.MED, Draw.L, 2);
         d.text(c, 1440, bot - 32, "FRONT " + (known ? Math.round(fsh) + "%" : Draw.DASH), 14, Pal.AMB, Draw.MED, Draw.R, 2);

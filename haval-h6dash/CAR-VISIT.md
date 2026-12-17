@@ -112,3 +112,10 @@ Writes need Controls ON plus Test writes ON (off at every app start), a second t
 - Off-road tab: Record track on a short loop; the arrow should point back to the start and the route draws in the box. Air-down: pick a preset and watch the four tyres; note how long the sensors take to update when parked.
 - Tilt alarm: needs level set (Trail tab). On a known slope, check the amber warning appears 5° before the limit, and red with a beep at the limit. Try lowering the limits to test it on a gentle slope.
 - Puncture watch learns from one cold reading per drive; after three drives over at least two days it starts comparing. Nothing to check yet except "Learning: n of 3".
+
+## Next visit: wheel spin, actual gear, motion-sensor G-meter, fast recording (2026-12-17 evening build)
+- tools/car.sh go installs it. Also pull the track from the drive home (tools/car.sh pull).
+- Wheel positions: Off-road › Trail. Turn the wheel to full lock LEFT and creep forward: the two RIGHT-hand wheels turn faster. With the wheels pointing straight, lift nothing; just check no wheel shows SPIN while driving normally. If Trail ever marks the wrong corner, note which, and swap the abs1/abs2 or left/right order in Car.readDriveline.
+- Gear: Drive tab speed dial shows D1…D7 while driving in D. Check against the cluster if it shows the gear.
+- G-meter: Drive › Performance subtitle should say "head unit motion sensor". Brake firmly from 60 km/h: peak about 0.6–0.9 g. Steady 50 km/h cruise: close to 0.
+- Fast recording: Data › Test bench › "Fast drivetrain recording", 10 minutes of mixed driving with a few hard pull-aways from a stop and one tight turn on gravel if possible. This decodes the AWD coupling (haldex1) and the airbag module's accelerometer (abm2).
