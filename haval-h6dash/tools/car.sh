@@ -164,6 +164,11 @@ cmd_pull() {
   local s; s="$(session)"; mkdir -p "$s/drive" "$s/signals" "$s/apks" "$s/state"
   A pull "/sdcard/Android/data/$PKG/files/drive/." "$s/drive/" >/dev/null 2>&1 && say "drive logs: $(ls "$s/drive" | wc -l | tr -d ' ') file(s)"
   A pull "/sdcard/Android/data/$PKG/files/signals/." "$s/signals/" >/dev/null 2>&1 && say "signal recordings: $(ls "$s/signals" | wc -l | tr -d ' ') file(s)"
+  # Logbook CSV exports and GPX tracks (hold places: car-logs is gitignored), plus the raw stores (root adb).
+  mkdir -p "$s/logbook" "$s/tracks"
+  A pull "/sdcard/Android/data/$PKG/files/logbook/." "$s/logbook/" >/dev/null 2>&1 && say "logbook exports: $(ls "$s/logbook" | wc -l | tr -d ' ') file(s)"
+  A pull "/sdcard/Android/data/$PKG/files/tracks/." "$s/tracks/" >/dev/null 2>&1 && say "tracks: $(ls "$s/tracks" | wc -l | tr -d ' ') file(s)"
+  for f in logbook.json tyres.json; do A shell cat "/data/data/$PKG/files/$f" 2>/dev/null | tr -d '\r' > "$s/state/$f"; [ -s "$s/state/$f" ] || rm -f "$s/state/$f"; done
   for ns in system global secure; do A shell settings list $ns | tr -d '\r' > "$s/state/settings-$ns.txt"; done
   A shell getprop | tr -d '\r' > "$s/state/getprop.txt"
   A shell dumpsys window windows | tr -d '\r' > "$s/state/windows.txt"

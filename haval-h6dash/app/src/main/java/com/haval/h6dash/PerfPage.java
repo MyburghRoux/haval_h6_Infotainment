@@ -28,10 +28,47 @@ final class PerfPage extends Page {
     @Override void draw(Canvas c, Draw d, Car car) {
         float top = 80, bot = 624;
         long now = System.currentTimeMillis();
-        timers(c, d, 1240, top, 640, bot - top, now);
-        peaks(c, d, 648, top, 576, bot - top);
-        engine(c, d, 40, top, 592, bot - top);
+        timers(c, d, 1408, top, 472, bot - top, now);
+        peaks(c, d, 932, top, 460, bot - top);
+        gmeter(c, d, 496, top, 420, bot - top);
+        engine(c, d, 40, top, 440, bot - top);
     }
+
+    /**
+     * G-meter (2026-12-17): the push you feel. Braking moves the dot up (forward), speeding up down,
+     * a right turn pushes it left. Rings at 0.25, 0.5 and 0.75 g; peaks since Reset peaks.
+     */
+    private void gmeter(Canvas c, Draw d, float x, float top, float w, float h) {
+        d.card(c, x, top, w, h, "G-METER", car.demo ? "demo values" : "speed and GPS heading", 0);
+        float cx = x + w / 2, cy = top + 236, R = 160;
+        for (int i = 1; i <= 3; i++) d.ring(c, cx, cy, R * i / 3f, Pal.EDGE, i == 3 ? 2 : 1);
+        d.line(c, cx - R, cy, cx + R, cy, Pal.EDGE, 1);
+        d.line(c, cx, cy - R, cx, cy + R, Pal.EDGE, 1);
+        d.text(c, cx + R * 2 / 3f + 4, cy - 6, "0.5", 12, Pal.FAINT, Draw.MED, Draw.L);
+        d.text(c, cx, cy - R - 8, "BRAKE", 12, Pal.DIM, Draw.MED, Draw.C, 2);
+        d.text(c, cx, cy + R + 20, "ACCEL", 12, Pal.DIM, Draw.MED, Draw.C, 2);
+        double lon = car.gLon, lat = car.gLat;
+        boolean known = !Double.isNaN(lon);
+        if (known) {
+            double la = Double.isNaN(lat) ? 0 : lat;
+            float px = (float) (cx - clampG(la) / 0.75 * R), py = (float) (cy + clampG(lon) / 0.75 * R);
+            d.circle(c, px, py, 16, Pal.AMB_FILL);
+            d.circle(c, px, py, 10, Pal.AMB);
+        }
+        double total = known ? Math.hypot(lon, Double.isNaN(lat) ? 0 : lat) : Double.NaN;
+        d.text(c, x + 24, top + 470, Double.isNaN(total) ? Draw.DASH : String.format(java.util.Locale.US, "%.2f g", total), 34,
+                known ? Pal.TEXT : Pal.FAINT, Draw.REG, Draw.L);
+        d.text(c, x + 24, top + 500, "now", 13, Pal.FAINT, Draw.MED, Draw.L);
+        d.text(c, x + w - 24, top + 412, "PEAK, G", 12, Pal.FAINT, Draw.MED, Draw.R, 2);
+        String[] lab = {"brake", "accel", "left", "right"};
+        for (int i = 0; i < 4; i++) {
+            float tx = x + w - 24, ty = top + 438 + i * 24;
+            d.text(c, tx - 70, ty, lab[i], 14, Pal.DIM, Draw.MED, Draw.R);
+            d.text(c, tx, ty, car.gPeak[i] <= 0 ? Draw.DASH : String.format(java.util.Locale.US, "%.2f", car.gPeak[i]), 16, Pal.TEXT, Draw.MED, Draw.R);
+        }
+    }
+
+    private static double clampG(double g) { return Math.max(-0.75, Math.min(0.75, g)); }
 
     private void timers(Canvas c, Draw d, float x, float top, float w, float h, long now) {
         Sprint s = car.sprint();

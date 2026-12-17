@@ -103,3 +103,12 @@ Writes need Controls ON plus Test writes ON (off at every app start), a second t
 - Record a drive: Test tab, "Record all signals", with the OBD dongle connected, ~15 minutes mixed driving (pull away hard once, some reversing, 4x4 lock if there is one). Pull the file from Android/data/com.haval.h6dash/files/signals/ (tools/car.sh pull does it). This decodes the gearbox (DCT3/5/7), AWD coupling (HALDEX1), ABS and engine frames.
 - Automations (Vehicle tab, "Automatic, once a drive"): turn on Remember drive mode, pick Sport, switch off, start again: does Sport come back? Same for Automatic heating (driver's seat only) with the temperature set above today's outside temperature.
 - Check whether the head unit boots or only wakes at each start (adb logcat -b events | grep boot_progress, or the "auto service: watching the start (boot|screen on)" line). Either works; note which.
+
+## Next visit: logbook, off-road tab, G-meter, start-up card (2026-12-17 build)
+- Start-up card: start the engine with H6 Dash open (or open it within the first minutes while standing). "Ready to go" shows for 12 s; check fuel, outside temperature, service and tyres match the cluster. A tap closes it.
+- Log tab: set the fuel price (R per litre). Drive somewhere and back with H6 Dash closed part of the way: both drives should still appear (the background service now keeps watching while the engine runs). Compare km with the trip meter. Tag one Business, press Export; tools/car.sh pull copies the CSV.
+- Fill up once: a "Fill-ups" line should appear (a rise of 3 L or more while parked).
+- Perf tab G-meter: brake firmly once from 60 km/h; the brake peak should read about 0.6-0.9 g. Turning needs GPS heading, so cornering values only show above 10 km/h.
+- Off-road tab: Record track on a short loop; the arrow should point back to the start and the route draws in the box. Air-down: pick a preset and watch the four tyres; note how long the sensors take to update when parked.
+- Tilt alarm: needs level set (Trail tab). On a known slope, check the amber warning appears 5° before the limit, and red with a beep at the limit. Try lowering the limits to test it on a gentle slope.
+- Puncture watch learns from one cold reading per drive; after three drives over at least two days it starts comparing. Nothing to check yet except "Learning: n of 3".

@@ -25,6 +25,7 @@ public class MainActivity extends Activity implements DashView.Host {
     private TrailPage trail;
     private TrailCamera trailCam;
     private FrameLayout host, root;
+    StartCard startCard;
     private final List<Page> pages = new ArrayList<Page>();
     private int current = -1;
     private float scale = 1, ox, oy;
@@ -75,7 +76,10 @@ public class MainActivity extends Activity implements DashView.Host {
         pages.add(new PerfPage(car, new Runnable() { public void run() { askResetBest(); } }));
         // Windows, roof, comfort switches and warning lights (2026-12-17); last, so the other tabs keep their places.
         pages.add(new CabinPage(car));
-        // Every car function with live values and decoded buttons (2026-12-17); after Cabin, for the same reason.
+        // Air-down helper, track, tilt alarm, puncture watch; then the logbook and fuel costs (2026-12-17).
+        pages.add(new OffRoadPage(this, car));
+        pages.add(new LogPage(this, car));
+        // Every car function with live values and decoded buttons (2026-12-17); last.
         pages.add(new TestPage(this, car));
 
         root = new FrameLayout(this);
@@ -90,6 +94,8 @@ public class MainActivity extends Activity implements DashView.Host {
         root.addView(dash, new FrameLayout.LayoutParams(FrameLayout.LayoutParams.MATCH_PARENT, FrameLayout.LayoutParams.MATCH_PARENT));
         host = new FrameLayout(this);
         root.addView(host, new FrameLayout.LayoutParams(0, 0));
+        startCard = new StartCard(this, car);   // on top of every tab for a few seconds after the engine starts
+        root.addView(startCard, new FrameLayout.LayoutParams(FrameLayout.LayoutParams.MATCH_PARENT, FrameLayout.LayoutParams.MATCH_PARENT));
         // The GWM system UI has an 80 px status bar on top and a 100 px rail on the left.
         // We ask for full screen; if the unit keeps its bars anyway, they report insets
         // here and the dashboard shrinks to the space left instead of drawing under them.

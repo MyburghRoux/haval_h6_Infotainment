@@ -1,0 +1,256 @@
+package com.haval.h6dash;
+
+import android.content.Context;
+import android.content.SharedPreferences;
+import android.util.Log;
+
+import org.json.JSONArray;
+import org.json.JSONObject;
+
+import java.io.File;
+import java.io.FileOutputStream;
+import java.io.OutputStreamWriter;
+import java.io.Writer;
+import java.text.SimpleDateFormat;
+import java.util.ArrayList;
+import java.util.Calendar;
+import java.util.Date;
+import java.util.List;
+import java.util.Locale;
+
+/**
+ * Logbook and fuel costs (driver's ask, 2026-12-17).
+ *
+ * A drive runs from engine on to engine off (off for 60 s, so a stall or a quick restart stays one
+ * drive). Each records start and end time, distance (from the car's speed), fuel used (drops in the
+ * tank's litres), where it started and ended (GPS, rounded to about 100 m) and a business/private
+ * tag for a tax logbook. A rise of 3 L or more while standing is a refuel. Cost = litres x the price
+ * per litre the driver enters. One per process: the screen's car and the background service's car
+ * both feed it, and it does its own timing, so a drive is never counted twice.
+ *
+ * Stored in the app's private files (logbook.json); "Export" writes a CSV for SARS-style logbooks.
+ */
+final class Logbook {
+    static final long OFF_MS = 60000, SAVE_MS = 30000;
+    static final double MIN_KM = 0.2, REFUEL_L = 3;
+    static final int MAX_DRIVES = 2000;
+    static final String K_PRICE = "fuel.price";
+
+    static final class Drive {
+        long start, end;
+        double km, litres = 0, maxKmh;
+        double lat0 = Double.NaN, lon0 = Double.NaN, lat1 = Double.NaN, lon1 = Double.NaN;
+        boolean business, open;
+        double price;   // per litre when driven; 0 = not set
+
+        double cost() { return price > 0 ? litres * price : Double.NaN; }
+        double per100() { return km >= 5 && litres >= 0.3 ? litres / km * 100 : Double.NaN; }
+        long minutes() { return Math.max(0, (end - start) / 60000); }
+
+        JSONObject json() throws Exception {
+            JSONObject o = new JSONObject();
+            o.put("s", start).put("e", end).put("km", r3(km)).put("l", r3(litres)).put("max", Math.round(maxKmh))
+             .put("b", business).put("open", open).put("p", price);
+            if (!Double.isNaN(lat0)) o.put("la0", lat0).put("lo0", lon0);
+            if (!Double.isNaN(lat1)) o.put("la1", lat1).put("lo1", lon1);
+            return o;
+        }
+        static Drive of(JSONObject o) {
+            Drive d = new Drive();
+            d.start = o.optLong("s"); d.end = o.optLong("e"); d.km = o.optDouble("km", 0); d.litres = o.optDouble("l", 0);
+            d.maxKmh = o.optDouble("max", 0); d.business = o.optBoolean("b"); d.open = o.optBoolean("open"); d.price = o.optDouble("p", 0);
+            d.lat0 = o.optDouble("la0", Double.NaN); d.lon0 = o.optDouble("lo0", Double.NaN);
+            d.lat1 = o.optDouble("la1", Double.NaN); d.lon1 = o.optDouble("lo1", Double.NaN);
+            return d;
+        }
+    }
+
+    static final class Refuel {
+        long at; double litres, price;
+        double cost() { return price > 0 ? litres * price : Double.NaN; }
+    }
+
+    private static Logbook instance;
+    static synchronized Logbook get(Context c) {
+        if (instance == null) instance = new Logbook(c.getApplicationContext());
+        return instance;
+    }
+    /** For tests: start from an empty book in the given folder. */
+    static synchronized Logbook fresh(Context c, File dir) { instance = new Logbook(c.getApplicationContext(), dir); return instance; }
+
+    private final Context ctx;
+    private final File file;
+    final List<Drive> drives = new ArrayList<Drive>();
+    final List<Refuel> refuels = new ArrayList<Refuel>();
+    private Drive cur;
+    private long lastStep, lastOn, lastSave;
+    private double lastFuelL = Double.NaN, standFuelL = Double.NaN;
+
+    private Logbook(Context c) { this(c, c.getFilesDir()); }
+    private Logbook(Context c, File dir) {
+        ctx = c;
+        file = new File(dir, "logbook.json");
+        load();
+    }
+
+    SharedPreferences prefs() { return ctx.getSharedPreferences("h6dash", Context.MODE_PRIVATE); }
+    double price() { return prefs().getFloat(K_PRICE, 0f); }
+    void setPrice(double p) { prefs().edit().putFloat(K_PRICE, (float) Math.max(0, Math.min(100, p))).apply(); }
+
+    /** Once a second or so from a car's poll loop. */
+    synchronized void step(Car c, long now) {
+        if (c.demo || now - lastStep < 900) return;
+        double dt = lastStep == 0 ? 0 : Math.min(5, (now - lastStep) / 1000.0);
+        lastStep = now;
+        boolean on = Auto.running(c);
+        double v = c.speedKmh, fuel = c.fuelL;
+        if (on) {
+            lastOn = now;
+            if (cur == null) {
+                // carry on a drive that was cut off (app closed) less than OFF_MS ago
+                Drive last = drives.isEmpty() ? null : drives.get(drives.size() - 1);
+                if (last != null && last.open && now - last.end < OFF_MS) cur = last;
+                else {
+                    cur = new Drive(); cur.start = now; cur.open = true; cur.price = price();
+                    drives.add(cur);
+                    while (drives.size() > MAX_DRIVES) drives.remove(0);
+                    Log.i(Pal.TAG, "logbook: drive started");
+                }
+            }
+            cur.end = now;
+            if (Double.isNaN(cur.lat0) && fixFresh(c, now)) { cur.lat0 = round(c.lat); cur.lon0 = round(c.lon); }
+            if (fixFresh(c, now)) { cur.lat1 = round(c.lat); cur.lon1 = round(c.lon); }
+            if (!Double.isNaN(v)) { cur.km += v * dt / 3600.0; cur.maxKmh = Math.max(cur.maxKmh, v); }
+            if (!Double.isNaN(fuel) && !Double.isNaN(lastFuelL)) {
+                double drop = lastFuelL - fuel;
+                if (drop > 0 && drop < 2) cur.litres += drop;   // bigger jumps are gauge noise or a refuel
+            }
+        } else if (cur != null && now - lastOn > OFF_MS) {
+            finish(now);
+        }
+        // refuel: litres up by REFUEL_L or more while standing still (gauge settles over a minute or two)
+        boolean standing = Double.isNaN(v) || v < 1;
+        if (!Double.isNaN(fuel)) {
+            if (!standing) standFuelL = Double.NaN;
+            else if (Double.isNaN(standFuelL) || fuel < standFuelL) standFuelL = fuel;
+            else if (fuel - standFuelL >= REFUEL_L) {
+                Refuel r = new Refuel(); r.at = now; r.litres = fuel - standFuelL; r.price = price();
+                refuels.add(r);
+                Log.i(Pal.TAG, String.format(Locale.US, "logbook: refuel %.1f L", r.litres));
+                standFuelL = fuel;
+                save();
+            }
+            lastFuelL = fuel;
+        }
+        if (now - lastSave > SAVE_MS) save();
+    }
+
+    private void finish(long now) {
+        Drive d = cur;
+        cur = null;
+        d.open = false;
+        if (d.km < MIN_KM) { drives.remove(d); Log.i(Pal.TAG, "logbook: too short, not kept"); }
+        else Log.i(Pal.TAG, String.format(Locale.US, "logbook: drive %.1f km, %.2f L, %d min", d.km, d.litres, d.minutes()));
+        save();
+    }
+
+    static boolean fixFresh(Car c, long now) { return !Double.isNaN(c.lat) && now - c.fixAt < 10000; }
+    /** About 100 m: enough for a logbook, no more. */
+    static double round(double deg) { return Math.round(deg * 1000) / 1000.0; }
+    static double r3(double v) { return Math.round(v * 1000) / 1000.0; }
+
+    synchronized void tag(Drive d, boolean business) { d.business = business; save(); }
+
+    synchronized List<Drive> drivesNewestFirst() {
+        List<Drive> out = new ArrayList<Drive>(drives);
+        java.util.Collections.reverse(out);
+        return out;
+    }
+
+    // ------------------------------------------------------------------ summaries
+    static final class Sum { double km, litres, cost; int drives; boolean costKnown = true; }
+
+    synchronized Sum since(long t) {
+        Sum s = new Sum();
+        for (Drive d : drives) {
+            if (d.start < t) continue;
+            s.drives++; s.km += d.km; s.litres += d.litres;
+            double c = d.cost();
+            if (Double.isNaN(c)) { if (d.litres > 0.05) s.costKnown = false; } else s.cost += c;
+        }
+        return s;
+    }
+
+    static long startOfWeek(long now) {
+        Calendar c = Calendar.getInstance(); c.setTimeInMillis(now);
+        c.set(Calendar.HOUR_OF_DAY, 0); c.set(Calendar.MINUTE, 0); c.set(Calendar.SECOND, 0); c.set(Calendar.MILLISECOND, 0);
+        int dow = c.get(Calendar.DAY_OF_WEEK);   // Sunday 1
+        c.add(Calendar.DAY_OF_MONTH, -((dow + 5) % 7));   // back to Monday
+        return c.getTimeInMillis();
+    }
+    static long startOfMonth(long now) {
+        Calendar c = Calendar.getInstance(); c.setTimeInMillis(now);
+        c.set(Calendar.DAY_OF_MONTH, 1); c.set(Calendar.HOUR_OF_DAY, 0); c.set(Calendar.MINUTE, 0); c.set(Calendar.SECOND, 0); c.set(Calendar.MILLISECOND, 0);
+        return c.getTimeInMillis();
+    }
+
+    // ------------------------------------------------------------------ storage
+    private void load() {
+        try {
+            if (!file.exists()) return;
+            byte[] b = new byte[(int) file.length()];
+            java.io.FileInputStream in = new java.io.FileInputStream(file);
+            try { int n = 0; while (n < b.length) { int k = in.read(b, n, b.length - n); if (k < 0) break; n += k; } } finally { in.close(); }
+            JSONObject o = new JSONObject(new String(b, "UTF-8"));
+            JSONArray a = o.optJSONArray("drives");
+            for (int i = 0; a != null && i < a.length(); i++) drives.add(Drive.of(a.getJSONObject(i)));
+            JSONArray r = o.optJSONArray("refuels");
+            for (int i = 0; r != null && i < r.length(); i++) {
+                JSONObject x = r.getJSONObject(i);
+                Refuel f = new Refuel(); f.at = x.optLong("at"); f.litres = x.optDouble("l", 0); f.price = x.optDouble("p", 0);
+                refuels.add(f);
+            }
+        } catch (Throwable t) { Log.w(Pal.TAG, "logbook: load " + t); }
+    }
+
+    synchronized void save() {
+        lastSave = System.currentTimeMillis();
+        try {
+            JSONObject o = new JSONObject();
+            JSONArray a = new JSONArray();
+            for (Drive d : drives) a.put(d.json());
+            JSONArray r = new JSONArray();
+            for (Refuel f : refuels) r.put(new JSONObject().put("at", f.at).put("l", r3(f.litres)).put("p", f.price));
+            o.put("drives", a).put("refuels", r);
+            File tmp = new File(file.getPath() + ".tmp");
+            FileOutputStream out = new FileOutputStream(tmp);
+            try { out.write(o.toString().getBytes("UTF-8")); out.getFD().sync(); } finally { out.close(); }
+            if (!tmp.renameTo(file)) Log.w(Pal.TAG, "logbook: rename failed");
+        } catch (Throwable t) { Log.w(Pal.TAG, "logbook: save " + t); }
+    }
+
+    /** CSV for a tax logbook, in the app's files folder (tools/car.sh pull fetches it). Returns the file. */
+    synchronized File export() throws Exception {
+        File base = null;
+        try { base = ctx.getExternalFilesDir(null); } catch (Throwable ignore) {}
+        if (base == null) base = ctx.getFilesDir();
+        File dir = new File(base, "logbook");
+        dir.mkdirs();
+        SimpleDateFormat day = new SimpleDateFormat("yyyy-MM-dd", Locale.US), hm = new SimpleDateFormat("HH:mm", Locale.US);
+        File f = new File(dir, "logbook-" + new SimpleDateFormat("yyyyMMdd-HHmm", Locale.US).format(new Date()) + ".csv");
+        Writer w = new OutputStreamWriter(new FileOutputStream(f), "UTF-8");
+        try {
+            w.write("date,start,end,minutes,km,litres,price_per_litre,cost,purpose,start_lat,start_lon,end_lat,end_lon\n");
+            for (Drive d : drives) {
+                w.write(day.format(new Date(d.start)) + "," + hm.format(new Date(d.start)) + "," + hm.format(new Date(d.end)) + ","
+                        + d.minutes() + "," + String.format(Locale.US, "%.1f,%.2f,%.2f,", d.km, d.litres, d.price)
+                        + (Double.isNaN(d.cost()) ? "" : String.format(Locale.US, "%.2f", d.cost())) + ","
+                        + (d.business ? "business" : "private") + "," + num(d.lat0) + "," + num(d.lon0) + "," + num(d.lat1) + "," + num(d.lon1) + "\n");
+            }
+        } finally { w.close(); }
+        Log.i(Pal.TAG, "logbook: exported " + drives.size() + " drives to " + f);
+        return f;
+    }
+
+    private static String num(double v) { return Double.isNaN(v) ? "" : String.format(Locale.US, "%.3f", v); }
+}
