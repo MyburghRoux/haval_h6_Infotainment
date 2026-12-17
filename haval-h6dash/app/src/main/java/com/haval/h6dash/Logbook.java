@@ -84,7 +84,7 @@ final class Logbook {
     final List<Refuel> refuels = new ArrayList<Refuel>();
     private Drive cur;
     private long lastStep, lastOn, lastSave;
-    private double lastFuelL = Double.NaN, standFuelL = Double.NaN;
+    private double lastFuelL = Double.NaN, standFuelL = Double.NaN, lowFuelL = Double.NaN;
 
     private Logbook(Context c) { this(c, c.getFilesDir()); }
     private Logbook(Context c, File dir) {
@@ -103,7 +103,7 @@ final class Logbook {
         double dt = lastStep == 0 ? 0 : Math.min(5, (now - lastStep) / 1000.0);
         lastStep = now;
         boolean on = Auto.running(c);
-        double v = c.speedKmh, fuel = c.fuelL;
+        double v = c.speedKmh, fuel = c.fuelLSmooth;   // smoothed: see Car.smoothFuel
         if (on) {
             lastOn = now;
             if (cur == null) {
@@ -111,7 +111,7 @@ final class Logbook {
                 Drive last = drives.isEmpty() ? null : drives.get(drives.size() - 1);
                 if (last != null && last.open && now - last.end < OFF_MS) cur = last;
                 else {
-                    cur = new Drive(); cur.start = now; cur.open = true; cur.price = price();
+                    cur = new Drive(); cur.start = now; cur.open = true; cur.price = price(); lowFuelL = Double.NaN;
                     drives.add(cur);
                     while (drives.size() > MAX_DRIVES) drives.remove(0);
                     Log.i(Pal.TAG, "logbook: drive started");
@@ -121,9 +121,14 @@ final class Logbook {
             if (Double.isNaN(cur.lat0) && fixFresh(c, now)) { cur.lat0 = round(c.lat); cur.lon0 = round(c.lon); }
             if (fixFresh(c, now)) { cur.lat1 = round(c.lat); cur.lon1 = round(c.lon); }
             if (!Double.isNaN(v)) { cur.km += v * dt / 3600.0; cur.maxKmh = Math.max(cur.maxKmh, v); }
-            if (!Double.isNaN(fuel) && !Double.isNaN(lastFuelL)) {
-                double drop = lastFuelL - fuel;
-                if (drop > 0 && drop < 2) cur.litres += drop;   // bigger jumps are gauge noise or a refuel
+            // Only new lows count: the smoothed level still ripples a little, and slosh back up isn't fuel.
+            if (!Double.isNaN(fuel)) {
+                if (Double.isNaN(lowFuelL) || fuel > lowFuelL + REFUEL_L) lowFuelL = fuel;   // start, or a fill-up
+                else if (fuel < lowFuelL) {
+                    double drop = lowFuelL - fuel;
+                    if (drop < 2) cur.litres += drop;   // bigger jumps are gauge noise
+                    lowFuelL = fuel;
+                }
             }
         } else if (cur != null && now - lastOn > OFF_MS) {
             finish(now);
@@ -149,6 +154,7 @@ final class Logbook {
         Drive d = cur;
         cur = null;
         d.open = false;
+        lowFuelL = Double.NaN;
         if (d.km < MIN_KM) { drives.remove(d); Log.i(Pal.TAG, "logbook: too short, not kept"); }
         else Log.i(Pal.TAG, String.format(Locale.US, "logbook: drive %.1f km, %.2f L, %d min", d.km, d.litres, d.minutes()));
         save();

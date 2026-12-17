@@ -122,10 +122,12 @@ final class OffRoadPage extends Page {
             double v = car.tyreBar[i];
             int n = need(v, t);
             boolean ok = !Double.isNaN(v) && n == 0;
-            // Off target (still airing down or pumping up): flashes red. On target: solid green.
+            // Off target: red. While standing (when you air down or pump up) it flashes; driving, it
+            // stays steady so the page isn't flashing on every drive. On target: solid green.
             boolean off = !Double.isNaN(v) && n != 0;
-            boolean flash = off && (System.currentTimeMillis() / 500) % 2 == 0;
-            blinking |= off;
+            boolean standing = Double.isNaN(car.speedKmh) || car.speedKmh < 3;
+            boolean flash = off && standing && (System.currentTimeMillis() / 500) % 2 == 0;
+            blinking |= off && standing;
             d.rect(c, cx, cy, cw, 120, 14, ok ? Pal.OK_FILL : flash ? Pal.HOT_ROW : Pal.CARD2);
             d.rectS(c, cx, cy, cw, 120, 14, 0, ok ? Pal.GREEN : off ? (flash ? Pal.AMB : Pal.AMB_LO) : Pal.EDGE, ok || off ? 2.5f : 1);
             d.text(c, cx + 16, cy + 28, nm[i], 13, Pal.DIM, Draw.MED, Draw.L, 2);

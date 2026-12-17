@@ -59,6 +59,23 @@ public class FeaturesTest {
         assertEquals(0, w.samplesSinceSet());
     }
 
+    /** Fuel slosh (2026-12-17: a 6 km drive logged 3 L): counted from the smoothed level, it's the real use. */
+    @Test public void fuelSloshIsNotCounted() {
+        double k = 1 - Math.exp(-1 / Car.FUEL_TAU_MOVING_S);
+        double smooth = Double.NaN, lastS = Double.NaN, lastR = Double.NaN, usedSmooth = 0, usedRaw = 0;
+        for (int t = 0; t <= 600; t++) {                       // 10 minutes, one reading a second
+            double real = 16 - 0.6 * t / 600.0;                 // 0.6 L really used
+            double raw = real + 1.5 * Math.sin(t / 4.0);        // the sender swinging +-1.5 L
+            smooth = Car.ema(smooth, raw, k);
+            if (Double.isNaN(lastS)) lastS = smooth;                   // the logbook's way: only new lows count
+            else if (smooth < lastS) { if (lastS - smooth < 2) usedSmooth += lastS - smooth; lastS = smooth; }
+            if (!Double.isNaN(lastR)) { double d = lastR - raw; if (d > 0 && d < 2) usedRaw += d; }
+            lastR = raw;
+        }
+        assertTrue("raw counting runs away: " + usedRaw, usedRaw > 20);
+        assertEquals("smoothed is close to the 0.6 L used", 0.6, usedSmooth, 0.25);
+    }
+
     @Test public void pressureAt20Degrees() {
         assertEquals(2.4, TyreWatch.at20(2.4, 20), 1e-9);
         assertTrue("hot tyre reads high, brought down", TyreWatch.at20(2.6, 50) < 2.4);

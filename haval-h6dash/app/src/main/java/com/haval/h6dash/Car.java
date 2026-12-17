@@ -454,10 +454,33 @@ final class Car {
         lastTripSave = System.currentTimeMillis();
     }
 
+    // Fuel used, for trips and the logbook (2026-12-17): the tank sender swings with the fuel sloshing
+    // (a 6 km drive read 3 L). Counting every drop counted the slosh again and again, so usage is
+    // counted from the level smoothed over about two minutes while moving (20 s while standing, so a
+    // fill-up still shows soon). Refuels are still spotted from the raw level.
+    static final double FUEL_TAU_MOVING_S = 120, FUEL_TAU_STANDING_S = 20;
+    volatile double fuelPctSmooth = Double.NaN, fuelLSmooth = Double.NaN;
+    private long fuelSmoothAt;
+
+    void smoothFuel(long now) {
+        if (now - fuelSmoothAt < 500) return;
+        double dt = fuelSmoothAt == 0 ? 0 : Math.min(10, (now - fuelSmoothAt) / 1000.0);
+        fuelSmoothAt = now;
+        boolean moving = !Double.isNaN(speedKmh) && speedKmh > 3;
+        double k = 1 - Math.exp(-dt / (moving ? FUEL_TAU_MOVING_S : FUEL_TAU_STANDING_S));
+        fuelPctSmooth = ema(fuelPctSmooth, fuelPct, k);
+        fuelLSmooth = ema(fuelLSmooth, fuelL, k);
+    }
+    static double ema(double cur, double v, double k) {
+        if (Double.isNaN(v)) return cur;
+        return Double.isNaN(cur) ? v : cur + k * (v - cur);
+    }
+
     /** Once a second with live data. */
     void stepTrips(long now) {
         if (quiet) return;
-        double odo = odoKm, fuel = fuelPct, sp = speedKmh;
+        smoothFuel(now);
+        double odo = odoKm, fuel = fuelPctSmooth, sp = speedKmh;
         boolean haveAny = !Double.isNaN(odo) || !Double.isNaN(sp);
         if (!haveAny) return;
         Trip drive = trips[TRIP_DRIVE], tank = trips[TRIP_TANK], a = trips[TRIP_A];
@@ -467,8 +490,9 @@ final class Car {
         if (lastTripStep == 0 && (drive.startedAt == 0 || now - drive.updatedAt > 30 * 60000L || now < drive.updatedAt)) drive.reset(now, odo, fuel);
         else if (ignOn && ignWasOff) drive.reset(now, odo, fuel);
         if (tank.startedAt == 0) tank.reset(now, odo, fuel);
-        else if (!Double.isNaN(fuel) && !Double.isNaN(tank.lastFuel) && fuel - tank.lastFuel >= 8 && (Double.isNaN(sp) || sp < 3)) {
-            tank.reset(now, odo, fuel);
+        else if (!Double.isNaN(fuelPct) && !Double.isNaN(tank.lastFuel) && fuelPct - tank.lastFuel >= 8 && (Double.isNaN(sp) || sp < 3)) {
+            tank.reset(now, odo, fuelPct);
+            fuelPctSmooth = fuelPct; fuel = fuelPct;   // start the smoothing again from the full tank
             Log.i(Pal.TAG, "trip: refuel seen, " + Math.round(fuel) + "% now");
         }
         if (a.startedAt == 0) a.reset(now, odo, fuel);
@@ -690,6 +714,7 @@ final class Car {
             if (on && !engineWasOn && !demo && (Double.isNaN(speedKmh) || speedKmh < 3)) engineOnAt = nowT;
             engineWasOn = on;
             // logbook and fuel costs, slow-puncture watch, track recorder (2026-12-17)
+            smoothFuel(nowT);
             try { Logbook.get(ctx).step(this, nowT); } catch (Throwable t) { Log.w(Pal.TAG, "logbook: " + t); }
             try { TyreWatch.get(ctx).step(this, nowT); } catch (Throwable t) { Log.w(Pal.TAG, "tyres: " + t); }
             try { TrackRecorder.get(ctx).step(this, nowT); } catch (Throwable t) { Log.w(Pal.TAG, "track: " + t); }
@@ -1141,7 +1166,8 @@ final class Car {
     boolean climateSidesSwapped() { return prefs.getBoolean("climate.swap", false); }
     void setClimateSidesSwapped(boolean on) { prefs.edit().putBoolean("climate.swap", on).apply(); }
 
-    String userModeName(int m) { return m < 0 || m >= 0xFF ? null : prefs.getString("mode.name." + m, null); }
+    /** The driver's name for a mode the app doesn't know (a stored name for a known mode is ignored). */
+    String userModeName(int m) { return m < 0 || m >= 0xFF || builtInModeName(m) != null ? null : prefs.getString("mode.name." + m, null); }
     void setModeName(int m, String name) {
         if (m < 0) return;
         if (name == null) prefs.edit().remove("mode.name." + m).apply();

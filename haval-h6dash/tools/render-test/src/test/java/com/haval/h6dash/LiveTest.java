@@ -332,33 +332,45 @@ public class LiveTest {
         CarPropertyManager.put(Car.P_SPEED, 0, (float) (0 / Car.CAN_STEP_KMH));
         pump(800);
         assertFalse(car.moving());
+        // a mode the app knows (1 is Sport) can't be renamed: that's how Eco once showed as "Off-road"
         a.onModeChip(1);
+        pump(300);
+        assertNull("no naming for a known mode", org.robolectric.shadows.ShadowAlertDialog.getLatestAlertDialog());
+        car.prefs.edit().putString("mode.name.1", "Off-road").commit();
+        assertEquals("a stored name for a known mode is ignored", "SPORT", car.modeName(1));
+        // a mode the app doesn't know: the list opens
+        AptivCarSettingFunction.VALUES.put(Car.F_DRIVE_MODE, 3);
+        for (int k = 0; k < 30 && car.driveMode != 3; k++) pump(200);
+        assertEquals(3, car.driveMode);
+        assertEquals("Mode 3", car.modeName(3));
+        a.onModeChip(3);
         pump(300);
         android.app.AlertDialog d = (android.app.AlertDialog) org.robolectric.shadows.ShadowAlertDialog.getLatestAlertDialog();
         org.junit.Assert.assertNotNull(d);
         CharSequence title = ((org.robolectric.shadows.ShadowAlertDialog) org.robolectric.shadow.api.Shadow.extract(d)).getTitle();
-        assertTrue(String.valueOf(title), String.valueOf(title).contains("On other H6s, 1 is sport."));
+        assertTrue(String.valueOf(title), String.valueOf(title).contains("mode 3"));
         android.widget.ListView lv = d.getListView();
         lv.performItemClick(lv.getAdapter().getView(2, null, lv), 2, 2);   // "Sport"
         pump(300);
-        assertEquals("Sport", car.modeName(1));
+        assertEquals("Sport", car.modeName(3));
         assertEquals("SNOW", car.modeName(2));      // unnamed: the car's own name
         // the Vehicle tab's Driving mode row uses the name too
         a.onTab(4);
         View root = a.getWindow().getDecorView();
         View hit = null;
-        for (int k = 0; k < 30 && hit == null; k++) { pump(200); hit = findView(root, "Sport (1)"); }
+        for (int k = 0; k < 30 && hit == null; k++) { pump(200); hit = findView(root, "Sport (3)"); }
         assertNotNull("Vehicle tab shows the named mode", hit);
         a.onTab(0);
         // the last row clears it again
-        a.onModeChip(1);
+        a.onModeChip(3);
         pump(300);
         d = (android.app.AlertDialog) org.robolectric.shadows.ShadowAlertDialog.getLatestAlertDialog();
         lv = d.getListView();
         int last = lv.getAdapter().getCount() - 1;
         lv.performItemClick(lv.getAdapter().getView(last, null, lv), last, last);
         pump(300);
-        assertEquals("SPORT", car.modeName(1));   // no name of the driver's: the car's own
+        assertEquals("Mode 3", car.modeName(3));
+        AptivCarSettingFunction.VALUES.put(Car.F_DRIVE_MODE, 1);
         ac.pause().stop().destroy();
     }
 

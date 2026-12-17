@@ -142,7 +142,7 @@ final class DashView extends View {
         c.restore();
     }
 
-    private float modeX0 = -1, modeX1 = -1, hbX0 = -1, hbX1 = -1, clockX1 = -1;
+    private float modeX0 = -1, modeX1 = -1, hbX0 = -1, hbX1 = -1, clockX1 = -1, bannerX1 = -1;
     private int modeShown = -1;
 
     // ------------------------------------------------------------------ header
@@ -216,6 +216,7 @@ final class DashView extends View {
                 hbX0 = bx; hbX1 = bx + w;
             }
         }
+        bannerX1 = car.tiltAlarm > 0 ? bannerEnd - 16 : -1;
         tiltBanner(c, bannerEnd - 16);
     }
 
@@ -328,6 +329,7 @@ final class DashView extends View {
         }
         if (y <= Pal.HEAD) {
             for (int m = 0; m < subRects.length; m++) if (subRects[m].contains(x, y)) { host.onTab(subPage[m]); return; }
+            if (bannerX1 > 0 && x >= 300 && x <= bannerX1) return;   // the tilt warning covers what's under it
             if (hbX0 >= 0 && x >= hbX0 - 10 && x <= hbX1 + 10) { pages.get(current).headerTap(); invalidate(); return; }
             if (modeX0 >= 0 && x >= modeX0 - 8 && x <= modeX1 + 8) { host.onModeChip(modeShown); return; }   // name this drive mode
             if (x >= 16 && x <= clockX1) { host.onClock(); return; }   // the clock: day / night look

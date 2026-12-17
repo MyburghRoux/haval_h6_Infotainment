@@ -166,7 +166,7 @@ final class DrivePage extends Page {
         d.rect(c, bx, by, bw, 10, 5, Pal.TRACK);
         if (cp > 0) d.rect(c, bx, by, Math.max(10, (float) (bw * cp / 100)), 10, 5, Pal.BLUE);
         d.text(c, bx, by + 34, cp < 1 ? "front-wheel drive now" : "rear axle engaged", 15, Pal.DIM, Draw.MED, Draw.L);
-        d.text(c, bx + bw, by + 34, "100% = hardest seen", 15, Pal.DIM, Draw.MED, Draw.R);
+        d.text(c, bx + bw, by + 34, "of the coupling's full range", 15, Pal.DIM, Draw.MED, Draw.R);
     }
 
     private void split(Canvas c, Draw d, float top) {
