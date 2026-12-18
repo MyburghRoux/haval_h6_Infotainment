@@ -49,6 +49,8 @@ public class InsetsTest {
 
         Constructor<WindowInsets> k = WindowInsets.class.getDeclaredConstructor(Rect.class);
         k.setAccessible(true);
+        // the unit kept its bars: not full screen (in full screen the H6 still reports its hidden rail, ignored)
+        a.getWindow().getDecorView().setSystemUiVisibility(0);
         root.dispatchApplyWindowInsets(k.newInstance(new Rect(100, 80, 0, 0)));
         layout(a.getWindow().getDecorView());
         ShadowLooper.idleMainLooper(100, java.util.concurrent.TimeUnit.MILLISECONDS);

@@ -226,15 +226,15 @@ public class SprintTest {
         // reset best times: not while moving; parked, it asks first
         a.askResetBest();
         pump(200);
-        assertNull("no dialog while moving", org.robolectric.shadows.ShadowAlertDialog.getLatestAlertDialog());
+        assertNull("no dialog while moving", Dlg.latest());
         CarPropertyManager.put(Car.P_SPEED, 0, 0f);
         pump(800);
         a.askResetBest();
         pump(200);
-        android.app.AlertDialog d = (android.app.AlertDialog) org.robolectric.shadows.ShadowAlertDialog.getLatestAlertDialog();
+        android.app.Dialog d = Dlg.latest();
         assertNotNull(d);
         assertFalse("still there until confirmed", Double.isNaN(car.sprint.best[Sprint.E_0_100]));
-        d.getButton(android.content.DialogInterface.BUTTON_POSITIVE).performClick();
+        assertTrue(Dlg.positive(d));
         pump(200);
         assertTrue(Double.isNaN(car.sprint.best[Sprint.E_0_100]));
         assertTrue(Double.isNaN(car.prefs.getFloat("sprint.1.best", Float.NaN)));
@@ -244,7 +244,7 @@ public class SprintTest {
         Field pf = MainActivity.class.getDeclaredField("pages"); pf.setAccessible(true);
         for (Object p : (java.util.List<?>) pf.get(a)) if (p instanceof PerfPage) perf = (PerfPage) p;
         assertNotNull(perf);
-        assertTrue(perf.tap(1162, 704));
+        assertTrue(perf.tap(1162, 560));
         for (int w = 0; w < 15 && Double.isNaN(car.peaks.max[0]); w++) pump(200);   // the next car reading refills it
         assertEquals("peaks start again from what the car shows now", 0, car.peaks.max[0], 0.5);
         ac.pause().stop().destroy();
@@ -262,7 +262,7 @@ public class SprintTest {
         assertFalse(Double.isNaN(car.engLoad));
         a.askResetBest();   // does nothing in demo
         pump(200);
-        assertNull(org.robolectric.shadows.ShadowAlertDialog.getLatestAlertDialog());
+        assertNull(Dlg.latest());
         ac.pause().stop().destroy();
     }
 }

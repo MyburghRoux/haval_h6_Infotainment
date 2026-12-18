@@ -44,6 +44,8 @@ final class Car {
     // ---- vendor function ids (AptivCarSettingFunction, read) ----
     static final int F_TQ_FRONT = 193, F_TQ_REAR = 194, F_DIFF_FRONT = 191, F_DIFF_MID = 188, F_DIFF_REAR = 190;
     static final int F_BARO = 186, F_SOC = 225, F_DRIVE_MODE = 57, F_RE300_MODE = 294;
+    /** 12 V battery: health % (226) and volts x10 (227), the car's battery sensor. */
+    static final int F_BATT_SOH = 226, F_BATT_V = 227;
     // From the car's own drive settings screen (com.gwmv3.vehicle DrivingPresenter, 2026-12-16).
     static final int F_STOP_START = 52, F_STEERING = 58;
     /** This H6 (drive mode option 8): the car's mode numbers and names, in the car's screen order. */
@@ -59,7 +61,7 @@ final class Car {
     static final String[] ESP_NAMES = { "All on", "Traction off", "All off" };
     /**
      * Expert Mode (decoded 2026-12-17 from com.gwmv3.vehicle ExpertModeActivity and systemui Vehicle):
-     * the console's Expert key and the car's own warning turn it on (210 = 1); only then do the
+     * the car's own Expert mode screen, after its warning, turns it on (210 = 1); only then do the
      * expert drive mode (212), steering (58) and ESP (213) take. The three presets live in
      * Settings.System, written by the car's Expert Mode screen; def_expert_mode_select is the one in use.
      */
@@ -127,6 +129,16 @@ final class Car {
     volatile double speedRaw = Double.NaN, speedDisplayRaw = Double.NaN;
     volatile int airflow = -1;
     volatile double frontTq = Double.NaN, rearTq = Double.NaN, baroKpa = Double.NaN, soc = Double.NaN;
+    /** Media volume (the car's knob volume) and its top, from the car's audio service. */
+    volatile Integer mediaVol;
+    volatile int mediaVolMax = -1;
+    /** 12 V battery volts and health % from the car's battery sensor. */
+    volatile double battV = Double.NaN, battSoh = Double.NaN;
+    /** Steering wheel angle, degrees, + right / - left (STEER_WHEEL_ANGLE_VIP), NaN unknown. */
+    volatile double steerDeg = Double.NaN;
+    /** Set when the battery sagged with the engine off (volts, when); cleared once it's charging again. */
+    volatile double battLowV = Double.NaN;
+    volatile long battLowAt;
     final double[] slot = {Double.NaN, Double.NaN, Double.NaN, Double.NaN, Double.NaN, Double.NaN};
     final boolean[] slotMapped = new boolean[6];
     private boolean coolantSeen;   // built-in coolant prop answered at least once
@@ -141,6 +153,8 @@ final class Car {
     /** The car's own set-temperature steps (fn 38/39), which Controls steps up and down. */
     volatile Integer tIdxDriver, tIdxPass;
     final Controls controls = new Controls(this);
+    final QuickClimate quick = new QuickClimate(this);   // the header's temperature and fan
+    volatile NowPlaying music;                           // the header's now playing (set by MainActivity)
     DriveLog driveLog;
     private volatile boolean climateDirty;
     /** Read the climate again on the next tick (after a control, so the tab catches up at once). */
@@ -270,7 +284,7 @@ final class Car {
     private long tick;
     /** The tab on screen (MainActivity sets it). Values only that tab shows are read less often elsewhere. */
     volatile int tab = 0;
-    static final int TAB_DRIVE = 0, TAB_TRAIL = 2, TAB_CLIMATE = 3, TAB_PERF = 6, TAB_CABIN = 7;
+    static final int TAB_DRIVE = 0, TAB_TRAIL = 2, TAB_CLIMATE = 3, TAB_PERF = 6, TAB_CABIN = 7, TAB_HEALTH = 12, TAB_FUEL = 13;
     private volatile long lastData;
 
     Car(Context c) {
@@ -279,6 +293,10 @@ final class Car {
         aptiv = new AptivBridge(ctx);
         themes = new ThemeBridge(ctx);
         prefs = ctx.getSharedPreferences("h6dash", Context.MODE_PRIVATE);
+        // "Invert pitch" was a switch on top of the learned forward direction. Since forward stopped flipping
+        // between sessions (2026-12-17), the old switch just turned a right reading wrong: drop it once.
+        if (!prefs.getBoolean("tilt.v2", false))
+            prefs.edit().remove("invert.pitch").putBoolean("tilt.v2", true).apply();
         demo = prefs.getBoolean("demo", false);
         speedUnit = prefs.getInt("speed.unit", 0);
         rangeInM = prefs.getBoolean("range.m", false);
@@ -316,6 +334,8 @@ final class Car {
     volatile boolean fuelObd, rangeEst;
     /** Used for range until this tank has enough driving to learn the car's own consumption. */
     static final double DEFAULT_PER100 = 13;
+    /** L/100 km over the last few hundred km of logbook drives (set by the logbook), NaN until known. */
+    volatile double recentPer100 = Double.NaN;
 
     private void readGwm() {
         if (demo) { fuelObd = false; return; }
@@ -328,8 +348,10 @@ final class Car {
         double km = t.km(), used = t.litres(tankL);
         per100Used = km >= 30 && used >= 2 ? sane(used / km * 100, 3, 40) : Double.NaN;
         if (haveL && Double.isNaN(clusterRangeKm(aptiv.live(F_CLUSTER_RANGE)))) {
-            rangeEst = Double.isNaN(per100Used);
-            rangeKm = fuelL * 100 / (rangeEst ? DEFAULT_PER100 : per100Used);
+            // this tank's own consumption once it has 30 km; before that, the last few hundred km of drives
+            double recent = Double.isNaN(per100Used) ? recentPer100 : Double.NaN;
+            rangeEst = Double.isNaN(per100Used) && Double.isNaN(recent);
+            rangeKm = fuelL * 100 / (!Double.isNaN(per100Used) ? per100Used : !Double.isNaN(recent) ? recent : DEFAULT_PER100);
         } else rangeEst = false;
         double tg = obd.gwm(Elm.G_BOOST_TGT), baro = !Double.isNaN(baroKpa) ? baroKpa : obd.value(Elm.PID_BARO);
         if (Double.isNaN(baro)) baro = 100;
@@ -420,7 +442,11 @@ final class Car {
         airGs = sane(obd.value(Elm.PID_MAF), 0, 655);
         double rate = sane(obd.value(Elm.PID_FUEL_RATE), 0, 100);
         fuelFromAir = Double.isNaN(rate);
-        fuelLh = fuelFromAir ? sane(Elm.litresPerHourFromAir(airGs), 0, 100) : rate;
+        double air = airGs;
+        // no airflow sensor on this H6: work the air out from the engine computer's load (or boost and intake air)
+        if (Double.isNaN(air) && fuelFromAir)
+            air = Elm.airFromEngine(engLoad, obd.value(Elm.PID_MAP), obd.value(Elm.PID_INTAKE), Double.isNaN(rpm) ? obd.value(Elm.PID_RPM) : rpm);
+        fuelLh = fuelFromAir ? sane(Elm.litresPerHourFromAir(air), 0, 100) : rate;
     }
 
     private void demoTrips() {
@@ -468,8 +494,14 @@ final class Car {
         fuelSmoothAt = now;
         boolean moving = !Double.isNaN(speedKmh) && speedKmh > 3;
         double k = 1 - Math.exp(-dt / (moving ? FUEL_TAU_MOVING_S : FUEL_TAU_STANDING_S));
-        fuelPctSmooth = ema(fuelPctSmooth, fuelPct, k);
-        fuelLSmooth = ema(fuelLSmooth, fuelL, k);
+        // A jump far bigger than slosh is a different reading or a fill-up, not fuel being used:
+        // snap to it instead of drifting there (a drift from a wrong first reading of 96 % down to the
+        // real 16 % was counted as 48 L used while parked, 2026-12-17).
+        double gapPct = moving ? 10 : 4;
+        if (!Double.isNaN(fuelPct) && !Double.isNaN(fuelPctSmooth) && Math.abs(fuelPct - fuelPctSmooth) > gapPct) fuelPctSmooth = fuelPct;
+        else fuelPctSmooth = ema(fuelPctSmooth, fuelPct, k);
+        if (!Double.isNaN(fuelL) && !Double.isNaN(fuelLSmooth) && Math.abs(fuelL - fuelLSmooth) > (moving ? 6 : 2.5)) fuelLSmooth = fuelL;
+        else fuelLSmooth = ema(fuelLSmooth, fuelL, k);
     }
     static double ema(double cur, double v, double k) {
         if (Double.isNaN(v)) return cur;
@@ -499,7 +531,8 @@ final class Car {
         if (ign >= 0) lastIgn = ign;
         double dt = lastTripStep == 0 ? 0 : (now - lastTripStep) / 1000.0;
         lastTripStep = now;
-        for (Trip t : trips) t.step(now, dt, sp, odo, fuel);
+        double flowLh = !Double.isNaN(rpm) && rpm > 300 ? fuelLh : Double.NaN;   // engine running and the dongle reading
+        for (Trip t : trips) t.step(now, dt, sp, odo, fuel, flowLh);
         if (now - lastTripSave > 10000) saveTrips();
     }
 
@@ -524,6 +557,7 @@ final class Car {
     private volatile int gen;
 
     void start() {
+        Auto.claim(this);
         if (running) return;
         running = true;
         synchronized (this) {   // coming back to the screen gives a missing service three fresh tries
@@ -538,7 +572,7 @@ final class Car {
         if (!demo && !quiet) obd.start();
     }
 
-    void stop() { running = false; if (poller != null) poller.interrupt(); obd.stop(); if (!quiet) { saveTripsNow(); driveLog.flush(); } }
+    void stop() { Auto.release(this); running = false; if (poller != null) poller.interrupt(); obd.stop(); if (!quiet) { saveTripsNow(); driveLog.flush(); } }
 
     /**
      * The background automations' car (AutoService): reads and the automations only. No OBD dongle,
@@ -653,7 +687,10 @@ final class Car {
         // set temperature (16 / 20 in every dump, same as HVAC_TEMPERATURE_SET), so it isn't used.
         cabinC = sane(b.num(P_CABIN, A_DRIVER), -40, 80);
         double lvl = b.num(P_FUEL, 0), cap = b.num(P_FUEL_CAP, 0);
-        fuelPct = fuelPercent(lvl, cap);
+        // One source only (2026-12-17): when the car gives litres, readGwm sets the percentage from them.
+        // Taking this reading too made the two take turns, and every swap counted as fuel used
+        // (191 L "used" in 18 minutes parked).
+        if (Double.isNaN(fuelL)) fuelPct = fuelPercent(lvl, cap);
         double tl = tankLitres(cap);
         if (!Double.isNaN(tl)) { tankL = tl; tankAssumed = false; }
         double rng = b.num(P_RANGE, 0);
@@ -687,6 +724,15 @@ final class Car {
         try { telltales = demo ? 0 : telltaleWord(bytes(P_V_TELLTALE)); } catch (Throwable t) { telltales = -1; }
         if (every5 || tab == TAB_CABIN) { try { readCabin(); } catch (Throwable t) { Log.w(Pal.TAG, "cabin: " + t); } }
         soc = sane(intToD(aptiv.live(F_SOC)), 0, 100);
+        mediaVol = aptiv.mediaVolume();
+        if (mediaVolMax <= 0) mediaVolMax = aptiv.mediaVolumeMax();
+        // 12 V battery from the car's own battery sensor (works without the dongle): 227 volts x10, 226 health %
+        if (every5 || tab == TAB_HEALTH || tab == TAB_DRIVE) {
+            double bv = intToD(aptiv.live(F_BATT_V));
+            battV = sane(bv / 10.0, 6, 18);
+            battSoh = sane(intToD(aptiv.live(F_BATT_SOH)), 0, 100);
+            noteBattery(System.currentTimeMillis());
+        }
         Integer dm = aptiv.live(F_DRIVE_MODE);
         if (dm == null) dm = aptiv.live(F_RE300_MODE);
         driveMode = dm == null || dm < 0 || dm >= 0xFF ? -1 : dm;   // 0xFF = signal invalid
@@ -770,7 +816,9 @@ final class Car {
     // only), 13 stop, 100 open, 101 close: the car's library turns these into its own codes. Positions
     // 329-332 read 1 up (closed), 2 down (open), 0 part way, 3 other. Parked dump: all 1, tailgate 2.
     // The library calls 321/323 "driver" and "rear left": names below follow it (check at the car).
-    static final int[] F_WIN = {321, 322, 323, 324}, F_WIN_POS = {329, 330, 331, 332};
+    // Checked on the car 2026-12-17: 323 moves the rear LEFT window, 324 the rear right.
+    // The rear position read-backs come the other way round (332 = rear left, 331 = rear right).
+    static final int[] F_WIN = {321, 322, 323, 324}, F_WIN_POS = {329, 330, 332, 331};
     static final String[] WIN_NAMES = {"Driver", "Passenger", "Rear left", "Rear right"};
     static final int WIN_CLOSE = 1, WIN_OPEN = 2, WIN_HALF = 3;
     static final int POS_PART = 0, POS_UP = 1, POS_DOWN = 2;
@@ -861,6 +909,7 @@ final class Car {
     // HALDEX1, the AWD coupling: bytes 0-1 little-endian, low 12 bits, 0 coasting or braking and up to
     // 4000 at full throttle (r 0.69 with acceleration): how hard the rear axle is being clutched in.
     static final int P_V_ABS1 = 561002690, P_V_ABS2 = 561002691, P_V_DCT5 = 561002703, P_V_HALDEX1 = 561002701;
+    static final int P_V_STEER = 0x2170389a;
     /** Wheel speeds, km/h: FL, FR, RL, RR (positions still to confirm, see above). */
     final double[] wheelKmh = { Double.NaN, Double.NaN, Double.NaN, Double.NaN };
     /** The gear the gearbox is in (1-7), or -1. */
@@ -872,6 +921,13 @@ final class Car {
         wheelPair(a, 0); wheelPair(r, 2);
         int gg = g != null && g.length >= 2 && g[0] == 1 ? g[1] & 0xFF : -1;
         dctGear = gg >= 1 && gg <= 7 ? gg : -1;
+        // Steering wheel angle (decoded 2026-12-17 from both drives): bytes 0-1 little-endian, 0.1° steps,
+        // byte 2 the side: 0 left (the right rear wheel ran 10 % faster there), 1 right. Up to ~465° at lock.
+        byte[] sw = bytes(P_V_STEER);
+        if (sw != null && sw.length >= 3) {
+            double deg = (((sw[0] & 0xFF) | (sw[1] & 0xFF) << 8)) / 10.0;
+            steerDeg = deg > 800 ? Double.NaN : (sw[2] & 0xFF) == 1 ? deg : -deg;
+        } else steerDeg = Double.NaN;
         byte[] h = bytes(P_V_HALDEX1);
         coupling = h != null && h.length >= 2 ? Math.min(100, (((h[0] & 0xFF) | (h[1] & 0xFF) << 8) & 0xFFF) / 40.0) : Double.NaN;
         wheelLat(System.currentTimeMillis());
@@ -1203,6 +1259,7 @@ final class Car {
         outsideC = 24; cabinC = 22.5; fuelPct = 64; rangeKm = 412; odoKm = 38412; ignition = 4;
         parkBrake = 0; night = 0; fuelLow = 0; diffFront = 0; diffMid = 0; diffRear = 0;
         baroKpa = 87.4; soc = 86; driveMode = 3; airflow = 1;
+        mediaVol = 12; mediaVolMax = 39; battV = 14.1; battSoh = 78; steerDeg = 90 * Math.sin(t / 4.0);
         double[] tp = {2.31, 2.29, 2.36, 2.34}; double[] tt = {34, 35, 32, 33};
         for (int i = 0; i < 4; i++) { tyreBar[i] = tp[i]; tyreC[i] = tt[i]; tyreRaw[i] = (int) (tp[i] * 100000); }
         slot[0] = 92; slot[1] = 104; slot[2] = 47; slot[3] = 71;
@@ -1269,7 +1326,6 @@ final class Car {
         double[] up = tiltUp();
         double[] pr = Tilt.angles(d3(grav), up, tiltForward(up));
         double p = pr[0], r = pr[1];
-        if (prefs.getBoolean("invert.pitch", false)) p = -p;
         if (prefs.getBoolean("invert.roll", false)) r = -r;
         pitch = wrap(p); roll = wrap(r);
         notePeaks();
@@ -1293,8 +1349,16 @@ final class Car {
         if (learnAt != 0 && dt < 1.6 && !Double.isNaN(v) && !Double.isNaN(learnSpeed) && v > 5 && learnSpeed > 5) {
             double turn = Double.isNaN(hd) || Double.isNaN(learnHeading) ? 0 : Math.abs(wrap(hd - learnHeading));
             double[] up = tiltUp();
-            if (turn < 5 && haveAcc && fwdL.add(d3(acc), gravSensor ? d3(grav) : null, up, (v - learnSpeed) / 3.6 / dt)) {
+            // not in reverse: the speed still reads positive there, so speeding up backwards taught "forward" the wrong way
+            if (turn < 5 && haveAcc && gearSel != 2 && fwdL.add(d3(acc), gravSensor ? d3(grav) : null, up, (v - learnSpeed) / 3.6 / dt)) {
                 double[] f = fwdL.forward();
+                // Learning only sharpens the direction; it never turns it round. Each new session's learning could
+                // come out backwards and flip pitch, so "Invert pitch" had to be pressed again and again (2026-12-17).
+                if (f != null) {
+                    double[] was = pref3("fwd");
+                    if (was == null) was = Tilt.guessForward(up);
+                    if (was != null && Tilt.dot(f, was) < -0.3) f = new double[]{-f[0], -f[1], -f[2]};
+                }
                 if (f != null && fwdL.n - fwdSavedN >= 10) {
                     boolean first = !prefs.contains("fwd.x");
                     put3("fwd", f); fwdSavedN = fwdL.n;
@@ -1362,6 +1426,46 @@ final class Car {
     }
 
     static double wrap(double a) { while (a > 180) a -= 360; while (a < -180) a += 360; return a; }
+
+    /** "Invert pitch": turns the stored forward direction round, so learning keeps it that way from then on. */
+    void flipForward() {
+        double[] up = tiltUp(), f = pref3("fwd");   // the stored direction, before any "Swap pitch/roll" turn
+        if (f == null) f = Tilt.guessForward(up);
+        if (f == null) return;
+        put3("fwd", new double[]{-f[0], -f[1], -f[2]});
+        Log.i(Pal.TAG, "tilt: forward turned round by Invert pitch");
+        maxPitch = Double.NaN;
+        computeTilt();
+    }
+
+    /**
+     * Battery watch: with the engine off, a resting 12 V battery under 12.0 V is getting flat (the screen,
+     * fans and lights drain it). Remembered so the header can warn; cleared once the engine charges it.
+     */
+    void noteBattery(long now) {
+        double v = battV;
+        if (Double.isNaN(v)) v = slot[5];
+        if (Double.isNaN(v)) return;
+        boolean engineOff = Double.isNaN(rpm) || rpm < 300;
+        if (!engineOff && v > 13.0) { battLowV = Double.NaN; return; }
+        if (engineOff && v < BATT_LOW_V && (Double.isNaN(battLowV) || v < battLowV)) {
+            if (Double.isNaN(battLowV)) Log.i(Pal.TAG, "battery: " + v + " V with the engine off");
+            battLowV = v; battLowAt = now;
+        }
+    }
+    static final double BATT_LOW_V = 12.0;
+
+    /** The 12 V battery volts: the car's own sensor, else the dongle. */
+    double batteryVolts() { return !Double.isNaN(battV) ? battV : slot[5]; }
+
+    /** Engine warm-up: 0..1 from oil (or coolant) temperature; >= 1 warm. NaN when neither is known. */
+    double warmth() {
+        double oil = slot[1], cool = slot[0];
+        if (!Double.isNaN(oil)) return Math.max(0, Math.min(1.2, (oil - 20) / (WARM_OIL_C - 20)));
+        if (!Double.isNaN(cool)) return Math.max(0, Math.min(1.2, (cool - 20) / (WARM_COOLANT_C - 20)));
+        return Double.NaN;
+    }
+    static final double WARM_OIL_C = 80, WARM_COOLANT_C = 80;
 
     /** Make the current attitude the new level reference. */
     void zeroTilt() {

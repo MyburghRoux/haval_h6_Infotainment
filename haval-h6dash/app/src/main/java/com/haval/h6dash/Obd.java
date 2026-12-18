@@ -289,9 +289,11 @@ final class Obd {
                     // two GWM values per turn, on the engine ECU's own address, then back to 7DF for mode 01
                     ask(l, Elm.HDR_ENGINE, 1000);
                     try {
-                        for (int k = 0; k < 2; k++) {
+                        for (int k = 0, guard = 0; k < 2 && guard < Elm.GWM.length * 2; guard++) {
                             int n = gwmAt++ % Elm.GWM.length;
                             String id = Elm.GWM[n];
+                            if (!healthWanted && Elm.healthOnly(id)) continue;   // only while the Health page is open
+                            k++;
                             double v = Elm.gwm(id, ask(l, "22" + id, 1000));
                             if (!Double.isNaN(v)) { synchronized (val) { gwmVal[n] = v; gwmTime[n] = System.currentTimeMillis(); } got++; gwmMiss = 0; }
                             else if (++gwmMiss > 3 * Elm.GWM.length) gwmOn = false;   // this car doesn't answer any of them
@@ -302,6 +304,10 @@ final class Obd {
                 if (!has[pid]) continue;
                 if (read(l, pid)) got++;
                 break;
+            }
+            if (healthWanted && alive(g)) {   // one health-check value per round, while the Health page is open
+                int hp = Elm.HEALTH[healthAt++ % Elm.HEALTH.length];
+                if (has[hp] && read(l, hp)) got++;
             }
             if (has[Elm.PID_BARO] && round - lastBaro > 30000) { if (read(l, Elm.PID_BARO)) lastBaro = round; }
             if (dtcWanted && alive(g)) readCodes(l);
@@ -325,7 +331,9 @@ final class Obd {
         return true;
     }
 
-    private int slowAt, gwmAt, gwmMiss;
+    private int slowAt, gwmAt, gwmMiss, healthAt;
+    /** Set while the Health page is open: the engine health values are asked for too. */
+    volatile boolean healthWanted;
     private boolean gwmOn;
     private final double[] gwmVal = new double[Elm.GWM.length];
     private final long[] gwmTime = new long[Elm.GWM.length];

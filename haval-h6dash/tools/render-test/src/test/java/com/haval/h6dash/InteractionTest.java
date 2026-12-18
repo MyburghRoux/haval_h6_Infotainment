@@ -99,16 +99,14 @@ public class InteractionTest {
         for (int pos = 1; pos < Math.min(n, 4); pos++) {
             lv.performItemClick(lv.getAdapter().getView(pos, null, lv), pos, lv.getAdapter().getItemId(pos));
             idle(2);
-            android.app.AlertDialog d = (android.app.AlertDialog) org.robolectric.shadows.ShadowAlertDialog.getLatestAlertDialog();
+            android.app.Dialog d = Dlg.latest();
             if (d == null) continue;
-            android.widget.ListView items = d.getListView();
-            if (items != null && items.getAdapter() != null && items.getAdapter().getCount() > 0) {
-                items.performItemClick(items.getAdapter().getView(0, null, items), 0, 0);   // pick the first slot
+            if (Dlg.count(d) > 0) {
+                Dlg.item(d, 0);   // pick the first slot
                 idle(2);
-                android.app.AlertDialog d2 = (android.app.AlertDialog) org.robolectric.shadows.ShadowAlertDialog.getLatestAlertDialog();
+                android.app.Dialog d2 = Dlg.latest();
                 if (d2 != null && d2 != d && d2.isShowing()) {
-                    View ok = d2.getButton(android.content.DialogInterface.BUTTON_POSITIVE);
-                    if (ok != null) ok.performClick();
+                    Dlg.positive(d2);
                     idle(2);
                 }
             }
@@ -128,7 +126,7 @@ public class InteractionTest {
         View dash = ((ViewGroup) ((ViewGroup) a.findViewById(android.R.id.content)).getChildAt(0)).getChildAt(0);
 
         for (int round = 0; round < 2; round++) {
-            for (int tab = 0; tab < 11; tab++) {   // Drive, Trip, Trail, Climate, Vehicle, All data, Perf, Cabin, Off-road, Log, Test
+            for (int tab = 0; tab < 12; tab++) {   // Drive, Trip, Trail, Climate, Car settings, All data, Perf, Cabin, Off-road, Log, Test, Settings
                 // switch with real taps: the section on the rail, then its sub-tab in the header
                 DashView dv = (DashView) dash;
                 float[] r = DashView.railItem(dv.sectionOf(tab));
@@ -139,7 +137,7 @@ public class InteractionTest {
                 if (st != null) { tap(dash, st[0], st[1]); idle(4); layoutAndDraw(a); }
                 assertEquals("tab " + tab + " reached through the rail", tab, a.currentTab());
                 // tap a grid over the content area (canvas pages handle it; view pages ignore it)
-                for (float y = 100; y < 710; y += 65) for (float x = 60; x < 1800; x += 120) tap(dash, x, y);
+                for (float y = 100; y < Pal.CY1; y += 65) for (float x = 60; x < 1880; x += 120) tap(dash, x, y);   // content only: below it is the bottom bar
                 if (tab == 5) exerciseList(a);
                 // press every clickable view on view pages, except ones that launch other apps
                 List<View> clicks = new ArrayList<View>();
@@ -177,7 +175,8 @@ public class InteractionTest {
         idle(4);
         layoutAndDraw(a);
         View dash = ((ViewGroup) ((ViewGroup) a.findViewById(android.R.id.content)).getChildAt(0)).getChildAt(0);
-        tap(dash, 1864, 44);   // HAVAL at the top of the rail
+        float[] hv = DashView.havalItem();
+        tap(dash, hv[0], hv[1]);   // HAVAL, right end of the bottom bar
         idle(1);
         Intent next = ((org.robolectric.shadows.ShadowActivity) org.robolectric.shadow.api.Shadow.extract(a)).getNextStartedActivity();
         assertNotNull("home intent", next);

@@ -305,7 +305,7 @@ public class LiveTest {
         Page trail = ((java.util.List<Page>) pf.get(a)).get(2);
         assertFalse("a tap on the gauge does not zero", trail.tap(1600, 222));
         assertEquals(-10.0, car.pitch, 0.5);
-        assertTrue("the button zeroes", trail.tap(1680, 714));
+        assertTrue("the button zeroes", trail.tap(1476, 566));
         assertEquals(0.0, car.pitch, 0.01);
         assertEquals(0.0, car.roll, 0.01);
         assertEquals("peaks restart from the new level", 0.0, car.maxPitch, 0.01);
@@ -327,7 +327,7 @@ public class LiveTest {
         assertTrue(car.moving());
         a.onModeChip(1);
         pump(300);
-        assertNull("no dialog while moving", org.robolectric.shadows.ShadowAlertDialog.getLatestAlertDialog());
+        assertNull("no dialog while moving", Dlg.latest());
         // parked: it opens
         CarPropertyManager.put(Car.P_SPEED, 0, (float) (0 / Car.CAN_STEP_KMH));
         pump(800);
@@ -335,7 +335,7 @@ public class LiveTest {
         // a mode the app knows (1 is Sport) can't be renamed: that's how Eco once showed as "Off-road"
         a.onModeChip(1);
         pump(300);
-        assertNull("no naming for a known mode", org.robolectric.shadows.ShadowAlertDialog.getLatestAlertDialog());
+        assertNull("no naming for a known mode", Dlg.latest());
         car.prefs.edit().putString("mode.name.1", "Off-road").commit();
         assertEquals("a stored name for a known mode is ignored", "SPORT", car.modeName(1));
         // a mode the app doesn't know: the list opens
@@ -345,12 +345,11 @@ public class LiveTest {
         assertEquals("Mode 3", car.modeName(3));
         a.onModeChip(3);
         pump(300);
-        android.app.AlertDialog d = (android.app.AlertDialog) org.robolectric.shadows.ShadowAlertDialog.getLatestAlertDialog();
+        android.app.Dialog d = Dlg.latest();
         org.junit.Assert.assertNotNull(d);
-        CharSequence title = ((org.robolectric.shadows.ShadowAlertDialog) org.robolectric.shadow.api.Shadow.extract(d)).getTitle();
+        CharSequence title = Dlg.title(d);
         assertTrue(String.valueOf(title), String.valueOf(title).contains("mode 3"));
-        android.widget.ListView lv = d.getListView();
-        lv.performItemClick(lv.getAdapter().getView(2, null, lv), 2, 2);   // "Sport"
+        Dlg.item(d, 2);   // "Sport"
         pump(300);
         assertEquals("Sport", car.modeName(3));
         assertEquals("SNOW", car.modeName(2));      // unnamed: the car's own name
@@ -364,10 +363,9 @@ public class LiveTest {
         // the last row clears it again
         a.onModeChip(3);
         pump(300);
-        d = (android.app.AlertDialog) org.robolectric.shadows.ShadowAlertDialog.getLatestAlertDialog();
-        lv = d.getListView();
-        int last = lv.getAdapter().getCount() - 1;
-        lv.performItemClick(lv.getAdapter().getView(last, null, lv), last, last);
+        d = Dlg.latest();
+        int last = Dlg.count(d) - 1;
+        Dlg.item(d, last);
         pump(300);
         assertEquals("Mode 3", car.modeName(3));
         AptivCarSettingFunction.VALUES.put(Car.F_DRIVE_MODE, 1);
@@ -379,7 +377,7 @@ public class LiveTest {
         // tapping either seat panel asks; the middle doesn't
         final int[] asked = {0};
         ClimatePage cp = new ClimatePage(null, null, new Runnable() { public void run() { asked[0]++; } });
-        assertTrue(cp.tap(200, 300)); assertTrue(cp.tap(1700, 300));
+        assertTrue(cp.tap(670, 300)); assertTrue(cp.tap(1700, 300));
         assertFalse(cp.tap(960, 200));
         assertEquals(2, asked[0]);
 
@@ -393,15 +391,14 @@ public class LiveTest {
         assertTrue(car.moving());
         a.askClimateSides();
         pump(300);
-        assertNull("no dialog while moving", org.robolectric.shadows.ShadowAlertDialog.getLatestAlertDialog());
+        assertNull("no dialog while moving", Dlg.latest());
         CarPropertyManager.put(Car.P_SPEED, 0, (float) (0 / Car.CAN_STEP_KMH));
         pump(800);
         a.askClimateSides();
         pump(300);
-        android.app.AlertDialog d = (android.app.AlertDialog) org.robolectric.shadows.ShadowAlertDialog.getLatestAlertDialog();
+        android.app.Dialog d = Dlg.latest();
         assertNotNull(d);
-        android.widget.ListView lv = d.getListView();
-        lv.performItemClick(lv.getAdapter().getView(1, null, lv), 1, 1);   // "No, swap the two sides"
+        Dlg.item(d, 1);   // "No, swap the two sides"
         pump(300);
         assertTrue(car.climateSidesSwapped());
         View root = a.getWindow().getDecorView();
@@ -412,15 +409,13 @@ public class LiveTest {
         try (FileOutputStream fo = new FileOutputStream(new File(OUT, "live-climate-swapped.png"))) { bm.compress(Bitmap.CompressFormat.PNG, 100, fo); }
         // "Yes" leaves it as it is; asking again and swapping puts it back
         a.askClimateSides(); pump(300);
-        d = (android.app.AlertDialog) org.robolectric.shadows.ShadowAlertDialog.getLatestAlertDialog();
-        lv = d.getListView();
-        lv.performItemClick(lv.getAdapter().getView(0, null, lv), 0, 0);
+        d = Dlg.latest();
+        Dlg.item(d, 0);
         pump(300);
         assertTrue(car.climateSidesSwapped());
         a.askClimateSides(); pump(300);
-        d = (android.app.AlertDialog) org.robolectric.shadows.ShadowAlertDialog.getLatestAlertDialog();
-        lv = d.getListView();
-        lv.performItemClick(lv.getAdapter().getView(1, null, lv), 1, 1);
+        d = Dlg.latest();
+        Dlg.item(d, 1);
         pump(300);
         assertFalse(car.climateSidesSwapped());
         ac.pause().stop().destroy();

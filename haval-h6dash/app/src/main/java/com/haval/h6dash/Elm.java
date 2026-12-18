@@ -24,6 +24,13 @@ final class Elm {
     static final int PID_RPM = 0x0C, PID_LOAD = 0x04, PID_MAF = 0x10, PID_THROTTLE = 0x11, PID_FUEL_RATE = 0x5E;
     /** Ambient air temperature: this H6's engine ECU supports it (0140 bitmap 7EDC0400; dump read 24 °C). */
     static final int PID_AMBIENT = 0x46;
+    /**
+     * Engine health check (asked only while the Health page is open): monitor status / MIL (01), short and
+     * long fuel trim (06, 07), ignition timing (0E), fuel rail pressure (23), catalyst temperature (3C).
+     * All supported by this H6's engine ECU (dump 2026-12-16).
+     */
+    static final int PID_MONITOR = 0x01, PID_STFT = 0x06, PID_LTFT = 0x07, PID_TIMING = 0x0E, PID_RAIL = 0x23, PID_CAT = 0x3C;
+    static final int[] HEALTH = {PID_MONITOR, PID_STFT, PID_LTFT, PID_TIMING, PID_RAIL, PID_CAT};
     /** PIDs read each round, gauges first. Baro is read now and then (it hardly changes). */
     /** Asked every round: they move fast. */
     static final int[] FAST = {PID_RPM, PID_MAP, PID_THROTTLE, PID_LOAD};
@@ -89,7 +96,11 @@ final class Elm {
     static final String G_OIL = "0107", G_FUEL_L = "0106", G_BOOST = "010F", G_BOOST_TGT = "0112", G_WASTEGATE = "1612",
             G_MISFIRES = "017F", G_AC = "210C";
     static final String[] G_KNOCK = {"0170", "0171", "0172", "0173"};
-    static final String[] GWM = {G_OIL, G_FUEL_L, G_BOOST_TGT, G_WASTEGATE, G_BOOST, "0170", "0171", "0172", "0173", G_MISFIRES, G_AC};
+    /** Health-only GWM values: turbo inlet (exhaust side) temperature, intake cam timing actual / target. */
+    static final String G_TURBO_C = "0114", G_VVT = "0152", G_VVT_TGT = "0154";
+    static final String[] GWM = {G_OIL, G_FUEL_L, G_BOOST_TGT, G_WASTEGATE, G_BOOST, "0170", "0171", "0172", "0173", G_MISFIRES, G_AC,
+            G_TURBO_C, G_VVT, G_VVT_TGT};
+    static boolean healthOnly(String id) { return G_TURBO_C.equals(id) || G_VVT.equals(id) || G_VVT_TGT.equals(id); }
     static final String[] READ_22 = new String[GWM.length];
     static { for (int i = 0; i < GWM.length; i++) READ_22[i] = "22" + GWM[i]; }
     static final String OIL_22 = "22" + G_OIL;
@@ -110,7 +121,9 @@ final class Elm {
                 if (hex.length() < 4) continue;
                 int u = Integer.parseInt(hex.substring(0, 4), 16);
                 switch (id) {
-                    case G_OIL: return u * 0.023437 - 273.15;           // °C
+                    case G_OIL: case G_TURBO_C: return u * 0.023437 - 273.15;   // °C
+                    case G_VVT: return (short) u * 0.0156;              // ° (signed)
+                    case G_VVT_TGT: return (short) u * 0.0078;
                     case G_FUEL_L: return u / 10.0;                     // litres
                     case G_BOOST: case G_BOOST_TGT: return u / 128.0;   // kPa, absolute
                     case "1611": case G_WASTEGATE: return u * 1953 / 250000.0;   // % open
@@ -165,7 +178,8 @@ final class Elm {
     static int len(int pid) {
         switch (pid) {
             case 0x00: case 0x20: case 0x40: return 4;
-            case PID_RPM: case PID_VOLTS: case PID_MAF: case PID_FUEL_RATE: return 2;
+            case PID_RPM: case PID_VOLTS: case PID_MAF: case PID_FUEL_RATE: case PID_RAIL: case PID_CAT: return 2;
+            case PID_MONITOR: return 4;
             default: return 1;
         }
     }
@@ -181,6 +195,15 @@ final class Elm {
             case PID_LOAD: case PID_THROTTLE: return b[0] * 100.0 / 255.0;   // %
             case PID_MAF: return (256 * b[0] + b[1]) / 100.0;                // g/s
             case PID_FUEL_RATE: return (256 * b[0] + b[1]) / 20.0;           // L/h
+            case PID_STFT: case PID_LTFT: return (b[0] - 128) * 100.0 / 128.0;   // % (+ adding fuel)
+            case PID_TIMING: return b[0] / 2.0 - 64;                          // ° before TDC
+            case PID_RAIL: return (256 * b[0] + b[1]) * 10 / 1000.0;          // MPa
+            case PID_CAT: return (256 * b[0] + b[1]) / 10.0 - 40;            // °C
+            case PID_MONITOR: {
+                // byte A: bit 7 MIL on, 0-6 stored codes; B/C/D: monitors supported and not yet complete
+                int incomplete = Integer.bitCount((b[1] >> 4) & b[1] & 0x07) + Integer.bitCount(b[2] & b[3]);
+                return b[0] * 256 + incomplete;
+            }
             default: return Double.NaN;
         }
     }
@@ -206,6 +229,26 @@ final class Elm {
      * correct mix (14.7 g of air per g of fuel, 745 g per litre). A guide: under full load the
      * engine runs richer than this, so it reads a little low there.
      */
+    /** The H6's 2.0T (GW4C20): 1.967 L. */
+    static final double DISPLACEMENT_L = 1.967;
+
+    /**
+     * Airflow in g/s worked out when the engine has no airflow sensor (this H6 measures boost pressure
+     * instead): from the engine computer's calculated load (its own air model: load % of a full cylinder
+     * of air at 25 °C, sea level), or else from boost pressure and intake air (speed-density, about 85 %
+     * filling). An estimate, roughly within 15 %.
+     */
+    static double airFromEngine(double loadPct, double mapKpa, double intakeC, double rpm) {
+        if (Double.isNaN(rpm) || rpm < 300) return Double.NaN;
+        double cylPerSec = DISPLACEMENT_L * rpm / 120.0;                       // litres of swept volume per second
+        if (!Double.isNaN(loadPct) && loadPct > 0) return loadPct / 100.0 * cylPerSec * 1.184;   // g/L of air at 25 °C
+        if (!Double.isNaN(mapKpa) && mapKpa > 10) {
+            double tK = (Double.isNaN(intakeC) ? 30 : intakeC) + 273.15;
+            return mapKpa * 1000.0 * (cylPerSec / 1000.0) * 0.85 / (287.05 * tK) * 1000.0;
+        }
+        return Double.NaN;
+    }
+
     static double litresPerHourFromAir(double mafGs) {
         if (Double.isNaN(mafGs) || mafGs < 0) return Double.NaN;
         return mafGs * 3600.0 / (14.7 * 745.0);

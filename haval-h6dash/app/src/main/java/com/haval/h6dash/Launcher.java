@@ -37,6 +37,31 @@ final class Launcher {
         toast("Expert Mode isn't available on this unit");
     }
 
+    // ---- quick launch (the header's apps panel), as the car's own home screen opens them
+    /** CarPlay: the car's media app on its CarPlay page (MediaWidget.intentMedia("START_CARPLAY")). */
+    void openCarPlay() { if (!startMedia("START_CARPLAY")) toast("CarPlay isn't available right now"); }
+    void openBtAudio() { if (!startMedia("START_BTA")) toast("Bluetooth audio isn't available right now"); }
+    void openRadio() {
+        if (start(new Intent("com.gwmv3.radio.radio_base"))) return;
+        if (startPkg("com.gwmv3.radio")) return;
+        toast("The radio isn't available on this unit");
+    }
+    void openPhone() {
+        if (startPkg("com.gwmv3.bluetooth")) return;
+        if (start(new Intent("com.gwmv3.bluetooth.action.DIAL"))) return;
+        toast("The phone app isn't available on this unit");
+    }
+    private boolean startMedia(String action) {
+        Intent i = comp("com.gwmv3.media", "com.gwmv3.media.common.MediaMainActivity");
+        i.setAction(action);
+        return start(i);
+    }
+    private boolean startPkg(String pkg) {
+        Intent i = null;
+        try { i = a.getPackageManager().getLaunchIntentForPackage(pkg); } catch (Throwable ignore) {}
+        return i != null && start(i);
+    }
+
     void openDashcam() {
         Intent i = null;
         try { i = a.getPackageManager().getLaunchIntentForPackage("com.gwmv3.dvr"); } catch (Throwable ignore) {}
@@ -63,5 +88,5 @@ final class Launcher {
         }
     }
 
-    void toast(String s) { try { Toast.makeText(a, s, Toast.LENGTH_SHORT).show(); } catch (Throwable ignore) {} }
+    void toast(String s) { H6Dialog.toast(a, s, false); }
 }

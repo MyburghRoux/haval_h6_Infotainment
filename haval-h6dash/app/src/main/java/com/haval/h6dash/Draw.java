@@ -148,6 +148,24 @@ final class Draw {
 
     float width(String s, float size, Typeface tf) { return tp(size, 0, tf, 0).measureText(s); }
 
+    /** Text wrapped to width w, left-aligned, first baseline at y; returns the y after the last line. */
+    float textWrap(Canvas c, float x, float y, float w, String s, float size, int color, Typeface tf) {
+        String[] words = s.split(" ");
+        StringBuilder line = new StringBuilder();
+        float lh = size * 1.4f;
+        for (String word : words) {
+            String next = line.length() == 0 ? word : line + " " + word;
+            if (line.length() > 0 && width(next, size, tf) > w) {
+                text(c, x, y, line.toString(), size, color, tf, L);
+                y += lh;
+                line.setLength(0);
+                line.append(word);
+            } else { line.setLength(0); line.append(next); }
+        }
+        if (line.length() > 0) { text(c, x, y, line.toString(), size, color, tf, L); y += lh; }
+        return y;
+    }
+
     /** Shrinks text to fit maxW. */
     float textFit(Canvas c, float x, float y, String s, float size, float maxW, int col, Typeface tf, int align) {
         float w = width(s, size, tf);

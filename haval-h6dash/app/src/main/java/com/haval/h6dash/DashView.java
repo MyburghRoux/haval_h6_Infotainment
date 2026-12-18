@@ -28,6 +28,9 @@ final class DashView extends View {
         void onModeChip(int mode);
         void onScale(float s, float ox, float oy);
         void onClock();
+        void onWarnings();
+        void onSong(float x0, float x1);
+        void onApps(float x);
     }
 
     /** Sections: rail label, then the page names in it (first is the default sub-tab). */
@@ -35,8 +38,8 @@ final class DashView extends View {
             {"Drive", "Drive", "Perf"},
             {"Off-road", "Trail", "Off-road"},
             {"Comfort", "Climate", "Cabin"},
-            {"Trips", "Trip", "Log"},
-            {"Vehicle", "Vehicle"},
+            {"Trips", "Trip", "Fuel", "Log"},
+            {"Vehicle", "Settings", "Health", "Vehicle"},
             {"Data", "All data", "Test"},
     };
     /** Sub-tab label for a page name. */
@@ -46,8 +49,11 @@ final class DashView extends View {
             case "Perf": return "Performance";
             case "Off-road": return "Air down & track";
             case "Trip": return "Trips";
-            case "Log": return "Logbook & fuel";
-            case "Vehicle": return "Settings";
+            case "Log": return "Logbook";
+            case "Settings": return "Settings";
+            case "Vehicle": return "Car settings";
+            case "Health": return "Health";
+            case "Fuel": return "Fuel";
             case "Test": return "Test bench";
             default: return page;
         }
@@ -142,7 +148,19 @@ final class DashView extends View {
         c.restore();
     }
 
-    private float modeX0 = -1, modeX1 = -1, hbX0 = -1, hbX1 = -1, clockX1 = -1, bannerX1 = -1;
+    private float modeX0 = -1, modeX1 = -1, hbX0 = -1, hbX1 = -1, clockX1 = -1, bannerX1 = -1, warnX0 = -1, warnX1 = -1;
+    // the header's quick climate: temperature (both sides) and fan, - and + each
+    private final RectF songR = new RectF();   // the header's song title: tap for the song card, swipe to skip
+    private final RectF eqR = new RectF();     // the little equaliser: play / pause
+    private boolean songSwipe;
+    private final RectF qtValue = new RectF();
+    private final RectF qvMinus = new RectF(), qvPlus = new RectF(), appsR = new RectF();   // the header temperature itself: swipe to change
+    private boolean tempSwipe;
+    private int tempSwipeBase;
+    private float songDX;                      // the title following the finger (design units)
+    private long songInAt;                     // when a new song started sliding in
+    private int songInDir;                     // which side it slides in from (+1 from the left)
+    private final RectF qtMinus = new RectF(), qtPlus = new RectF(), qfMinus = new RectF(), qfPlus = new RectF();
     private int modeShown = -1;
 
     // ------------------------------------------------------------------ header
@@ -157,9 +175,19 @@ final class DashView extends View {
         int dot = "LIVE".equals(src) ? Pal.GREEN : "NO DATA".equals(src) ? Pal.RED : Pal.WARN;
         x += d.chip(c, x, 20, src, dot) + 10;
         if (car.gearSel == 2) x += d.chip(c, x, 20, "Reverse", Pal.WARN) + 10;
-        // A red or amber cluster warning light (status lights such as cruise aren't counted); details on Cabin.
+        // A red or amber cluster warning light (status lights such as cruise aren't counted); tap it for the list.
         int warn = Car.warnings(car.telltales, 1);
-        if (warn > 0) x += d.chip(c, x, 20, warn == 1 ? "1 warning light" : warn + " warning lights", Car.warnings(car.telltales, 2) > 0 ? Pal.RED : Pal.WARN) + 10;
+        warnX0 = warnX1 = -1;
+        if (warn > 0) { warnX0 = x; x += d.chip(c, x, 20, warn == 1 ? "1 warning light" : warn + " warning lights", Car.warnings(car.telltales, 2) > 0 ? Pal.RED : Pal.WARN) + 10; warnX1 = x - 10; }
+        // engine still cold (running, oil under 80 °C): go easy
+        double warm = car.warmth();
+        boolean running = !Double.isNaN(car.rpm) && car.rpm > 300;
+        if (running && !Double.isNaN(warm) && warm < 1) {
+            double oil = car.slot[1];
+            x += d.chip(c, x, 20, Double.isNaN(oil) ? "Warming up" : "Warming up · oil " + Math.round(oil) + "°", Pal.WARN) + 10;
+        }
+        // 12 V battery sagged with the engine off
+        if (!Double.isNaN(car.battLowV)) x += d.chip(c, x, 20, String.format(Locale.US, "Battery %.1f V", car.battLowV), car.battLowV < 11.8 ? Pal.RED : Pal.WARN) + 10;
         double fsh = car.frontShare();
         if (!Double.isNaN(fsh)) {
             boolean four = fsh > 5 && fsh < 95;
@@ -171,7 +199,7 @@ final class DashView extends View {
         int k = sectionOf(current);
         float r = Pal.RAIL_X - 32;
         String title = k >= 0 ? SECTIONS[k][0].toUpperCase(Locale.US) : pages.get(current).name.toUpperCase(Locale.US);
-        r -= d.text(c, r, 52, title, 30, Pal.TEXT, Draw.COND_B, Draw.R, 1.5f) + 20;
+        // no section name up here (the bottom bar shows which section is open; removed by request 2026-12-17)
         float bannerEnd = r;
         for (RectF f : subRects) f.setEmpty();
         if (k >= 0 && secPages[k].length > 1) {
@@ -189,6 +217,16 @@ final class DashView extends View {
             }
             bannerEnd = r;
             r -= 14;
+        }
+        // apps: quick launches and HUD brightness, in a panel that drops down from here
+        appsR.setEmpty();
+        if (!cameraMode && r - 60 > leftEnd + 300) {
+            float acx = r - 24, acy = 38;
+            d.circle(c, acx, acy, 22, Pal.CARD2);
+            for (int gx = 0; gx < 2; gx++) for (int gy = 0; gy < 2; gy++)
+                d.rect(c, acx - 9 + gx * 11, acy - 9 + gy * 11, 7, 7, 2, Pal.TEXT);
+            appsR.set(acx - 30, 6, acx + 30, 70);
+            r -= 60;
         }
         modeX0 = modeX1 = -1;
         if (car.driveMode >= 0) {
@@ -216,28 +254,136 @@ final class DashView extends View {
                 hbX0 = bx; hbX1 = bx + w;
             }
         }
+        float qEnd = quickClimate(c, leftEnd + 16, r - 16);
+        nowPlaying(c, qEnd + 28, r - 20);
         bannerX1 = car.tiltAlarm > 0 ? bannerEnd - 16 : -1;
         tiltBanner(c, bannerEnd - 16);
     }
 
+    /** Temperature for both sides and the fan, centred in the header's free space when there's room. */
+    /** Draws the quick climate and returns where it ends (x0 when it isn't drawn). */
+    private float quickClimate(Canvas c, float x0, float x1) {
+        qtMinus.setEmpty(); qtPlus.setEmpty(); qfMinus.setEmpty(); qfPlus.setEmpty(); qtValue.setEmpty();
+        if (cameraMode) return x0;   // not over the car's camera picture
+        float bw = 44, valW = 92, gap = 34;
+        float groupW = bw + valW + bw;
+        float fanLab = d.width("FAN", 13, Draw.MED) + 24;
+        float total = groupW + gap + fanLab + groupW;
+        if (x1 - x0 < total + 20) return x0;
+        float x = x0 + 12, cy = 38;   // straight after the status chips (the user asked for it on the left)
+        boolean ctl = car.controls.enabled();
+        QuickClimate q = car.quick;
+        double t = q.temp(), f = q.fan();
+        // temperature
+        quickBtn(c, x, cy, bw, "−", ctl, qtMinus);
+        String ts = Double.isNaN(t) ? Draw.DASH : String.format(Locale.US, "%.1f°", t);
+        d.text(c, x + bw + valW / 2, cy + 11, ts, 30, ClimatePage.tempColour(t), Draw.COND, Draw.C);
+        quickBtn(c, x + bw + valW, cy, bw, "+", ctl, qtPlus);
+        qtValue.set(x + bw + 2, 6, x + bw + valW - 2, 70);
+        x += groupW + gap;
+        // fan
+        d.text(c, x, cy + 5, "FAN", 13, Pal.DIM, Draw.MED, Draw.L, 2.5f);
+        x += fanLab;
+        quickBtn(c, x, cy, bw, "−", ctl, qfMinus);
+        String fs = Double.isNaN(f) ? Draw.DASH : Math.round(f) == 0 ? "off" : String.valueOf(Math.round(f));
+        d.text(c, x + bw + valW / 2, cy + 11, fs, 30, Double.isNaN(f) ? Pal.FAINT : Pal.TEXT, Draw.COND, Draw.C);
+        quickBtn(c, x + bw + valW, cy, bw, "+", ctl, qfPlus);
+        x += bw + valW + bw;
+        // media volume (the car's knob volume), when there's room for it
+        qvMinus.setEmpty(); qvPlus.setEmpty();
+        int vol = q.volume();
+        float volLab = d.width("VOL", 13, Draw.MED) + 24, vW = 64;
+        if (vol >= 0 && x1 - x > gap + volLab + bw + vW + bw + 160) {
+            x += gap;
+            d.text(c, x, cy + 5, "VOL", 13, Pal.DIM, Draw.MED, Draw.L, 2.5f);
+            x += volLab;
+            quickBtn(c, x, cy, bw, "−", ctl, qvMinus);
+            d.text(c, x + bw + vW / 2, cy + 11, String.valueOf(vol), 30, Pal.TEXT, Draw.COND, Draw.C);
+            quickBtn(c, x + bw + vW, cy, bw, "+", ctl, qvPlus);
+            x += bw + vW + bw;
+        }
+        return x;
+    }
+
+    /** Song and artist from whatever the car is playing (Bluetooth, CarPlay if it publishes), in the space left. */
+    private void nowPlaying(Canvas c, float x0, float x1) {
+        songR.setEmpty(); eqR.setEmpty();
+        NowPlaying m = car.music;
+        String line = m == null ? null : m.line();
+        if (line == null || cameraMode || x1 - x0 < 160) return;
+        // a small equaliser while playing, two bars when paused
+        float bx = x0, by = 52;
+        int col = m.playing ? Pal.AMB : Pal.DIM;
+        if (m.playing) {
+            long t = System.currentTimeMillis() / 180;
+            for (int i = 0; i < 5; i++) {   // five bars, 7 wide: easy to see and to tap (play / pause)
+                float hgt = 8 + ((t + i * 3) % 5) * 4;
+                d.rect(c, bx + i * 10, by - hgt, 7, hgt, 2f, col);
+            }
+            postInvalidateDelayed(180);
+        } else { d.rect(c, bx + 12, by - 22, 8, 22, 2f, col); d.rect(c, bx + 26, by - 22, 8, 22, 2f, col); }
+        float tx = bx + 64;
+        float lw = Math.min(d.width(line, 24, Draw.MED), x1 - tx);
+        eqR.set(x0 - 12, 8, x0 + 54, 70);
+        songR.set(tx - 10, 8, tx + lw + 10, 70);
+        // the title follows a swipe, then the next one slides in from the side it was flicked towards
+        float off = songDX;
+        float in = Math.min(1f, (System.currentTimeMillis() - songInAt) / 260f);
+        if (in < 1) { off = songInDir * -90 * (1 - in) * (1 - in); postInvalidateDelayed(16); }
+        int alpha = Math.max(0, Math.min(255, Math.round(255 * (1 - Math.abs(off) / 160f))));
+        int tcol = m.playing ? Pal.TEXT : Pal.DIM;
+        c.save();
+        c.clipRect(tx - 4, 0, x1 + 4, Pal.HEAD);
+        d.textFit(c, tx + off, 47, line, 24, x1 - tx, (alpha << 24) | (tcol & 0xFFFFFF), Draw.MED, Draw.L);   // as big as the header allows
+        c.restore();
+    }
+
+    private void quickBtn(Canvas c, float x, float cy, float w, String lab, boolean on, RectF out) {
+        d.circle(c, x + w / 2, cy, w / 2, Pal.CARD2);
+        d.rectS(c, x, cy - w / 2, w, w, w / 2, 0, Pal.EDGE, 1);
+        d.text(c, x + w / 2, cy + 8, lab, 24, on ? Pal.TEXT : Pal.FAINT, Draw.MED, Draw.C);
+        out.set(x - 8, cy - w / 2 - 12, x + w + 8, cy + w / 2 + 12);
+    }
+
+    /** A quick-climate tap: true when it hit one of the four buttons. */
+    private boolean quickTap(float x, float y) {
+        boolean tm = qtMinus.contains(x, y), tp = qtPlus.contains(x, y), fm = qfMinus.contains(x, y), fp = qfPlus.contains(x, y);
+        boolean vm = qvMinus.contains(x, y), vp = qvPlus.contains(x, y);
+        if (!tm && !tp && !fm && !fp && !vm && !vp) return false;
+        if (!car.controls.enabled()) {
+            H6Dialog.toast(getContext(), "Controls are switched off on Data > Test bench", false);
+            return true;
+        }
+        if (tm || tp) car.quick.stepTemp(tp); else if (vm || vp) car.quick.stepVolume(vp); else car.quick.stepFan(fp);
+        invalidate();
+        return true;
+    }
+
     // ------------------------------------------------------------------ rail
+    /** Width of one section on the bottom bar; Drive (section 0) sits on the right, by the driver. */
+    static final float SLOT_W = Pal.HAVAL_X / 6f;
+    static float slotX(int section) { return (5 - section) * SLOT_W; }
+
     private void rail(Canvas c) {
-        float x0 = Pal.RAIL_X, w = Pal.W - x0, cx = x0 + w / 2;
-        d.rect(c, x0, 0, w, Pal.H, 0, Pal.RAIL);
-        d.rect(c, x0, 0, 2, Pal.H, 0, Pal.RAIL_EDGE);
-        d.text(c, cx + 1, 48, "HAVAL", 15, Pal.RAIL_TEXT, Draw.MED, Draw.C, 4);
+        float y0 = Pal.RAIL_Y, h = Pal.H - y0 + oy / Math.max(s, 0.01f) + 2;   // down to the screen's edge
+        d.rect(c, -ox / Math.max(s, 0.01f), y0, Pal.W + 2 * ox / Math.max(s, 0.01f), h, 0, Pal.RAIL);
+        d.rect(c, 0, y0, Pal.W, 3, 0, Pal.RAIL_EDGE);
         int k = sectionOf(current);
+        float cy = y0 + 3 + (Pal.H - y0 - 3) / 2;
         for (int i = 0; i < SECTIONS.length; i++) {
-            float y = RAIL_Y0 + i * RAIL_STEP;
+            float x = slotX(i);
             boolean on = i == k;
             if (on) {
-                d.rect(c, x0 + 2, y, w - 2, RAIL_STEP, 0, Pal.RAIL_SEL);
-                d.rect(c, Pal.W - 4, y + 8, 4, RAIL_STEP - 16, 2, Pal.AMB);
+                d.rect(c, x, y0 + 3, SLOT_W, Pal.H - y0 - 3 + oy / Math.max(s, 0.01f), 0, Pal.RAIL_SEL);
+                d.rect(c, x, y0, SLOT_W, 3, 0, 0xFFFF4D5E);
             }
             int col = on ? Pal.RAIL_TEXT : Pal.RAIL_DIM;
-            railIcon(c, i, cx, y + 38, col);
-            d.text(c, cx, y + 80, SECTIONS[i][0], 14, col, Draw.MED, Draw.C);
+            String lab = SECTIONS[i][0];
+            float tw = d.width(lab, 18, Draw.MED), gw = 30 + 12 + tw, gx = x + (SLOT_W - gw) / 2;
+            railIcon(c, i, gx + 15, cy, col);
+            d.text(c, gx + 42, cy + 7, lab, 18, col, Draw.MED, Draw.L);
         }
+        d.text(c, (Pal.HAVAL_X + Pal.W) / 2, cy + 7, "HAVAL", 18, Pal.RAIL_TEXT, Draw.BOLD, Draw.C, 6);
     }
 
     /** Stroke icons drawn on a 24-unit grid, centred at cx, cy. */
@@ -305,12 +451,69 @@ final class DashView extends View {
         postInvalidateDelayed(200);   // keep blinking
     }
 
+    private boolean dragging;
+
     @Override public boolean onTouchEvent(MotionEvent e) {
         switch (e.getActionMasked()) {
             case MotionEvent.ACTION_DOWN:
                 downX = e.getX(); downY = e.getY(); downT = System.currentTimeMillis();
+                dragging = false;
+                songSwipe = songR.contains((downX - ox) / s, (downY - oy) / s);
+                songDX = 0;
+                tempSwipe = false;
+                if (qtValue.contains((downX - ox) / s, (downY - oy) / s) && car.controls.enabled()) {
+                    double t = car.quick.temp();
+                    if (!Double.isNaN(t)) { tempSwipe = true; tempSwipeBase = (int) Math.round(t * 2) * 5; }
+                }
+                return true;
+            case MotionEvent.ACTION_MOVE: {
+                if (tempSwipe) {
+                    // right or up: warmer; half a degree per 26 design px
+                    float dd = ((e.getX() - downX) - (e.getY() - downY)) / s;
+                    if (Math.abs(dd) > 12) { car.quick.setTemp(tempSwipeBase + Math.round(dd / 26f) * 5); invalidate(); }
+                    return true;
+                }
+                if (songSwipe) { songDX = (e.getX() - downX) / s; invalidate(); return true; }
+                // a slide on a page (Climate: the temperature cards) once the finger has moved a little
+                Page p = pages.get(current);
+                float px = (e.getX() - ox) / s / Pal.PS, py = ((e.getY() - oy) / s - Pal.PTY) / Pal.PS;
+                if (!dragging && !p.hasView() && Math.abs(e.getY() - downY) > 14 * s) {
+                    float dy = (downY - oy) / s;
+                    if (dy > Pal.HEAD && dy < Pal.RAIL_Y)
+                        dragging = p.dragStart((downX - ox) / s / Pal.PS, (dy - Pal.PTY) / Pal.PS);
+                }
+                if (dragging) { p.dragMove(px, py); invalidate(); }
+                return true;
+            }
+            case MotionEvent.ACTION_CANCEL:
+                if (dragging) { dragging = false; pages.get(current).dragEnd(Float.NaN, Float.NaN); invalidate(); }
                 return true;
             case MotionEvent.ACTION_UP:
+                if (tempSwipe) {
+                    tempSwipe = false;
+                    if (Math.hypot(e.getX() - downX, e.getY() - downY) > 12 * s) return true;   // a swipe, not a tap
+                }
+                if (songSwipe) {
+                    songSwipe = false;
+                    float dx = songDX;
+                    songDX = 0;
+                    if (Math.abs(dx) > 70 && car.music != null) {
+                        // swipe left: next song; swipe right: previous (or back to the start, as the source does it)
+                        if (dx < 0) car.music.next(); else car.music.previous();
+                        songInDir = dx > 0 ? 1 : -1;
+                        songInAt = System.currentTimeMillis() + 350;   // after the source has moved on
+                        invalidate();
+                        return true;
+                    }
+                    invalidate();
+                    if (Math.abs(dx) > 30) return true;   // a short drag: nothing
+                }
+                if (dragging) {
+                    dragging = false;
+                    pages.get(current).dragEnd((e.getX() - ox) / s / Pal.PS, ((e.getY() - oy) / s - Pal.PTY) / Pal.PS);
+                    invalidate();
+                    return true;
+                }
                 if (Math.hypot(e.getX() - downX, e.getY() - downY) > 30 * s) return true;
                 float x = (e.getX() - ox) / s, y = (e.getY() - oy) / s;
                 tapAt(x, y);
@@ -321,17 +524,22 @@ final class DashView extends View {
 
     /** A tap in design units (1920 x 720). */
     void tapAt(float x, float y) {
-        if (x >= Pal.RAIL_X && !cameraMode) {
-            if (y < RAIL_Y0 - 4) { host.onHome(); return; }   // HAVAL: the car's home screen
-            int i = (int) ((y - RAIL_Y0) / RAIL_STEP);
+        if (y >= Pal.RAIL_Y && !cameraMode) {
+            if (x >= Pal.HAVAL_X) { host.onHome(); return; }   // HAVAL: the car's home screen
+            int i = 5 - (int) (Math.max(0, x) / SLOT_W);
             if (i >= 0 && i < SECTIONS.length && secLast[i] >= 0) host.onTab(secLast[i]);
             return;
         }
         if (y <= Pal.HEAD) {
+            if (quickTap(x, y)) return;
+            if (songR.contains(x, y)) { host.onSong(songR.left + 10, songR.right - 10); return; }   // the song card
+            if (eqR.contains(x, y) && car.music != null) { car.music.playPause(); return; }      // play / pause
+            if (appsR.contains(x, y)) { host.onApps(appsR.centerX()); return; }                  // the apps panel
             for (int m = 0; m < subRects.length; m++) if (subRects[m].contains(x, y)) { host.onTab(subPage[m]); return; }
             if (bannerX1 > 0 && x >= 300 && x <= bannerX1) return;   // the tilt warning covers what's under it
             if (hbX0 >= 0 && x >= hbX0 - 10 && x <= hbX1 + 10) { pages.get(current).headerTap(); invalidate(); return; }
             if (modeX0 >= 0 && x >= modeX0 - 8 && x <= modeX1 + 8) { host.onModeChip(modeShown); return; }   // name this drive mode
+            if (warnX0 >= 0 && x >= warnX0 - 8 && x <= warnX1 + 8) { host.onWarnings(); return; }   // which warning lights are on
             if (x >= 16 && x <= clockX1) { host.onClock(); return; }   // the clock: day / night look
             return;
         }
@@ -347,5 +555,7 @@ final class DashView extends View {
     }
 
     /** Where a section's rail item is, for tests: centre in design units. */
-    static float[] railItem(int section) { return new float[]{(Pal.RAIL_X + Pal.W) / 2, RAIL_Y0 + section * RAIL_STEP + RAIL_STEP / 2}; }
+    static float[] railItem(int section) { return new float[]{slotX(section) + SLOT_W / 2, (Pal.RAIL_Y + Pal.H) / 2}; }
+    /** The HAVAL wordmark (home), for tests. */
+    static float[] havalItem() { return new float[]{(Pal.HAVAL_X + Pal.W) / 2, (Pal.RAIL_Y + Pal.H) / 2}; }
 }

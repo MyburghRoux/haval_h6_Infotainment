@@ -25,6 +25,8 @@ public class MainActivity extends Activity implements DashView.Host {
     private TrailPage trail;
     private TrailCamera trailCam;
     private FrameLayout host, root;
+    private SongCard songCard;
+    private QuickPanel quickPanel;
     StartCard startCard;
     private final List<Page> pages = new ArrayList<Page>();
     private int current = -1;
@@ -66,9 +68,11 @@ public class MainActivity extends Activity implements DashView.Host {
         car = new Car(this);
         applyIntent(getIntent());
         Pal.apply(car.wantNight(System.currentTimeMillis()));   // before any page is built
-        Launcher launcher = new Launcher(this);
+        final Launcher launcher = new Launcher(this);
         pages.add(new DrivePage(car, launcher));
-        pages.add(new TripPage(car, new Runnable() { public void run() { askResetTripA(); } }));
+        TripPage trip = new TripPage(car, new Runnable() { public void run() { askResetTripA(); } });
+        trip.askPrice = new Runnable() { public void run() { askFuelPrice(); } };
+        pages.add(trip);
         trail = new TrailPage(car);
         pages.add(trail);
         pages.add(new ClimatePage(car, launcher, new Runnable() { public void run() { askClimateSides(); } }));
@@ -83,6 +87,13 @@ public class MainActivity extends Activity implements DashView.Host {
         pages.add(new LogPage(this, car));
         // Every car function with live values and decoded buttons (2026-12-17); last.
         pages.add(new TestPage(this, car));
+        pages.add(new SettingsPage(car, launcher));   // 11: Vehicle settings, as the concept board
+        pages.add(new HealthPage(car));                // 12: battery, warm-up, engine health check
+        pages.add(new FuelPage(car, new FuelPage.Asker() {   // 13: range and fill-ups
+            public void editRefuel(Logbook.Refuel r) { askRefuel(r); }
+            public void addRefuel() { askRefuel(null); }
+            public void askPrice() { askFuelPrice(); }
+        }));
 
         root = new FrameLayout(this);
         root.setBackgroundColor(Pal.BG);
@@ -97,20 +108,35 @@ public class MainActivity extends Activity implements DashView.Host {
         host = new FrameLayout(this);
         root.addView(host, new FrameLayout.LayoutParams(0, 0));
         startCard = new StartCard(this, car);   // on top of every tab for a few seconds after the engine starts
+        quickPanel = new QuickPanel(this, car, new QuickPanel.Actions() {
+            public void carPlay() { launcher.openCarPlay(); }
+            public void btAudio() { launcher.openBtAudio(); }
+            public void radio() { launcher.openRadio(); }
+            public void phone() { launcher.openPhone(); }
+            public void camera360() {
+                if (trailCam != null) trailCam.openCarView();   // the car's own 360 view (close it with the car's X)
+            }
+        });
+        root.addView(quickPanel, new FrameLayout.LayoutParams(FrameLayout.LayoutParams.MATCH_PARENT, FrameLayout.LayoutParams.MATCH_PARENT));
+        songCard = new SongCard(this, car);   // above every tab, under the start card
+        root.addView(songCard, new FrameLayout.LayoutParams(FrameLayout.LayoutParams.MATCH_PARENT, FrameLayout.LayoutParams.MATCH_PARENT));
         root.addView(startCard, new FrameLayout.LayoutParams(FrameLayout.LayoutParams.MATCH_PARENT, FrameLayout.LayoutParams.MATCH_PARENT));
         // The GWM system UI has an 80 px status bar on top and a 100 px rail on the left.
         // We ask for full screen; if the unit keeps its bars anyway, they report insets
         // here and the dashboard shrinks to the space left instead of drawing under them.
+        // The H6 reports its 100 px left rail as an inset even while full screen hides it
+        // (seen on the car 2026-12-17: l=100, rail window not visible), so the insets only
+        // count while the system UI is actually showing.
         root.setOnApplyWindowInsetsListener(new View.OnApplyWindowInsetsListener() {
             @Override public WindowInsets onApplyWindowInsets(View v, WindowInsets in) {
-                int l = in.getSystemWindowInsetLeft(), t = in.getSystemWindowInsetTop(),
-                    r = in.getSystemWindowInsetRight(), btm = in.getSystemWindowInsetBottom();
-                if (l != v.getPaddingLeft() || t != v.getPaddingTop() || r != v.getPaddingRight() || btm != v.getPaddingBottom()) {
-                    Log.i(Pal.TAG, "layout: system bars take l=" + l + " t=" + t + " r=" + r + " b=" + btm);
-                    v.setPadding(l, t, r, btm);
-                }
+                insets = new int[]{in.getSystemWindowInsetLeft(), in.getSystemWindowInsetTop(),
+                        in.getSystemWindowInsetRight(), in.getSystemWindowInsetBottom()};
+                applyInsets();
                 return in.consumeSystemWindowInsets();
             }
+        });
+        root.setOnSystemUiVisibilityChangeListener(new View.OnSystemUiVisibilityChangeListener() {
+            @Override public void onSystemUiVisibilityChange(int vis) { applyInsets(); }
         });
         setContentView(root);
 
@@ -142,14 +168,22 @@ public class MainActivity extends Activity implements DashView.Host {
 
     private final Runnable clockTick = new Runnable() { public void run() {
         checkTheme();
+        checkNewRefuel();
         dash.invalidate();
         ui.postDelayed(this, 10000);
     }};
 
-    @Override protected void onStart() { super.onStart(); AutoService.screenUp = true; car.start(); AutoService.kick(this); }
+    @Override protected void onStart() {
+        super.onStart(); AutoService.screenUp = true; car.start(); AutoService.kick(this);
+        if (car.music == null) car.music = new NowPlaying(this, new Runnable() { public void run() { if (dash != null) dash.invalidate(); } });
+        if (!car.demo) car.music.start();
+    }
     // Leaving the screen mid-drive (maps, CarPlay): the background service takes over the logbook, track
     // and puncture watch for the rest of the drive. Before, they stopped until the screen came back.
-    @Override protected void onStop() { super.onStop(); car.stop(); AutoService.screenUp = false; AutoService.kick(this); }
+    @Override protected void onStop() {
+        super.onStop(); car.stop(); AutoService.screenUp = false; AutoService.kick(this);
+        if (car.music != null) car.music.stop();
+    }
 
     private PopupGuard popupGuard;
     private PopupGuard popupGuard() { if (popupGuard == null) popupGuard = new PopupGuard(this, car.prefs); return popupGuard; }
@@ -179,6 +213,20 @@ public class MainActivity extends Activity implements DashView.Host {
         if (current >= 0) pages.get(current).onHide();   // closes any camera preview
     }
 
+    private int[] insets = {0, 0, 0, 0};
+
+    /** Pads the dashboard for the system bars only while they're on screen. */
+    private void applyInsets() {
+        View v = root;
+        if (v == null) return;
+        boolean full = (getWindow().getDecorView().getSystemUiVisibility() & View.SYSTEM_UI_FLAG_FULLSCREEN) != 0;
+        int l = full ? 0 : insets[0], t = full ? 0 : insets[1], r = full ? 0 : insets[2], b = full ? 0 : insets[3];
+        if (l != v.getPaddingLeft() || t != v.getPaddingTop() || r != v.getPaddingRight() || b != v.getPaddingBottom()) {
+            Log.i(Pal.TAG, "layout: system bars take l=" + l + " t=" + t + " r=" + r + " b=" + b + (full ? " (full screen)" : ""));
+            v.setPadding(l, t, r, b);
+        }
+    }
+
     @Override public void onWindowFocusChanged(boolean f) { super.onWindowFocusChanged(f); if (f) immersive(); }
 
     private void immersive() {
@@ -201,7 +249,7 @@ public class MainActivity extends Activity implements DashView.Host {
     }
 
     void parkedOnly() {
-        try { android.widget.Toast.makeText(this, "You can do this once the car is parked", android.widget.Toast.LENGTH_SHORT).show(); } catch (Throwable ignore) {}
+        try { H6Dialog.toast(this, "You can do this once the car is parked", false); } catch (Throwable ignore) {}
     }
 
     @Override public void onModeChip(final int mode) {
@@ -214,7 +262,7 @@ public class MainActivity extends Activity implements DashView.Host {
         System.arraycopy(MODE_NAMES, 0, items, 0, MODE_NAMES.length);
         items[MODE_NAMES.length] = "Show the number (Mode " + mode + ")";
         try {
-            new android.app.AlertDialog.Builder(this, android.R.style.Theme_DeviceDefault_Dialog_Alert)
+            new H6Dialog.Builder(this)
                     .setTitle("The car reports mode " + mode + "." + modeHint(mode) + " What does your car call it?")
                     .setItems(items, new android.content.DialogInterface.OnClickListener() {
                         public void onClick(android.content.DialogInterface di, int which) {
@@ -228,11 +276,131 @@ public class MainActivity extends Activity implements DashView.Host {
     }
 
     /** Reset button on Trip A: asks first, so a stray tap can't wipe it. */
+    /** The header's song title: the song card drops down from it. */
+    @Override public void onSong(float x0, float x1) { if (songCard != null) songCard.show(x0, x1); }
+
+    /** The header's apps button: quick launches and HUD brightness drop down from it. */
+    @Override public void onApps(float x) { if (quickPanel != null) quickPanel.show(x); }
+
+    /** The header's warning-light chip: which cluster warning lights are on. */
+    @Override public void onWarnings() {
+        if (isFinishing()) return;
+        int word = car.telltales;
+        StringBuilder sb = new StringBuilder();
+        for (int lvl = 2; lvl >= 1; lvl--)
+            for (int i = 0; i < Car.TELLTALES.length; i++)
+                if (word >= 0 && (word >> i & 1) != 0 && Car.TELLTALE_LEVEL[i] == lvl)
+                    sb.append(lvl == 2 ? "●  " : "○  ").append(Car.TELLTALES[i]).append('\n');
+        if (sb.length() == 0) sb.append("No warning lights on.");
+        try {
+            new H6Dialog.Builder(this)
+                    .setTitle("Warning lights on the cluster")
+                    .setMessage(sb.toString().trim())
+                    .setPositiveButton("OK", null)
+                    .show();
+        } catch (Throwable t) { Log.w(Pal.TAG, "ui: warnings dialog: " + t); }
+    }
+
+    /** The exact pump price per litre, typed in (e.g. 26.35). */
+    void askFuelPrice() {
+        if (isFinishing()) return;
+        try {
+            final Logbook book = Logbook.get(this);
+            final android.widget.EditText in = new android.widget.EditText(this);
+            in.setInputType(android.text.InputType.TYPE_CLASS_NUMBER | android.text.InputType.TYPE_NUMBER_FLAG_DECIMAL);
+            in.setSingleLine(true);
+            double cur = book.price();
+            if (cur > 0) { in.setText(String.format(java.util.Locale.US, "%.2f", cur)); in.selectAll(); }
+            in.setHint("e.g. 26.35");
+            final android.app.Dialog dlg = new H6Dialog.Builder(this)
+                    .setTitle("Fuel price per litre (R)")
+                    .setView(in)
+                    .setPositiveButton("Save", new android.content.DialogInterface.OnClickListener() {
+                        public void onClick(android.content.DialogInterface di, int which) {
+                            try {
+                                double v = Double.parseDouble(in.getText().toString().trim().replace(',', '.'));
+                                if (v > 0 && v < 1000) { book.setPrice(Math.round(v * 100) / 100.0); dash.invalidate(); }
+                            } catch (NumberFormatException ignore) {}
+                        }
+                    })
+                    .setNegativeButton("Cancel", null)
+                    .create();
+            dlg.getWindow().setSoftInputMode(WindowManager.LayoutParams.SOFT_INPUT_STATE_ALWAYS_VISIBLE);
+            dlg.show();
+            in.requestFocus();
+        } catch (Throwable t) { Log.w(Pal.TAG, "ui: price dialog: " + t); }
+    }
+
+    /**
+     * A fill-up from the pump slip: litres and price per litre. r null: add one the car missed (now).
+     * Also asked by itself after the car sees a fill-up, once parked.
+     */
+    void askRefuel(final Logbook.Refuel r) {
+        if (isFinishing()) return;
+        if (car.moving()) { parkedOnly(); return; }
+        try {
+            final Logbook book = Logbook.get(this);
+            android.widget.LinearLayout box = new android.widget.LinearLayout(this);
+            box.setOrientation(android.widget.LinearLayout.VERTICAL);
+            final android.widget.EditText litres = new android.widget.EditText(this), price = new android.widget.EditText(this);
+            for (android.widget.EditText e : new android.widget.EditText[]{litres, price}) {
+                e.setInputType(android.text.InputType.TYPE_CLASS_NUMBER | android.text.InputType.TYPE_NUMBER_FLAG_DECIMAL);
+                e.setSingleLine(true);
+            }
+            litres.setHint("litres, e.g. 41.37");
+            price.setHint("price per litre, e.g. 26.35");
+            if (r != null) litres.setText(String.format(java.util.Locale.US, "%.2f", r.litres));
+            double p = r != null && r.price > 0 ? r.price : book.price();
+            if (p > 0) price.setText(String.format(java.util.Locale.US, "%.2f", p));
+            box.addView(litres);
+            android.view.View gap = new android.view.View(this);
+            box.addView(gap, new android.widget.LinearLayout.LayoutParams(1, Math.round(14 * getResources().getDisplayMetrics().density)));
+            box.addView(price);
+            String when = r == null ? "" : " (" + new java.text.SimpleDateFormat("EEE d MMM, HH:mm", java.util.Locale.US).format(new java.util.Date(r.at)) + ")";
+            final android.app.Dialog dlg = new H6Dialog.Builder(this)
+                    .setTitle(r == null ? "Add a fill-up" : "Fill-up" + when)
+                    .setMessage(r == null ? "Litres and price from the pump slip." : String.format(java.util.Locale.US, "The car saw about %.0f L go in. Correct it from the pump slip:", r.litres))
+                    .setView(box)
+                    .setPositiveButton("Save", new android.content.DialogInterface.OnClickListener() {
+                        public void onClick(android.content.DialogInterface di, int which) {
+                            double l = num(litres), pr = num(price);
+                            if (pr > 0 && pr < 1000) { pr = Math.round(pr * 100) / 100.0; book.setPrice(pr); }
+                            if (r != null) book.editRefuel(r, l > 0 && l < 200 ? l : 0, pr > 0 && pr < 1000 ? pr : 0);
+                            else if (l > 0 && l < 200) book.addRefuel(System.currentTimeMillis(), l, pr > 0 && pr < 1000 ? pr : book.price());
+                            dash.invalidate();
+                        }
+                    })
+                    .setNegativeButton("Cancel", null)
+                    .create();
+            dlg.getWindow().setSoftInputMode(WindowManager.LayoutParams.SOFT_INPUT_STATE_ALWAYS_VISIBLE);
+            dlg.show();
+            litres.requestFocus();
+        } catch (Throwable t) { Log.w(Pal.TAG, "ui: refuel dialog: " + t); }
+    }
+
+    private static double num(android.widget.EditText e) {
+        try { return Double.parseDouble(e.getText().toString().trim().replace(',', '.')); } catch (NumberFormatException x) { return 0; }
+    }
+
+    /** After the car sees a fill-up: ask for the pump slip once, when parked and nothing else is up. */
+    private void checkNewRefuel() {
+        if (car.demo || car.moving() || isFinishing() || !resumed) return;
+        Logbook book = Logbook.get(this);
+        Logbook.Refuel last;
+        synchronized (book) { last = book.refuels.isEmpty() ? null : book.refuels.get(book.refuels.size() - 1); }
+        if (last == null) return;
+        long seen = car.prefs.getLong("refuel.asked", 0);
+        if (last.at <= seen) return;
+        car.prefs.edit().putLong("refuel.asked", last.at).apply();
+        if (System.currentTimeMillis() - last.at > 30 * 60000L) return;   // an old one: don't pop up about it
+        askRefuel(last);
+    }
+
     void askResetTripA() {
         if (car.demo || isFinishing()) return;
         if (car.moving()) { parkedOnly(); return; }
         try {
-            new android.app.AlertDialog.Builder(this, android.R.style.Theme_DeviceDefault_Dialog_Alert)
+            new H6Dialog.Builder(this)
                     .setTitle("Start Trip A again from zero?")
                     .setPositiveButton("Reset", new android.content.DialogInterface.OnClickListener() {
                         public void onClick(android.content.DialogInterface di, int which) { car.resetTrip(Car.TRIP_A); dash.invalidate(); }
@@ -247,7 +415,7 @@ public class MainActivity extends Activity implements DashView.Host {
         if (car.demo || isFinishing()) return;
         if (car.moving()) { parkedOnly(); return; }
         try {
-            new android.app.AlertDialog.Builder(this, android.R.style.Theme_DeviceDefault_Dialog_Alert)
+            new H6Dialog.Builder(this)
                     .setTitle("Clear the best acceleration times?")
                     .setPositiveButton("Clear", new android.content.DialogInterface.OnClickListener() {
                         public void onClick(android.content.DialogInterface di, int which) { car.resetSprintBest(); dash.invalidate(); }
@@ -284,7 +452,7 @@ public class MainActivity extends Activity implements DashView.Host {
         if (isFinishing()) return;
         if (car.moving()) { parkedOnly(); return; }
         try {
-            new android.app.AlertDialog.Builder(this, android.R.style.Theme_DeviceDefault_Dialog_Alert)
+            new H6Dialog.Builder(this)
                     .setTitle("Screen look")
                     .setSingleChoiceItems(THEMES, car.theme(), new android.content.DialogInterface.OnClickListener() {
                         public void onClick(android.content.DialogInterface di, int which) {
@@ -305,7 +473,7 @@ public class MainActivity extends Activity implements DashView.Host {
         final boolean sw = car.climateSidesSwapped();
         String[] items = {"Yes, the right-hand panel is my side", "No, swap the two sides"};
         try {
-            new android.app.AlertDialog.Builder(this, android.R.style.Theme_DeviceDefault_Dialog_Alert)
+            new H6Dialog.Builder(this)
                     .setTitle("Set the two sides of the car's climate screen to different temperatures. Does the right-hand panel here match the driver's side?")
                     .setItems(items, new android.content.DialogInterface.OnClickListener() {
                         public void onClick(android.content.DialogInterface di, int which) {
@@ -327,6 +495,8 @@ public class MainActivity extends Activity implements DashView.Host {
 
     @Override public void onScale(float s, float ox, float oy) {
         scale = s; this.ox = ox; this.oy = oy;
+        if (songCard != null) songCard.setScale(s, ox, oy);
+        if (quickPanel != null) quickPanel.setScale(s, ox, oy);
         // view pages fill the same frame the canvas pages are fitted into (left of the rail, under the header)
         float k = Pal.PS * s;
         FrameLayout.LayoutParams lp = new FrameLayout.LayoutParams(Math.round((Pal.CX1 - Pal.CX0) * k), Math.round((Pal.CY1 - Pal.CY0) * k));

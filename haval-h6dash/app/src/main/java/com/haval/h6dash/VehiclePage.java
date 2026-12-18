@@ -21,6 +21,9 @@ final class VehiclePage extends Page {
     // {title, deep-link action, ids...}
     private static final Object[][] GROUPS = {
             {"Driving", "com.gwmv3.vehicle.driving", new int[]{57, 58, 52, 48, 49, 51, 53, 50, 55, 56, 63}},
+            // Expert Mode (user, 2026-12-17: "add it to vehicle tab"). The car's own Expert Mode screen,
+            // with its warning, turns it on; H6 Dash never does that itself.
+            {"Expert mode", "com.gwmv3.vehicle.expertmode", new int[]{Car.F_EXPERT_ON, Car.F_EXPERT_DRIVE, Car.F_STEERING, Car.F_ESP_MODE}},
             {"Off-road", "com.gwmv3.vehicle.suv", new int[]{294, 313, 151, 188, 189, 190, 191}},
             {"Lights", "com.gwmv3.vehicle.lightings", new int[]{27, 33, 36, 16, 17, 19, 20, 21, 22, 23, 24, 25, 32, 34, 35, 37, 38, 39, 40, 41, 42, 43, 44}},
             {"Comfort", "com.gwmv3.vehicle.comfort", new int[]{149, 146, 150, 152, 153, 147, 148, 145, 144}},
@@ -57,8 +60,7 @@ final class VehiclePage extends Page {
         summary = u.text("Reading the car's settings…", 16, Pal.DIM, Draw.MED);
         summary.setPadding(u.px(8), 0, 0, u.px(14));
         body.addView(summary);
-        body.addView(carCard(u));
-        body.addView(autoCard(u));
+        // Service, theme, projection and the automations moved to the Settings sub-tab (SettingsPage, 2026-12-17).
         // three columns of group cards; right-hand drive, so the first groups fill the right column
         LinearLayout cols = u.row();
         cols.setGravity(Gravity.TOP);
@@ -269,6 +271,9 @@ final class VehiclePage extends Page {
     }
 
     static String pretty(int id) {
+        if (id == Car.F_EXPERT_ON) return "Expert mode";
+        if (id == Car.F_EXPERT_DRIVE) return "Expert drive mode";
+        if (id == Car.F_ESP_MODE) return "Stability control (ESP)";
         String n = FnNames.name(id);
         if (n == null) return "Function " + id;
         n = n.replaceFirst("^FUNCTION_(LIGHT|DRIVING|SEAT|INTELLIGENT|HUD|COMFORT|RE300|OFFROAD|INFORMATION)_", "");
@@ -277,6 +282,14 @@ final class VehiclePage extends Page {
         n = n.replace(" eps ", " EPS ").replace("hud", "HUD").replace(" dst", " DST").replace("re300", "RE300");
         if (n.startsWith("eps")) n = "EPS" + n.substring(3);
         return Character.toUpperCase(n.charAt(0)) + n.substring(1);
+    }
+
+    /** Words for the Expert Mode rows, or null for any other row (or a value with no name). */
+    static String expertValue(int id, int x) {
+        if (id == Car.F_EXPERT_ON) return x == 1 ? "On" : x == 0 ? "Off" : null;
+        if (id == Car.F_EXPERT_DRIVE) return x >= 0 && x < Car.EXPERT_DRIVE_NAMES.length ? Car.EXPERT_DRIVE_NAMES[x] : null;
+        if (id == Car.F_ESP_MODE) { for (int i = 0; i < Car.ESP.length; i++) if (Car.ESP[i] == x) return Car.ESP_NAMES[i]; return null; }
+        return null;
     }
 
     static boolean isOnOff(int id) {
@@ -323,7 +336,11 @@ final class VehiclePage extends Page {
                     Integer x = vals[i];
                     if (x == null) { v.setText(why[i] != null ? why[i] : "—"); v.setTextColor(Pal.FAINT); continue; }
                     got++;
-                    if (isOnOff(ids[i]) && (x == 0 || x == 1)) {   // anything else isn't a plain on/off: show the raw number
+                    String named = expertValue(ids[i], x);
+                    if (named != null) {
+                        v.setText(named);
+                        v.setTextColor(ids[i] == Car.F_EXPERT_ON && x == 1 || ids[i] == Car.F_ESP_MODE && x == 2 ? Pal.AMB2 : Pal.TEXT);
+                    } else if (isOnOff(ids[i]) && (x == 0 || x == 1)) {   // anything else isn't a plain on/off: show the raw number
                         boolean on = x == 1;
                         v.setText(FnNames.name(ids[i]).contains("DIFFERENTIAL") ? (on ? "Locked" : "Open") : (on ? "On" : "Off"));
                         v.setTextColor(on ? Pal.AMB2 : Pal.DIM);

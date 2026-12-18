@@ -85,6 +85,8 @@ final class Logbook {
     private Drive cur;
     private long lastStep, lastOn, lastSave;
     private double lastFuelL = Double.NaN, standFuelL = Double.NaN, lowFuelL = Double.NaN;
+    /** Recent consumption for the car's range (refreshed after each drive and on load). */
+    volatile double recent = Double.NaN;
 
     private Logbook(Context c) { this(c, c.getFilesDir()); }
     private Logbook(Context c, File dir) {
@@ -100,6 +102,8 @@ final class Logbook {
     /** Once a second or so from a car's poll loop. */
     synchronized void step(Car c, long now) {
         if (c.demo || now - lastStep < 900) return;
+        if (Double.isNaN(recent) && !drives.isEmpty()) recent = recentPer100();
+        c.recentPer100 = recent;
         double dt = lastStep == 0 ? 0 : Math.min(5, (now - lastStep) / 1000.0);
         lastStep = now;
         boolean on = Auto.running(c);
@@ -121,8 +125,13 @@ final class Logbook {
             if (Double.isNaN(cur.lat0) && fixFresh(c, now)) { cur.lat0 = round(c.lat); cur.lon0 = round(c.lon); }
             if (fixFresh(c, now)) { cur.lat1 = round(c.lat); cur.lon1 = round(c.lon); }
             if (!Double.isNaN(v)) { cur.km += v * dt / 3600.0; cur.maxKmh = Math.max(cur.maxKmh, v); }
-            // Only new lows count: the smoothed level still ripples a little, and slosh back up isn't fuel.
-            if (!Double.isNaN(fuel)) {
+            // The engine's fuel flow (dongle) counts every drop, idling too; the tank level only moves a whole
+            // litre at a time on this car. Without the flow: new lows of the tank level only, as before.
+            double flow = !Double.isNaN(c.rpm) && c.rpm > 300 ? c.fuelLh : Double.NaN;
+            if (!Double.isNaN(flow) && flow >= 0 && flow < 100) {
+                cur.litres += flow * dt / 3600.0;
+                if (!Double.isNaN(fuel)) lowFuelL = Double.isNaN(lowFuelL) ? fuel : Math.min(lowFuelL, fuel);
+            } else if (!Double.isNaN(fuel)) {
                 if (Double.isNaN(lowFuelL) || fuel > lowFuelL + REFUEL_L) lowFuelL = fuel;   // start, or a fill-up
                 else if (fuel < lowFuelL) {
                     double drop = lowFuelL - fuel;
@@ -150,6 +159,41 @@ final class Logbook {
         if (now - lastSave > SAVE_MS) save();
     }
 
+    /** L/100 km over the newest drives adding up to about 400 km (at least 50 km), or NaN. */
+    synchronized double recentPer100() {
+        double km = 0, l = 0;
+        for (int i = drives.size() - 1; i >= 0 && km < 400; i--) {
+            Drive d = drives.get(i);
+            if (d.open) continue;
+            km += d.km; l += d.litres;
+        }
+        return km >= 50 && l >= 3 ? Math.max(3, Math.min(40, l / km * 100)) : Double.NaN;
+    }
+
+    /** Distance and litres driven between two times (whole drives that started in it). */
+    synchronized double[] between(long from, long to) {
+        double km = 0, l = 0;
+        for (Drive d : drives) if (d.start >= from && d.start < to) { km += d.km; l += d.litres; }
+        return new double[]{km, l};
+    }
+
+    /** Correct a fill-up from the pump slip: litres and price per litre (0 keeps what's there). */
+    synchronized void editRefuel(Refuel r, double litres, double price) {
+        if (litres > 0) r.litres = litres;
+        if (price > 0) r.price = price;
+        save();
+    }
+
+    /** Add a fill-up by hand (the car didn't see it, e.g. the screen was off). */
+    synchronized Refuel addRefuel(long at, double litres, double price) {
+        Refuel r = new Refuel(); r.at = at; r.litres = litres; r.price = price;
+        int i = refuels.size();
+        while (i > 0 && refuels.get(i - 1).at > at) i--;
+        refuels.add(i, r);
+        save();
+        return r;
+    }
+
     private void finish(long now) {
         Drive d = cur;
         cur = null;
@@ -157,6 +201,7 @@ final class Logbook {
         lowFuelL = Double.NaN;
         if (d.km < MIN_KM) { drives.remove(d); Log.i(Pal.TAG, "logbook: too short, not kept"); }
         else Log.i(Pal.TAG, String.format(Locale.US, "logbook: drive %.1f km, %.2f L, %d min", d.km, d.litres, d.minutes()));
+        recent = recentPer100();
         save();
     }
 

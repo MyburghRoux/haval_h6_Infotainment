@@ -182,7 +182,7 @@ final class TestFns {
         "S|197|Off-road and tyres|Front differential lock|W|0=Off,1=On|||",
         "S|198|Off-road and tyres|Rear differential lock|W|0=Off,1=On|||",
         "S|209|Expert Mode|HMI display|R|0=None,1=Command|||",
-        "S|210|Expert Mode|Mode|B|0=Off,1=On||the car turns this on with the Expert key|",
+        "S|210|Expert Mode|Mode|B|0=Off,1=On||the car's Expert mode screen turns this on|",
         "S|211|Expert Mode|System operation mode|R|1=Fault,2=2WD,3=4WD,4=Active,5=Reserved,6=4WD low range,7=Sport|||",
         "S|212|Expert Mode|Driver mode|B|0=Standard,1=Sport,2=Economic||Drive tab, Expert presets|",
         "S|213|Expert Mode|ESP mode|B|0=All on,1=TCS VDC off,2=All off||stability control: Drive tab, Expert panel|",

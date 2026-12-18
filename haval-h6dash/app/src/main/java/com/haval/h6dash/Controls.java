@@ -21,6 +21,8 @@ final class Controls {
     // Temperatures go in tenths of a degree, 16.0 to 32.0 °C in half degrees, as the car's own
     // climate screen sends them. The fan is stepped with its up/down buttons.
     static final int AIRFLOW_MAX = 4, FAN_MAX = 7, TEMP_MIN = 160, TEMP_MAX = 320;
+    /** What the car's climate widget sends to 38 / 39 when the finger lifts: "apply" (not a temperature). */
+    static final int TEMP_RELEASE = -10;
     static final long PRESS_MS = 150, BETWEEN_MS = 500;
     // Seat and wheel heat: the vendor function value call (id, level).
     static final int[] SEAT_FNS = { Car.F_SEAT_HEAT_D, Car.F_SEAT_HEAT_P, Car.F_SEAT_VENT_D, Car.F_SEAT_VENT_P };
@@ -38,7 +40,9 @@ final class Controls {
 
     Controls(Car car) { this.car = car; }
 
-    boolean enabled() { return car.prefs.getBoolean("controls.on", false); }
+    // On unless switched off on Data > Test bench: the Comfort tabs' on/off button was removed by request
+    // (2026-12-17). The allow-list, the read-back, and the second tap on Open all / Close all still apply.
+    boolean enabled() { return car.prefs.getBoolean("controls.on", true); }
     void setEnabled(boolean on) {
         car.prefs.edit().putBoolean("controls.on", on).apply();
         Log.i(Pal.TAG, "control: controls turned " + (on ? "on" : "off"));
@@ -80,6 +84,9 @@ final class Controls {
         // Stability control (driver's yes, 2026-12-17): the three values the car's Expert Mode sends.
         if (fn == Car.F_ESP_MODE) return v >= 0 && v <= 2;
         if (fn == Car.F_EXPERT_DRIVE) return v >= 0 && v <= 2;   // Expert Mode drive: standard, sport, eco
+        // Expert Mode itself (driver's yes, 2026-12-17: "Yes, no notice"): on as the car's notice Confirm
+        // sends it (systemui Vehicle: 210 = 1), off as its Exit does (210 = 0). Never in 4L (see expertOnNow).
+        if (fn == Car.F_EXPERT_ON) return v == 0 || v == 1;
         // Cabin (driver's yes, 2026-12-17: windows and sunroof at any time, plus open all / close all),
         // with only the values the car's library takes for them.
         if (isWindow(fn)) return v == Car.WIN_CLOSE || v == Car.WIN_OPEN || v == Car.WIN_HALF;
@@ -147,7 +154,20 @@ final class Controls {
         if (!allowedValue(fn, tenths)) { refuse(name); return; }
         final int readFn = fn == Car.H_T_DRIVER ? Car.H_T10_DRIVER : Car.H_T10_PASS;
         send(name, new Op() {
-            public String go(AptivBridge a) { return a.sendHvacValue(fn, tenths); }
+            // Exactly as the car's own climate widget does it (its log, 2026-12-17): the temperature in tenths to
+            // 38 / 39 while the finger is down, then -10 when it lifts; the car applies the temperature ~0.1 s after
+            // the -10. Without the -10 the car ignored the value (sent alone, it only ever "took" by chance).
+            // -10 is that release marker, never a temperature; it goes out only here, right after an allowed value.
+            public String go(AptivBridge a) {
+                for (int i = 0; i < 2; i++) {
+                    String e = a.sendHvacValue(fn, tenths);
+                    if (e == null) e = a.sendHvacValue(fn, TEMP_RELEASE);
+                    if (e != null) return e;
+                    for (int w = 0; w < 6; w++) { sleep(200); if (took(a)) return null; }
+                    Log.i(Pal.TAG, "control: temp " + tenths + " not read back after send " + (i + 1));
+                }
+                return null;
+            }
             public boolean took(AptivBridge a) { Integer r = a.hvacValue(readFn); return r != null && r == tenths; }
         });
     }
@@ -180,13 +200,59 @@ final class Controls {
         });
     }
 
+    /** Media volume (driver's yes, 2026-12-17: volume in the top bar), through the car's own audio service. */
+    void volume(final int v) {
+        int max = car.mediaVolMax > 0 ? car.mediaVolMax : 39;
+        if (v < 0 || v > max) { refuse("Volume " + v); return; }
+        send("Volume " + v, new Op() {
+            public String go(AptivBridge a) { quietVolume(); return a.setMediaVolume(v); }
+            public boolean took(AptivBridge a) { Integer r = a.mediaVolume(); return r != null && r == v; }
+        });
+    }
+
+    /**
+     * The car's volume popup (systemui GwmStatusBarWindow.onGroupVolumeChange) stays away while
+     * Settings.System def_audio_focused_hmi is 1, which the car's own audio settings screen sets while
+     * it is open. Set for a moment around H6 Dash's own volume change (user, 2026-12-17: "dont show the
+     * cars popup for volume changes"), then put back as it was; the knob still shows the popup.
+     */
+    static final String AUDIO_HMI = "def_audio_focused_hmi";
+    static final long QUIET_MS = 1500;
+    private final android.os.Handler quietH = new android.os.Handler(android.os.Looper.getMainLooper());
+    private int quietWas = -1;
+
+    private synchronized void quietVolume() {
+        try {
+            android.content.ContentResolver cr = car.context().getContentResolver();
+            if (quietWas < 0) {
+                quietWas = android.provider.Settings.System.getInt(cr, AUDIO_HMI, 0);
+                if (quietWas != 1) android.provider.Settings.System.putInt(cr, AUDIO_HMI, 1);
+            }
+            quietH.removeCallbacks(unquiet);
+            quietH.postDelayed(unquiet, QUIET_MS);
+        } catch (Throwable t) { Log.w(Pal.TAG, "volume popup: " + t); }
+    }
+
+    private final Runnable unquiet = new Runnable() { public void run() {
+        synchronized (Controls.this) {
+            if (quietWas < 0) return;
+            try {
+                if (quietWas != 1) android.provider.Settings.System.putInt(car.context().getContentResolver(), AUDIO_HMI, quietWas);
+            } catch (Throwable t) { Log.w(Pal.TAG, "volume popup: " + t); }
+            quietWas = -1;
+        }
+    }};
+
     /** Set a seat heat/ventilation level or the steering wheel heat. */
     void setting(final String name, final int fn, final int v) {
         if (!allowedSetting(fn, v)) { refuse(name); return; }
         if (!fitted(fn)) { report(name + ": not fitted to this car", -1); return; }
-        if (expertOnly(fn) && !car.expertOn && !car.demo) { report(name + ": turn Expert Mode on first (Expert key on the console)", -1); return; }
+        final boolean turnOn = expertOnly(fn) && !car.expertOn && !car.demo;   // switched on first (driver's yes)
         send(name, new Op() {
-            public String go(AptivBridge a) { return a.sendSetting(fn, v); }
+            public String go(AptivBridge a) {
+                if (turnOn) { String why = expertOnNow(a); if (why != null) return why; }
+                return a.sendSetting(fn, v);
+            }
             public boolean took(AptivBridge a) {
                 if (isBody(fn)) return bodyTook(a, fn, v);
                 Integer r = a.value(fn); return r != null && (fn == Car.F_WHEEL_HEAT ? (r != 0) == (v != 0) : r == v);
@@ -295,12 +361,13 @@ final class Controls {
         if (preset < 0 || preset > 2) { refuse(what); return; }
         if (!enabled()) { report("Controls are off", -1); return; }
         if (car.demo) { report(what + ": demo mode, nothing sent", -1); return; }
-        if (!car.expertOn) { report(what + ": turn Expert Mode on first (Expert key on the console)", -1); return; }
+        final boolean turnOn = !car.expertOn;
         final int[] p = car.expertPresets[preset].clone();
         if (!allowedSetting(Car.F_EXPERT_DRIVE, p[0]) || !allowedSetting(Car.F_STEERING, p[1]) || !allowedSetting(Car.F_ESP_MODE, p[2])) { refuse(what); return; }
         report(what + ": sending", 0);
         ex.execute(new Runnable() { public void run() {
             AptivBridge a = car.aptiv;
+            if (turnOn) { String why = expertOnNow(a); if (why != null) { report(what + ": " + why, -1); return; } }
             try {
                 android.provider.Settings.System.putInt(car.context().getContentResolver(), Car.EXPERT_SELECT, preset);
             } catch (Throwable t) { report(what + ": not sent (" + CarBridge.why(t) + ")", -1); return; }
@@ -321,6 +388,36 @@ final class Controls {
             Log.i(Pal.TAG, "control: " + what + (ok ? " confirmed by the car" : " sent, car did not confirm"));
             report(what + (ok ? ": car confirmed" : ": sent, car didn't confirm"), ok ? 1 : 0);
         }});
+    }
+
+    /**
+     * Expert Mode on, as the car's notice Confirm does (210 = 1), then waits up to 4 s for the car to
+     * show it on. Refused in 4L, as the car refuses (systemui: 211 reads 6 in 4L). Null when on.
+     */
+    static final int F_EXPERT_SYS = 211, EXPERT_SYS_4L = 6;
+    String expertOnNow(AptivBridge a) {
+        Integer sys = a.value(F_EXPERT_SYS);
+        if (sys != null && sys == EXPERT_SYS_4L) return "exit 4L first (the car allows Expert Mode only outside 4L)";
+        String err = a.sendSetting(Car.F_EXPERT_ON, 1);
+        if (err != null) return "Expert Mode not switched on (" + err + ")";
+        Log.i(Pal.TAG, "control: Expert Mode on (210 = 1)");
+        for (int i = 0; i < 20; i++) {
+            try { Thread.sleep(200); } catch (InterruptedException e) { return "stopped"; }
+            Integer on = a.value(Car.F_EXPERT_ON);
+            if (on != null && on == 1) { car.expertOn = true; return null; }
+        }
+        car.expertOn = true;   // sent; the car may still be switching: carry on, it reads back below
+        return null;
+    }
+
+    /** Expert Mode on or off from H6 Dash (on: 210 = 1 unless in 4L; off: 210 = 0, the car's Exit). */
+    void expert(final boolean on) {
+        if (!enabled()) { report("Controls are off", -1); return; }
+        if (car.demo) { report("Expert Mode: demo mode, nothing sent", -1); return; }
+        send(on ? "Expert Mode on" : "Expert Mode off", new Op() {
+            public String go(AptivBridge a) { return on ? expertOnNow(a) : a.sendSetting(Car.F_EXPERT_ON, 0); }
+            public boolean took(AptivBridge a) { Integer r = a.value(Car.F_EXPERT_ON); return r != null && r == (on ? 1 : 0); }
+        });
     }
 
     /** The car's own switch can take tens of seconds (the service allows 40). */
@@ -414,5 +511,5 @@ final class Controls {
         }});
     }
 
-    private void report(String s, int ok) { last = s; lastOk = ok; lastAt = System.currentTimeMillis(); }
+    private void report(String s, int ok) { last = s; lastOk = ok; lastAt = System.currentTimeMillis(); Log.i(Pal.TAG, "control: " + s); }
 }

@@ -13,7 +13,7 @@ final class DrivePage extends Page {
     private final Launcher launcher;
     private boolean panel;
     private final RectF[] presetR = rects(3);
-    private final RectF expertBtn = new RectF();
+    private final RectF expertBtn = new RectF(), expertChip = new RectF();
     /** NORMAL, SPORT, ECO: the first three of Car.MODES. */
     static final int ROAD_MODES = 3;
     private final RectF modeBtn = new RectF(), closeBtn = new RectF(), panelBox = new RectF(), tmp = new RectF();
@@ -27,7 +27,7 @@ final class DrivePage extends Page {
 
     @Override boolean tap(float x, float y) {
         if (!panel) {
-            if (modeBtn.contains(x, y)) { panel = true; return true; }
+            if (modeBtn.contains(x, y) || expertChip.contains(x, y)) { panel = true; return true; }
             return false;
         }
         Controls k = car.controls;
@@ -53,17 +53,14 @@ final class DrivePage extends Page {
         return true;
     }
 
-    // Concept board layout (2026-12-17): temperatures and tyres | power split and fuel | speed on the
+    // Concept B board layout (2026-12-17): temperatures and tyres | power split and fuel | speed on the
     // driver's side (right-hand drive). Flat cards, silver bars, red only for what matters.
-    static final float C1 = 40, C2 = 696, C3 = 1352, W12 = 636, W3 = 528, GAP = 20;
-
     @Override void draw(Canvas c, Draw d, Car car) {
-        float top = 80, bot = Pal.CY1;
-        temps(c, d, C1, top, W12, 190);
-        tyres(c, d, C1, top + 190 + GAP, W12, bot - top - 190 - GAP);
-        split(c, d, C2, top, W12, 226);
-        fuel(c, d, C2, top + 226 + GAP, W12, bot - top - 226 - GAP);
-        speed(c, d, C3, top, W3, bot - top);
+        temps(c, d, 32, 80, 658, 172);
+        tyres(c, d, 32, 273, 658, 339);
+        split(c, d, 710, 80, 656, 206);
+        fuel(c, d, 710, 306, 656, 306);
+        speed(c, d, 1388, 80, 500, 532);
         if (panel) drivePanel(c, d);
     }
 
@@ -88,22 +85,22 @@ final class DrivePage extends Page {
         for (int i = 0; i < 2; i++)
             choice(c, d, bx + i * (bw + gap), y0 + 382, bw, bh, i == 0 ? "On" : "Off", car.stopStart != null && car.stopStart == (i == 0 ? 1 : 0), ssR[i]);
         float ex = x0 + 730, ebw = 196;
-        // Expert Mode: the car's three presets. The Expert key and the car's own warning turn it on.
-        d.text(c, ex, y0 + 108, "Expert Mode  " + (car.expertOn ? "on" : "off: press the Expert key on the console"), 17, car.expertOn ? Pal.AMB2 : Pal.DIM, Draw.MED, Draw.L);
+        // Expert Mode: the car's three presets. The car's own Expert mode screen (with its warning) turns it on.
+        d.text(c, ex, y0 + 108, "Expert Mode  " + (car.expertOn ? "on" : "off: a preset or ESP choice switches it on"), 17, car.expertOn ? Pal.AMB2 : Pal.DIM, Draw.MED, Draw.L);
         for (int i = 0; i < 3; i++) {
             float px = ex + i * (ebw + gap);
             choice(c, d, px, y0 + 122, ebw, 50, "Preset " + (i + 1), car.expertOn && car.expertSelect == i, presetR[i]);
             int[] p = car.expertPresets[i];
             if (car.expertRead) d.text(c, px + ebw / 2, y0 + 192, Car.expertDriveName(p[0]) + " · " + Car.steerName(p[1]) + " · " + Car.espName(p[2]), 13, Pal.DIM, Draw.MED, Draw.C);
         }
-        d.text(c, ex, y0 + 238, "Stability control (ESP)  " + (!car.expertOn ? "(in Expert Mode)" : car.espMode == null ? "(not reported)" : ""), 17, Pal.DIM, Draw.MED, Draw.L);
+        d.text(c, ex, y0 + 238, "Stability control (ESP)  " + (car.espMode == null ? "(not reported)" : ""), 17, Pal.DIM, Draw.MED, Draw.L);
         for (int i = 0; i < Car.ESP.length; i++)
             choice(c, d, ex + i * (ebw + gap), y0 + 252, ebw, bh, Car.ESP_NAMES[i], car.espMode != null && car.espMode == Car.ESP[i], espR[i]);
         boolean armed = espArmed != 0 && System.currentTimeMillis() - espArmed <= ESP_CONFIRM_MS;
         if (armed) d.text(c, ex, y0 + 350, "Tap All off again to switch ESP fully off", 17, Pal.WARN2, Draw.MED, Draw.L);
         else if (car.espMode != null && car.espMode == 2) d.text(c, ex, y0 + 350, "ESP is fully off", 17, Pal.RED, Draw.MED, Draw.L);
-        d.button(c, ex, y0 + 382, 300, 56, "Edit presets in car", false, expertBtn);
-        String line = !k.enabled() ? "Controls are off: turn them on on the Climate tab"
+        d.button(c, ex, y0 + 382, 300, 56, "Expert mode in car", false, expertBtn);
+        String line = !k.enabled() ? "Controls are switched off on Data > Test bench"
                 : System.currentTimeMillis() - k.lastAt < 15000 ? k.last : "Tap to change. The car confirms within a few seconds.";
         int col = !k.enabled() ? Pal.DIM : System.currentTimeMillis() - k.lastAt >= 15000 ? Pal.DIM : k.lastOk > 0 ? Pal.GREEN : k.lastOk == 0 ? Pal.AMB2 : Pal.RED;
         d.text(c, x0 + w - 30, y0 + h - 28, line, 17, col, Draw.MED, Draw.R);
@@ -146,7 +143,7 @@ final class DrivePage extends Page {
         double[] wlo = {60, Double.NaN, Double.NaN, Double.NaN}, whi = {110, 130, 120, 45};
         float cw = (w - 48 - 32) / 2;
         for (int i = 0; i < 4; i++) {
-            float cx = x + 24 + (i % 2) * (cw + 32), ly = y + 76 + (i / 2) * 64;
+            float cx = x + 24 + (i % 2) * (cw + 32), ly = y + 68 + (i / 2) * 58;
             double v = car.slot[slotIx[i]];
             boolean hot = !Double.isNaN(v) && v >= whi[i];
             boolean cold = !Double.isNaN(v) && !Double.isNaN(wlo[i]) && v < wlo[i];
@@ -159,6 +156,12 @@ final class DrivePage extends Page {
                 d.text(c, cx + cw, ly + 4, String.valueOf(Math.round(v)), 34, hot ? Pal.RED : cold ? Pal.WARN2 : Pal.TEXT, Draw.COND, Draw.R);
             }
             d.bar(c, cx, ly + 18, cw, 6, Double.isNaN(v) ? Double.NaN : (v - lo[i]) / (hi[i] - lo[i]), hot ? Pal.RED : cold ? Pal.WARN : Pal.BLUE);
+            // the warning limits as small marks on the bar (coolant < 60 / >= 110, oil >= 130, gearbox >= 120, intake >= 45)
+            for (double th : new double[]{wlo[i], whi[i]}) {
+                if (Double.isNaN(th)) continue;
+                float tx = (float) (cx + cw * (th - lo[i]) / (hi[i] - lo[i]));
+                d.line(c, tx, ly + 13, tx, ly + 29, Draw.alpha(Pal.RED, 0.7f), 2);
+            }
         }
     }
 
@@ -170,11 +173,11 @@ final class DrivePage extends Page {
         if (alert != null) caps(c, d, x + w - 24, y + 38, "WATCH: " + alert, fast ? Pal.RED : Pal.WARN2);
         else caps(c, d, x + w - 24, y + 38, "WATCH: ALL HOLDING", Pal.GREEN);
         // top-down outline, nose up: FL top left (right-hand drive or not, the wheels are where they are)
-        float cx = x + w / 2, cy = y + 40 + (h - 40) / 2, cw = 66, ch = 156;
+        float cx = x + w / 2, cy = y + 40 + (h - 40) / 2, cw = 54, ch = 124;
         d.rectS(c, cx - cw / 2, cy - ch / 2, cw, ch, 24, 0, Pal.BLUE, 2.5f);
         for (int i = 0; i < 4; i++) {
-            float wx = (i % 2 == 0) ? cx - cw / 2 - 7 : cx + cw / 2 - 5, wy = (i / 2 == 0) ? cy - ch / 2 + 22 : cy + ch / 2 - 52;
-            d.rect(c, wx, wy, 12, 30, 3, Pal.BLUE);
+            float wx = (i % 2 == 0) ? cx - cw / 2 - 6 : cx + cw / 2 - 4, wy = (i / 2 == 0) ? cy - ch / 2 + 16 : cy + ch / 2 - 42;
+            d.rect(c, wx, wy, 10, 26, 3, Pal.BLUE);
         }
         for (int i = 0; i < 4; i++) {
             boolean left = i % 2 == 0;
@@ -182,7 +185,7 @@ final class DrivePage extends Page {
             double p = car.tyreBar[i];
             boolean warn = !Double.isNaN(p) && (p < 1.8 || p > 3.2);
             String n = car.tyreText(i);
-            String unit = "bar" + (Double.isNaN(car.tyreC[i]) ? "" : " · " + Math.round(car.tyreC[i]) + "°");
+            String unit = (car.tyreRaw(i) ? "raw" : "bar") + (Double.isNaN(car.tyreC[i]) ? "" : " · " + Math.round(car.tyreC[i]) + "°");
             float nw = d.width(n, 44, Draw.COND), uw = d.width(unit, 18, Draw.MED), tw = nw + 8 + uw;
             float tx = left ? cx - cw / 2 - 40 - tw : cx + cw / 2 + 40;
             int col = Double.isNaN(p) ? (car.tyreRaw(i) ? Pal.DIM : Pal.FAINT) : warn ? Pal.WARN2 : Pal.TEXT;
@@ -207,13 +210,13 @@ final class DrivePage extends Page {
         double[] f = {ff, rf};
         String[] v = {fv, rv};
         for (int i = 0; i < 2; i++) {
-            float ry = y + 84 + i * 50;
+            float ry = y + 72 + i * 46;
             d.text(c, x + 24, ry, lab[i], 19, Pal.SILVER, Draw.MED, Draw.L);
             d.bar(c, bx, ry - 13, bw, 13, f[i], i == 0 ? Pal.BLUE : Pal.AMB);
             d.text(c, x + w - 24, ry + 4, v[i], 34, Double.isNaN(f[i]) ? Pal.FAINT : Pal.TEXT, Draw.COND, Draw.R);
         }
         // what the driveline is doing, as the boards' chips
-        float px = x + 24, py = y + h - 60;
+        float px = x + 24, py = y + h - 50;
         boolean rearOn = known ? fsh < 99 : cpl && cp >= 1;
         px += pill(c, d, px, py, known || cpl ? (rearOn ? "Rear axle engaged" : "Front-wheel drive") : "Drive split unknown", false) + 10;
         double[] spin = car.wheelSpin();
@@ -255,26 +258,36 @@ final class DrivePage extends Page {
         float mw = d.width(ms, 14, Draw.MED) + ms.length() * 2.5f;
         caps(c, d, x + w - 24, y + 38, ms, Pal.AMB);
         modeBtn.set(x + w - 24 - mw - 24, y, x + w, y + 70);
-        float gx = x + w / 2, gy = y + 300, gr = 186;
-        d.arc(c, gx, gy, gr, -135, 135, Pal.TRACK, 16);
-        d.ring(c, gx, gy, gr - 40, Pal.EDGE, 2);
+        // Expert Mode, in sight (user, 2026-12-17): on / off and the preset; tap for the presets and ESP
+        String ex = car.expertOn ? (car.expertSelect >= 0 ? "EXPERT · PRESET " + (car.expertSelect + 1) : "EXPERT ON") : "EXPERT";
+        float ew = d.width(ex, 14, Draw.MED) + ex.length() * 2.5f + 36, ey = y + 60;
+        d.rect(c, x + 24, ey, ew, 40, 20, car.expertOn ? Pal.AMB_FILL : Pal.CARD2);
+        if (car.expertOn) d.rectS(c, x + 24, ey, ew, 40, 20, 0, Pal.AMB, 1.5f);
+        d.text(c, x + 24 + ew / 2, ey + 26, ex, 14, car.expertOn ? Pal.TEXT : Pal.SILVER, Draw.MED, Draw.C, 2.5f);
+        expertChip.set(x + 14, ey - 10, x + 34 + ew, ey + 50);
+        float gx = x + w / 2, gy = y + 244, gr = 148;
+        d.arc(c, gx, gy, gr, -135, 135, Pal.TRACK, 14);
+        d.ring(c, gx, gy, gr - 32, Pal.EDGE, 2);
         double spd = car.speedOrGps();
         float frac = Double.isNaN(spd) ? 0 : (float) Math.max(0, Math.min(1, spd / 200.0));
-        if (frac > 0.003f) d.arc(c, gx, gy, gr, -135, -135 + 270 * frac, Pal.AMB, 16);
-        d.textFit(c, gx, gy + 46, Draw.f0(spd), 150, 290, Double.isNaN(spd) ? Pal.FAINT : Pal.TEXT, Draw.COND, Draw.C);
-        d.text(c, gx, gy + 86, "km/h", 20, Pal.SILVER, Draw.MED, Draw.C);
+        if (frac > 0.003f) d.arc(c, gx, gy, gr, -135, -135 + 270 * frac, Pal.AMB, 14);
+        d.textFit(c, gx, gy + 40, Draw.f0(spd), 120, 220, Double.isNaN(spd) ? Pal.FAINT : Pal.TEXT, Draw.COND, Draw.C);
+        d.text(c, gx, gy + 72, "km/h", 18, Pal.SILVER, Draw.MED, Draw.C);
         // gear, rpm, boost along the bottom
         double rpm = car.rpm, b = car.slot[4];
         String[] lab = {"GEAR", "RPM", "BOOST"};
         String[] val = {car.gearLabel(), Double.isNaN(rpm) ? Draw.DASH : String.valueOf(Math.round(rpm / 10.0) * 10), Double.isNaN(b) ? Draw.DASH : Draw.f1(b)};
+        // under the boost: its target (OBD), its source, or where to find it
+        String bNote = !Double.isNaN(car.boostTgtBar) ? "target " + Draw.f1(car.boostTgtBar) : car.slotObd[4] ? "OBD" : !car.slotMapped[4] ? "see All data" : null;
+        if (bNote != null) d.text(c, x + 24 + (w - 48) * 5 / 6, y + h - 14, bNote, 13, Pal.DIM, Draw.MED, Draw.C);
         float colW = (w - 48) / 3;
         for (int i = 0; i < 3; i++) {
             float cx = x + 24 + colW * i + colW / 2;
-            d.text(c, cx, y + h - 92, lab[i], 14, Pal.DIM, Draw.MED, Draw.C, 2.5f);
+            d.text(c, cx, y + h - 96, lab[i], 14, Pal.DIM, Draw.MED, Draw.C, 2.5f);
             float vw = d.width(val[i], 44, Draw.COND), uw = i == 2 && !Double.isNaN(b) ? 6 + d.width("bar", 20, Draw.COND) : 0;
             float vx = cx - (vw + uw) / 2;
-            d.textFit(c, vx, y + h - 36, val[i], 44, colW - 10, val[i].equals(Draw.DASH) ? Pal.FAINT : Pal.TEXT, Draw.COND, Draw.L);
-            if (uw > 0) d.text(c, vx + vw + 6, y + h - 36, "bar", 20, Pal.DIM, Draw.COND, Draw.L);
+            d.textFit(c, vx, y + h - 40, val[i], 44, colW - 10, val[i].equals(Draw.DASH) ? Pal.FAINT : Pal.TEXT, Draw.COND, Draw.L);
+            if (uw > 0) d.text(c, vx + vw + 6, y + h - 40, "bar", 20, Pal.DIM, Draw.COND, Draw.L);
         }
     }
 }
