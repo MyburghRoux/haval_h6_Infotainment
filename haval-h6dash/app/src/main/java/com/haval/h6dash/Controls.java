@@ -125,7 +125,8 @@ final class Controls {
      * 0 the release, and each press flips the setting (the car's own screen does the same). So
      * it presses only when the setting isn't already where it was asked to be.
      */
-    void toggle(final String name, final int action, final boolean on) {
+    void toggle(final String name, final int action, final boolean on) { toggle(name, action, on, false); }
+    void toggle(final String name, final int action, final boolean on, boolean auto) {
         if (!allowedAction(action)) { refuse(name); return; }
         send(name + (on ? " on" : " off"), new Op() {
             public String go(AptivBridge a) {
@@ -134,7 +135,7 @@ final class Controls {
                 return press(a, action);
             }
             public boolean took(AptivBridge a) { Integer v = a.hvacValue(action); return v != null && isOn(action, v) == on; }
-        });
+        }, verifyMs, auto);
     }
 
     /** What "on" reads as: recirculation is on at 0 on this car, everything else at non-zero. */
@@ -150,7 +151,8 @@ final class Controls {
     private static void sleep(long ms) { try { Thread.sleep(ms); } catch (InterruptedException ignore) { Thread.currentThread().interrupt(); } }
 
     /** Set a temperature, in tenths of a degree; the car reads it back from 16 (driver) / 17 (passenger). */
-    void temp(final String name, final int fn, final int tenths) {
+    void temp(final String name, final int fn, final int tenths) { temp(name, fn, tenths, false); }
+    void temp(final String name, final int fn, final int tenths, boolean auto) {
         if (!allowedValue(fn, tenths)) { refuse(name); return; }
         final int readFn = fn == Car.H_T_DRIVER ? Car.H_T10_DRIVER : Car.H_T10_PASS;
         send(name, new Op() {
@@ -169,11 +171,12 @@ final class Controls {
                 return null;
             }
             public boolean took(AptivBridge a) { Integer r = a.hvacValue(readFn); return r != null && r == tenths; }
-        });
+        }, verifyMs, auto);
     }
 
     /** Fan to a speed, 1..7, with the fan up/down buttons, one press at a time, reading 18 between. */
-    void fan(final String name, final int target) {
+    void fan(final String name, final int target) { fan(name, target, false); }
+    void fan(final String name, final int target, boolean auto) {
         if (target < 1 || target > FAN_MAX) { refuse(name); return; }
         send(name, new Op() {
             public String go(AptivBridge a) {
@@ -188,7 +191,7 @@ final class Controls {
                 return null;
             }
             public boolean took(AptivBridge a) { Integer r = a.hvacValue(Car.H_FAN8); return r != null && r == target; }
-        });
+        }, verifyMs, auto);
     }
 
     /** Set a climate level (air direction; temperatures go through temp()). */
@@ -483,6 +486,29 @@ final class Controls {
                 Integer r = a.value(fn); return r != null && (fn == Car.F_WHEEL_HEAT ? (r != 0) == (v != 0) : r == v);
             }
         }, verifyMs, true);
+    }
+
+    /**
+     * The hot-day air dump's close (2026-12-18): closing the sunroof it tilted, at any speed (closing is the
+     * safe direction), without the Controls switch, as an automation the driver switched on.
+     */
+    void autoCloseRoof(final String name) {
+        if (!car.roofFitted) return;
+        Log.i(Pal.TAG, "control: auto " + name);
+        send(name, new Op() {
+            public String go(AptivBridge a) { return a.sendSetting(Car.F_ROOF, Car.ROOF_CLOSE); }
+            public boolean took(AptivBridge a) { Integer r = a.value(Car.F_ROOF); return r != null && r == Car.ROOF_CLOSE; }
+        }, bodyMs, true);
+    }
+
+    /** Auto climate's sunshade (driver's pick, 2026-12-18): closing only, at any speed (the safe direction). */
+    void autoCloseShade(final String name) {
+        if (!car.shadeFitted) return;
+        Log.i(Pal.TAG, "control: auto " + name);
+        send(name, new Op() {
+            public String go(AptivBridge a) { return a.sendSetting(Car.F_SHADE, Car.ROOF_CLOSE); }
+            public boolean took(AptivBridge a) { Integer r = a.value(Car.F_SHADE); return r != null && r == Car.ROOF_CLOSE; }
+        }, bodyMs, true);
     }
 
     private void send(final String what, final Op op, final long verify, boolean auto) {

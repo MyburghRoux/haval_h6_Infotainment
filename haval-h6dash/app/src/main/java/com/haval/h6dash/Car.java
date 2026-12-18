@@ -284,7 +284,7 @@ final class Car {
     private long tick;
     /** The tab on screen (MainActivity sets it). Values only that tab shows are read less often elsewhere. */
     volatile int tab = 0;
-    static final int TAB_DRIVE = 0, TAB_TRAIL = 2, TAB_CLIMATE = 3, TAB_PERF = 6, TAB_CABIN = 7, TAB_HEALTH = 12, TAB_FUEL = 13;
+    static final int TAB_DRIVE = 0, TAB_TRAIL = 2, TAB_CLIMATE = 3, TAB_PERF = 6, TAB_CABIN = 7, TAB_HEALTH = 12, TAB_FUEL = 13, TAB_RUN = 14, TAB_ROAD = 15, TAB_SERVICE = 16, TAB_AUTOCLIM = 17;
     private volatile long lastData;
 
     Car(Context c) {
@@ -752,9 +752,13 @@ final class Car {
         if (every5 || tab == TAB_CLIMATE) readClimate();
         // Remember drive mode / automatic heating, once a drive (2026-12-17)
         if (slow) { try { Auto.tick(this); } catch (Throwable t) { Log.w(Pal.TAG, "auto: " + t); } }
+        // Comfort › Auto climate (2026-12-18): arrive cool, recirculate in tunnels / on dust, sunshade
+        if (slow && Auto.owns(this)) { try { ClimateAuto.tick(this); } catch (Throwable t) { Log.w(Pal.TAG, "climate auto: " + t); } }
         long nowT = System.currentTimeMillis();
         gStep(nowT, speedKmh);
         tiltAlarmStep();
+        RoadWatch road = RoadWatch.get(ctx);
+        if (road.owner(this)) { try { road.tick(this, nowT); } catch (Throwable t) { Log.w(Pal.TAG, "road: " + t); } }
         if (slow) {
             boolean on = Auto.running(this);
             if (on && !engineWasOn && !demo && (Double.isNaN(speedKmh) || speedKmh < 3)) engineOnAt = nowT;
@@ -764,6 +768,7 @@ final class Car {
             try { Logbook.get(ctx).step(this, nowT); } catch (Throwable t) { Log.w(Pal.TAG, "logbook: " + t); }
             try { TyreWatch.get(ctx).step(this, nowT); } catch (Throwable t) { Log.w(Pal.TAG, "tyres: " + t); }
             try { TrackRecorder.get(ctx).step(this, nowT); } catch (Throwable t) { Log.w(Pal.TAG, "track: " + t); }
+            if (road.owner(this)) { try { TrailLog.get(ctx).step(this, nowT); } catch (Throwable t) { Log.w(Pal.TAG, "trail log: " + t); } }
         }
         readSlots(true);
         readEngine();
@@ -1583,10 +1588,12 @@ final class Car {
                     + ", " + (as == null ? "no accelerometer" : "accelerometer " + as.getName() + "/" + as.getVendor() + " range " + as.getMaximumRange()));
         } catch (Throwable t) { tiltSensor = false; Log.w(Pal.TAG, "tilt: " + t); }
         try { startGps(); } catch (Throwable t) { Log.w(Pal.TAG, "gps: " + t); }
+        RoadWatch.get(ctx).start(this);   // potholes, surface, snapshots (2026-12-18)
     }
 
     void stopSensors() {
         try { if (sm != null) sm.unregisterListener(tiltL); } catch (Throwable ignore) {}
+        RoadWatch.get(ctx).stop(this);
         try { if (lm != null) lm.removeUpdates(locL); } catch (Throwable ignore) {}
         try { if (lm != null && gnssCb != null) lm.unregisterGnssStatusCallback((android.location.GnssStatus.Callback) gnssCb); } catch (Throwable ignore) {}
         try { if (lm != null && nmeaL != null) lm.removeNmeaListener((android.location.OnNmeaMessageListener) nmeaL); } catch (Throwable ignore) {}

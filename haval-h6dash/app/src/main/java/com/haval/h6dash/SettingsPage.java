@@ -15,7 +15,7 @@ import java.util.Locale;
 final class SettingsPage extends Page {
     private final Car car;
     private final Launcher launcher;
-    private final RectF engBtn = new RectF(), cpSw = new RectF(), aaSw = new RectF(), modeSw = new RectF(), heatSw = new RectF(),
+    private final RectF engBtn = new RectF(), cpSw = new RectF(), aaSw = new RectF(), modeSw = new RectF(), heatSw = new RectF(), hotSw = new RectF(),
             belowM = new RectF(), belowP = new RectF(), seatM = new RectF(), seatP = new RectF(), expertBtn = new RectF();
     private final RectF[] expertOnR = {new RectF(), new RectF()};
     private final RectF[] themeR = { new RectF(), new RectF(), new RectF(), new RectF() };
@@ -42,6 +42,7 @@ final class SettingsPage extends Page {
         if (aaSw.contains(x, y)) { Integer cur = car.androidAuto; k.projection(Car.K_ANDROID_AUTO, cur == null || cur == 0); return true; }
         if (modeSw.contains(x, y)) { flip(Auto.K_MODE); return true; }
         if (heatSw.contains(x, y)) { flip(Auto.K_HEAT); return true; }
+        if (hotSw.contains(x, y)) { car.prefs.edit().putBoolean(Auto.K_HOT, !Auto.hotOn(car.prefs)).apply(); return true; }
         if (belowM.contains(x, y) || belowP.contains(x, y)) {
             p.edit().putInt(Auto.K_HEAT_BELOW, Math.max(Auto.BELOW_MIN, Math.min(Auto.BELOW_MAX, Auto.below(p) + (belowP.contains(x, y) ? 1 : -1)))).apply(); return true;
         }
@@ -91,8 +92,7 @@ final class SettingsPage extends Page {
         readThemes();
         theme(c, d, 32, 80, 560, 200);
         projection(c, d, 32, 300, 560, 312);
-        auto(c, d, 612, 80, 600, 300);
-        service(c, d, 612, 400, 600, 212);
+        auto(c, d, 612, 80, 600, 532);
         drive(c, d, 1232, 80, 656, 532);
     }
 
@@ -171,28 +171,19 @@ final class SettingsPage extends Page {
         d.card(c, x, y, w, h, "AUTOMATIC, ONCE A DRIVE", null, 0);
         int saved = Auto.savedMode(p);
         boolean mode = Auto.modeOn(p), heat = Auto.heatOn(p);
-        d.text(c, x + 24, y + 84, "Remember drive mode" + (mode && Auto.validMode(saved) ? " (" + car.modeName(saved) + ")" : ""), 19, Pal.TEXT, Draw.MED, Draw.L);
-        toggle(c, d, x + w - 24, y + 78, mode, modeSw);
-        d.text(c, x + 24, y + 130, "Automatic seat heating", 19, Pal.TEXT, Draw.MED, Draw.L);
-        toggle(c, d, x + w - 24, y + 124, heat, heatSw);
-        d.text(c, x + 24, y + 180, "below", 18, Pal.SILVER, Draw.MED, Draw.L);
-        stepper(c, d, x + w - 24, y + 174, Auto.below(p) + " °C", belowM, belowP);
-        d.text(c, x + 24, y + 230, "seat level", 18, Pal.SILVER, Draw.MED, Draw.L);
-        stepper(c, d, x + w - 24, y + 224, String.valueOf(Auto.seatLevel(p)), seatM, seatP);
+        d.text(c, x + 24, y + 88, "Remember drive mode" + (mode && Auto.validMode(saved) ? " (" + car.modeName(saved) + ")" : ""), 19, Pal.TEXT, Draw.MED, Draw.L);
+        toggle(c, d, x + w - 24, y + 82, mode, modeSw);
+        d.text(c, x + 24, y + 150, "Automatic seat heating", 19, Pal.TEXT, Draw.MED, Draw.L);
+        toggle(c, d, x + w - 24, y + 144, heat, heatSw);
+        d.text(c, x + 44, y + 208, "below", 18, Pal.SILVER, Draw.MED, Draw.L);
+        stepper(c, d, x + w - 24, y + 202, Auto.below(p) + " °C", belowM, belowP);
+        d.text(c, x + 44, y + 270, "seat level", 18, Pal.SILVER, Draw.MED, Draw.L);
+        stepper(c, d, x + w - 24, y + 264, String.valueOf(Auto.seatLevel(p)), seatM, seatP);
+        d.text(c, x + 24, y + 340, "Hot-day air dump", 19, Pal.TEXT, Draw.MED, Draw.L);
+        d.text(c, x + 24, y + 366, car.roofFitted ? "Above 30 °C at a parked start, the sunroof tilts for a minute, then closes." : "Needs a sunroof.", 15, Pal.DIM, Draw.MED, Draw.L);
+        toggle(c, d, x + w - 24, y + 334, Auto.hotOn(p), hotSw);
         d.textFit(c, x + 24, y + h - 22, (Auto.last.isEmpty() ? "At each start, parked." : "Last: " + Auto.last + ".") + " Runs in the background too.",
                 15, w - 48, Pal.SILVER, Draw.MED, Draw.L);
-    }
-
-    private void service(Canvas c, Draw d, float x, float y, float w, float h) {
-        d.card(c, x, y, w, h, "SERVICE", null, 0);
-        Integer s = car.serviceKm, o = car.overdueKm;
-        String big = o != null ? Draw.grouped(o) : s != null ? Draw.grouped(s) : Draw.DASH;
-        float bw = d.text(c, x + 24, y + 104, big, 56, o != null ? Pal.RED : s != null && s < 1000 ? Pal.WARN2 : s == null ? Pal.FAINT : Pal.TEXT, Draw.COND, Draw.L);
-        d.text(c, x + 24 + bw + 10, y + 104, o != null ? "km overdue" : s != null ? "km to service" : "not reported", 18, Pal.SILVER, Draw.MED, Draw.L);
-        // a 15 000 km interval, as the car's own service reminder counts down
-        d.bar(c, x + 24, y + 124, w - 48, 8, o != null ? 1 : s == null ? Double.NaN : 1 - Math.min(1, s / 15000.0), o != null ? Pal.RED : Pal.BLUE);
-        d.text(c, x + 24, y + h - 30, "Odometer", 19, Pal.TEXT, Draw.MED, Draw.L);
-        d.text(c, x + w - 24, y + h - 28, Draw.grouped(car.odoKm) + " km", 28, Pal.TEXT, Draw.COND, Draw.R);
     }
 
     private void drive(Canvas c, Draw d, float x, float y, float w, float h) {

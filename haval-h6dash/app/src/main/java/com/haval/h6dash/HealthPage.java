@@ -14,6 +14,16 @@ final class HealthPage extends Page {
     private final Car car;
 
     HealthPage(Car car) { super("Health"); this.car = car; }
+    private final android.graphics.RectF codesBtn = new android.graphics.RectF();
+
+    @Override boolean tap(float x, float y) {
+        if (codesBtn.contains(x, y) && !car.demo) {
+            if (car.moving()) { try { H6Dialog.toast(car.context(), "You can do this once the car is parked", false); } catch (Throwable ignore) {} return true; }
+            car.obd.requestCodes();
+            return true;
+        }
+        return false;
+    }
 
     @Override void onShow() { car.obd.healthWanted = true; }
     @Override void onHide() { car.obd.healthWanted = false; }
@@ -75,7 +85,13 @@ final class HealthPage extends Page {
                 : warm >= 1 ? "Ready for full throttle and towing."
                 : running ? "Go easy until the oil reaches " + Math.round(Car.WARM_OIL_C) + " °C: under 3,000 rpm, no full throttle. The turbo and gearbox wear most when cold."
                 : "Engine off.";
-        d.textWrap(c, x + 24, y + 370, w - 48, advice, 18, Pal.SILVER, Draw.MED);
+        d.textWrap(c, x + 24, y + 356, w - 48, advice, 18, Pal.SILVER, Draw.MED);
+        // short trips this week (driver's ask, 2026-12-18)
+        int[] st = Logbook.get(car.context()).shortTrips(System.currentTimeMillis());
+        boolean bad = Logbook.tooManyShort(st);
+        row(c, d, x + 24, y + 452, w - 48, "Short trips, last 7 days", st[1] == 0 ? Draw.DASH : st[0] + " of " + st[1], st[1] == 0 ? INFO : bad ? LOOK : OK);
+        d.textWrap(c, x + 24, y + 486, w - 48, bad ? "No long drive this week: take one of 20 minutes or more, so the oil gets hot enough to clear moisture and the battery charges fully."
+                : "Under " + Math.round(Logbook.SHORT_KM) + " km or " + Logbook.SHORT_MIN + " min counts as short.", 15, bad ? Pal.AMB2 : Pal.DIM, Draw.MED);
     }
 
     // ------------------------------------------------------------------ engine health
@@ -83,8 +99,9 @@ final class HealthPage extends Page {
         Obd o = car.obd;
         boolean live = o.state == Obd.LIVE;
         d.card(c, x, y, w, h, "ENGINE HEALTH CHECK", null, 0);
+        codesBtn.setEmpty();
         if (!live) {
-            d.textWrap(c, x + 24, y + 110, w - 48, "Connect the OBD dongle (Data > All data) with the ignition on. The check reads the engine computer's fuel trims, timing, catalyst and turbo temperatures, misfires, knock, cam timing and the check-engine light, and says what each means.", 20, Pal.SILVER, Draw.MED);
+            d.textWrap(c, x + 24, y + 110, w - 48, "Connect the OBD dongle (Data › All data) with the ignition on. The check reads the engine computer's fuel trims, timing, catalyst and turbo temperatures, misfires, knock, cam timing and the check-engine light, and says what each means.", 20, Pal.SILVER, Draw.MED);
             return;
         }
         double mon = o.value(Elm.PID_MONITOR);
@@ -123,10 +140,16 @@ final class HealthPage extends Page {
         int toCheck = 0;
         for (int k : v) if (k == LOOK || k == BAD) toCheck++;
         String head = n == 0 ? "READING…" : worst == OK ? "ALL GOOD" : toCheck + " TO CHECK";
-        DrivePage.caps(c, d, x + w - 24, y + 38, head, n == 0 ? Pal.DIM : worst == OK ? Pal.GREEN : worst == LOOK ? Pal.WARN : Pal.RED);
+        // fault codes (moved here from Data, 2026-12-18): stored and pending, read only
+        float bw = 170;
+        TrailPage.flatButton(c, d, x + w - 24 - bw, y + 14, bw, 40, o.dtcState == Obd.DTC_WAITING ? "Reading…" : "Read fault codes", false, codesBtn);
+        DrivePage.caps(c, d, x + w - 40 - bw, y + 38, head, n == 0 ? Pal.DIM : worst == OK ? Pal.GREEN : worst == LOOK ? Pal.WARN : Pal.RED);
         float rh = 36, ry = y + 82;
         for (int i = 0; i < rows.length; i++) row(c, d, x + 24, ry + i * rh, w - 48, rows[i][0], rows[i][1], v[i]);
-        d.text(c, x + 24, y + h - 20, "Green fine · amber worth a look · red see a mechanic. Trims, timing and temperatures move with load: judge them warm, at idle or cruising.", 14, Pal.DIM, Draw.MED, Draw.L);
+        String codesTxt = o.codesText();
+        boolean found = o.dtcState == Obd.DTC_DONE && !(o.dtcStored.isEmpty() && o.dtcPending.isEmpty());
+        d.textFit(c, x + 24, y + h - 20, !codesTxt.isEmpty() ? codesTxt.replace('\n', ' ') : "Green fine · amber worth a look · red see a mechanic. Trims, timing and temperatures move with load: judge them warm, at idle or cruising.",
+                14, w - 48, found ? Pal.WARN2 : Pal.DIM, Draw.MED, Draw.L);
     }
 
     // ------------------------------------------------------------------ bits

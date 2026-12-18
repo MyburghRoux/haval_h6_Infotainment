@@ -26,6 +26,29 @@ import java.util.List;
 final class H6Dialog {
     private H6Dialog() {}
 
+    /** Popups fade up and grow in from 94 % instead of appearing at once (2026-12-18). */
+    static void popIn(Dialog d) {
+        if (!Draw.animate || d == null || d.getWindow() == null) return;
+        try {
+            android.view.View v = d.getWindow().getDecorView();
+            v.setAlpha(0f); v.setScaleX(0.94f); v.setScaleY(0.94f);
+            v.animate().alpha(1f).scaleX(1f).scaleY(1f).setDuration(180)
+                    .setInterpolator(new android.view.animation.DecelerateInterpolator(1.5f)).start();
+        } catch (Throwable ignore) {}
+    }
+
+    /** A panel under the header (apps, now playing) drops in from the top: fade and a little growth. */
+    static void dropIn(android.view.View v) {
+        if (!Draw.animate) return;
+        try {
+            v.animate().cancel();
+            v.setPivotX(v.getWidth() / 2f); v.setPivotY(0);
+            v.setAlpha(0f); v.setScaleX(0.97f); v.setScaleY(0.97f); v.setTranslationY(-12);
+            v.animate().alpha(1f).scaleX(1f).scaleY(1f).translationY(0).setDuration(180)
+                    .setInterpolator(new android.view.animation.DecelerateInterpolator(1.5f)).start();
+        } catch (Throwable ignore) {}
+    }
+
     /** A short message in the app's look (a rounded chip near the bottom), instead of Android's toast. */
     static void toast(Context ctx, String msg, boolean longer) {
         try {
@@ -180,6 +203,7 @@ final class H6Dialog {
         Dialog show() {
             Dialog d = create();
             d.show();
+            popIn(d);
             return d;
         }
     }

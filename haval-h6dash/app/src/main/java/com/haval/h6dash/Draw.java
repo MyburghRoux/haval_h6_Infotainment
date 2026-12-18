@@ -53,6 +53,64 @@ final class Draw {
     private final RectF rf = new RectF();
     private final Path path = new Path();
 
+    // ---------------------------------------------------------------- animation (2026-12-18)
+    // Values glide to a new reading instead of jumping: bars, gauge arcs and big numbers. Each is
+    // keyed by where it's drawn (and the page), so nothing else has to change. A value not drawn for
+    // a while, or seen for the first time, snaps (no glide when a tab opens).
+    /** Off: everything snaps (tests may switch it off). */
+    static boolean animate = true;
+    /** The page being drawn (-1: header), part of each key. */
+    int page = -1;
+    /** Set when something is still on its way: DashView draws again on the next frame. */
+    boolean moving;
+    private long frameT;
+    private final java.util.HashMap<Long, float[]> glides = new java.util.HashMap<Long, float[]>();
+    static final float GLIDE_MS = 120;   // time constant: about 0.4 s to settle
+
+    /** DashView calls this at the start of each frame. */
+    void frame(long now) {
+        frameT = now;
+        moving = false;
+        if (glides.size() > 3000) glides.clear();
+    }
+
+    private long key(int kind, float a, float b, float c2) {
+        long k = kind;
+        k = k * 31 + page;
+        k = k * 1000003 + Math.round(a * 4);
+        k = k * 1000003 + Math.round(b * 4);
+        k = k * 1000003 + Math.round(c2 * 4);
+        return k;
+    }
+
+    /** The value to show now for a target, gliding from what was shown last; eps: close enough to stop. */
+    float glide(long key, float target, float eps) {
+        if (!animate || Float.isNaN(target) || frameT == 0) return target;
+        float[] g = glides.get(key);
+        if (g == null || frameT - (long) g[1] > 1500 || Float.isNaN(g[0])) {
+            if (g == null) { g = new float[2]; glides.put(key, g); }
+            g[0] = target; g[1] = frameT;
+            return target;
+        }
+        float dt = Math.max(0, Math.min(100, frameT - (long) g[1]));
+        g[1] = frameT;
+        g[0] += (target - g[0]) * (1 - (float) Math.exp(-dt / GLIDE_MS));
+        if (Math.abs(target - g[0]) <= eps) g[0] = target; else moving = true;
+        return g[0];
+    }
+
+    /** A plain number ("412", "-3", "14.1", "2.31") a big figure shows, so it can glide; null otherwise. */
+    private static final java.util.regex.Pattern NUM = java.util.regex.Pattern.compile("-?\\d{1,6}(\\.\\d{1,2})?");
+    private String glideNumber(String s, float x, float y, float size) {
+        if (!animate || size < 40 || s.length() > 9 || !NUM.matcher(s).matches()) return s;
+        int dot = s.indexOf('.');
+        int dec = dot < 0 ? 0 : s.length() - dot - 1;
+        float v = Float.parseFloat(s);
+        float shown = glide(key(3, x, y, size), v, 0.5f * (float) Math.pow(10, -dec));
+        if (shown == v) return s;
+        return String.format(java.util.Locale.US, "%." + dec + "f", shown);
+    }
+
     Draw() {
         fill.setStyle(Paint.Style.FILL);
         stroke.setStyle(Paint.Style.STROKE);
@@ -100,12 +158,14 @@ final class Draw {
 
     /** Arc, angles in degrees with 0 = up and clockwise positive (as in the design). */
     void arc(Canvas c, float cx, float cy, float r, float a0, float a1, int col, float sw) {
+        a1 = glide(key(1, cx + a0, cy, r), a1, 0.3f);
         stroke.setShader(null); stroke.setColor(col); stroke.setStrokeWidth(sw);
         rf.set(cx - r, cy - r, cx + r, cy + r);
         c.drawArc(rf, a0 - 90, a1 - a0, false, stroke);
     }
 
     void arcGrad(Canvas c, float cx, float cy, float r, float a0, float a1, int c0, int c1, float sw) {
+        a1 = glide(key(2, cx + a0, cy, r), a1, 0.3f);
         stroke.setShader(new LinearGradient(cx - r, cy, cx + r, cy, c0, c1, Shader.TileMode.CLAMP));
         stroke.setStrokeWidth(sw);
         rf.set(cx - r, cy - r, cx + r, cy + r);
@@ -120,7 +180,7 @@ final class Draw {
     void bar(Canvas c, float x, float y, float w, float h, double frac, int col) {
         rect(c, x, y, w, h, h / 2, Pal.TRACK);
         if (Double.isNaN(frac)) return;
-        float f = (float) Math.max(0, Math.min(1, frac));
+        float f = glide(key(4, x, y, w), (float) Math.max(0, Math.min(1, frac)), 0.002f);
         if (f * w >= h) rect(c, x, y, w * f, h, h / 2, col);
         else if (f > 0) rect(c, x, y, h, h, h / 2, col);
     }
@@ -139,6 +199,7 @@ final class Draw {
 
     float text(Canvas c, float x, float y, String s, float size, int col, Typeface tf, int align, float ls) {
         if (s == null) return 0;
+        s = glideNumber(s, x, y, size);
         Paint p = tp(size, col, tf, ls);
         float w = p.measureText(s);
         float xx = align == C ? x - w / 2 : align == R ? x - w : x;
@@ -191,9 +252,19 @@ final class Draw {
     }
 
     /** A pill button; returns its rect via out. */
+    /** Where the finger is down, in page units (NaN: not touching); set by DashView. */
+    float pressX = Float.NaN, pressY = Float.NaN;
+
+    /** Darkens a button while the finger is on it. */
+    void pressed(Canvas c, float x, float y, float w, float h, float r) {
+        if (Float.isNaN(pressX) || pressX < x || pressX > x + w || pressY < y || pressY > y + h) return;
+        rect(c, x, y, w, h, r, Pal.night ? 0x22FFFFFF : 0x1A000000);
+    }
+
     void button(Canvas c, float x, float y, float w, float h, String label, boolean primary, RectF out) {
         if (primary) { rect(c, x, y, w, h, h / 2.6f, Pal.AMB_FILL); rectS(c, x, y, w, h, h / 2.6f, 0, Pal.AMB, 1.5f); }
         else { rect(c, x, y, w, h, h / 2.6f, Pal.CARD2); rectS(c, x, y, w, h, h / 2.6f, 0, Pal.EDGE, 1); }
+        pressed(c, x, y, w, h, h / 2.6f);
         text(c, x + w / 2, y + h / 2 + 7, label, 18, Pal.TEXT, MED, C);
         if (out != null) out.set(x, y, x + w, y + h);
     }

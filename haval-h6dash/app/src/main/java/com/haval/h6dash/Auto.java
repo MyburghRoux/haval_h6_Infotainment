@@ -16,6 +16,14 @@ final class Auto {
     private Auto() {}
 
     static final String K_MODE = "auto.mode", K_MODE_SAVED = "auto.mode.saved";
+    /** Hot-day air dump (driver's yes, 2026-12-18): sunroof tilted for a minute at a hot start, then closed. */
+    static final String K_HOT = "auto.hot";
+    static final double HOT_C = 30;
+    static final long HOT_OPEN_MS = 60000;
+    static final double HOT_CLOSE_KMH = 30;
+    static boolean hotOn(SharedPreferences p) { return p.getBoolean(K_HOT, true); }
+    private static boolean hotDone;
+    private static long hotOpenedAt;
     static final String K_HEAT = "auto.heat", K_HEAT_BELOW = "auto.heat.below", K_HEAT_SEAT = "auto.heat.seat";
     static final int HEAT_BELOW_DEF = 10, HEAT_SEAT_DEF = 2, BELOW_MIN = -10, BELOW_MAX = 25;
     /** How long after the start to wait for the drive mode / outside temperature before giving up on this drive. */
@@ -48,18 +56,48 @@ final class Auto {
         // a second one that can't see the ignition yet would read "engine off" and start the drive again.
         if (owner != null && owner != c) return;
         long now = System.currentTimeMillis();
-        if (!running(c)) { cycleOn = false; modeDone = heatDone = false; return; }
+        if (!running(c)) {
+            if (hotOpenedAt > 0) hotClose(c, "engine off");
+            cycleOn = false; modeDone = heatDone = hotDone = false; return;
+        }
         if (!cycleOn) {
             cycleOn = true; onAt = now; modeDoneAt = 0;
             boolean moving = !Double.isNaN(c.speedKmh) && c.speedKmh > 3;
             // Opened mid-drive: leave this drive as it is.
-            modeDone = heatDone = moving;
+            modeDone = heatDone = hotDone = moving;
             if (moving) modeDoneAt = now;
             Log.i(Pal.TAG, "auto: engine on" + (moving ? " (already moving: nothing this drive)" : ""));
         }
         SharedPreferences p = c.prefs;
         mode(c, p, now);
         heat(c, p, now);
+        hot(c, p, now);
+    }
+
+    private static void hot(Car c, SharedPreferences p, long now) {
+        if (hotOpenedAt > 0) {
+            double v = c.speedKmh;
+            if (now - hotOpenedAt > HOT_OPEN_MS) hotClose(c, "after a minute");
+            else if (!Double.isNaN(v) && v > HOT_CLOSE_KMH) hotClose(c, "driving off");
+            return;
+        }
+        if (hotDone) return;
+        if (!hotOn(p) || !c.roofFitted) { hotDone = true; return; }
+        double out = c.outsideC;
+        if (Double.isNaN(out) || c.roof == null) { if (now - onAt > WAIT_MS) hotDone = true; return; }
+        hotDone = true;
+        if (out < HOT_C) return;
+        if (c.roof != Car.ROOF_CLOSE) { last = "Hot day: sunroof was already open"; return; }
+        if (!c.controls.parked()) { last = "Hot day: already moving"; return; }
+        c.controls.auto("Hot day: sunroof tilted to let the heat out", Car.F_ROOF, Car.ROOF_TILT);
+        hotOpenedAt = now;
+        last = String.format(java.util.Locale.US, "Hot day (%.0f °C): sunroof tilted for a minute", out);
+    }
+
+    private static void hotClose(Car c, String why) {
+        hotOpenedAt = 0;
+        c.controls.autoCloseRoof("Hot day: sunroof closed (" + why + ")");
+        last = "Hot day: sunroof aired for a minute, closed";
     }
 
     private static void mode(Car c, SharedPreferences p, long now) {
@@ -99,10 +137,13 @@ final class Auto {
 
     /** For tests: forget the current drive. */
     private static Car owner;
+    /** Whether c runs the automations now (none claimed yet counts too). */
+    static synchronized boolean owns(Car c) { return !c.demo && (owner == null || owner == c); }
     /** The Car that just started takes over the automations (the drive's state carries on). */
     static synchronized void claim(Car c) { if (!c.demo) owner = c; }
     /** A stopped Car lets go, so the next one to tick takes over. */
     static synchronized void release(Car c) { if (owner == c) owner = null; }
 
-    static synchronized void reset() { cycleOn = modeDone = heatDone = false; onAt = modeDoneAt = 0; last = ""; }
+    static synchronized void reset() {
+        ClimateAuto.reset(); cycleOn = modeDone = heatDone = hotDone = false; hotOpenedAt = 0; onAt = modeDoneAt = 0; last = ""; }
 }

@@ -46,7 +46,7 @@ final class QuickPanel extends View {
     void setScale(float s, float ox, float oy) { this.s = s; this.ox = ox; this.oy = oy; invalidate(); }
 
     /** Opens under the apps button, whose centre is at x (design units). */
-    void show(float x) { ax = x; openedAt = System.currentTimeMillis(); setVisibility(VISIBLE); invalidate(); }
+    void show(float x) { ax = x; openedAt = System.currentTimeMillis(); setVisibility(VISIBLE); invalidate(); H6Dialog.dropIn(this); }
     void hide() { setVisibility(GONE); }
     boolean open() { return getVisibility() == VISIBLE; }
 

@@ -83,6 +83,10 @@ final class TestPage extends Page {
         lv.setDivider(null);
         lv.setSelector(new android.graphics.drawable.ColorDrawable(0));
         lv.setItemsCanFocus(true);
+        // one card holding the whole list, as on the concept board (2026-12-18)
+        lv.setBackground(ui.box(Pal.CARD, Pal.EDGE, 24, 1));
+        lv.setPadding(ui.px(24), ui.px(14), ui.px(24), ui.px(12));
+        lv.setClipToPadding(false);
         adapter = new Adapter();
         lv.setAdapter(adapter);
         lv.setOnScrollListener(new AbsListView.OnScrollListener() {
@@ -453,7 +457,8 @@ final class TestPage extends Page {
             if (o instanceof String) {
                 TextView t = cv instanceof TextView ? (TextView) cv : ui.caps("");
                 t.setText(((String) o).toUpperCase(Locale.US));
-                t.setPadding(ui.px(8), ui.px(i == 0 ? 4 : 22), 0, ui.px(10));
+                t.setPadding(ui.px(12), ui.px(i == 0 ? 8 : 26), 0, ui.px(10));
+                t.setTextColor(Pal.AMB2);
                 return t;
             }
             return row((TestTable.Row) o, i);
@@ -465,8 +470,13 @@ final class TestPage extends Page {
         Holder hd = new Holder();
         hd.row = r;
         LinearLayout box = ui.col();
-        box.setPadding(ui.px(20), ui.px(12), ui.px(20), ui.px(12));
-        box.setBackground(ui.box(i % 2 == 0 ? Pal.CARD : Pal.CARD_ALT, 0, 12, 0));
+        box.setPadding(ui.px(12), ui.px(14), ui.px(12), ui.px(14));
+        // plain rows with a hairline under each (the card is the frame)
+        android.graphics.drawable.GradientDrawable line = ui.box(Pal.EDGE, 0, 0, 0);
+        android.graphics.drawable.LayerDrawable bg = new android.graphics.drawable.LayerDrawable(new android.graphics.drawable.Drawable[]{
+                line, ui.box(Pal.CARD, 0, 0, 0)});
+        bg.setLayerInset(1, 0, 0, 0, Math.max(1, ui.px(1)));
+        box.setBackground(bg);
         LinearLayout top = ui.row();
         LinearLayout names = ui.col();
         hd.name = ui.text(r.label, 17, r.mode == TestTable.WRITE ? Pal.TEXT : Pal.DIM, Draw.MED);
