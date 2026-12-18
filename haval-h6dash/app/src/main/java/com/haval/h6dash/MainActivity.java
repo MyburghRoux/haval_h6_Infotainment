@@ -71,7 +71,6 @@ public class MainActivity extends Activity implements DashView.Host {
         final Launcher launcher = new Launcher(this);
         pages.add(new DrivePage(car, launcher));
         TripPage trip = new TripPage(car, new Runnable() { public void run() { askResetTripA(); } });
-        trip.askPrice = new Runnable() { public void run() { askFuelPrice(); } };
         pages.add(trip);
         trail = new TrailPage(car);
         pages.add(trail);
@@ -94,6 +93,10 @@ public class MainActivity extends Activity implements DashView.Host {
             public void addRefuel() { askRefuel(null); }
             public void askPrice() { askFuelPrice(); }
         }));
+        pages.add(new TrailLogPage(this, car));        // 14: off-road runs, daylight, way back to tar, surface
+        pages.add(new RoadPage(this, car));            // 15: pothole memory, hard-brake / jolt snapshots
+        pages.add(new ServicePage(this, car));         // 16: service countdown, tyres, puncture watch
+        pages.add(new AutoClimatePage(car));           // 17: arrive cool, recirculate in tunnels / on dust, sunshade
 
         root = new FrameLayout(this);
         root.setBackgroundColor(Pal.BG);
@@ -327,6 +330,7 @@ public class MainActivity extends Activity implements DashView.Host {
                     .create();
             dlg.getWindow().setSoftInputMode(WindowManager.LayoutParams.SOFT_INPUT_STATE_ALWAYS_VISIBLE);
             dlg.show();
+            H6Dialog.popIn(dlg);
             in.requestFocus();
         } catch (Throwable t) { Log.w(Pal.TAG, "ui: price dialog: " + t); }
     }
@@ -374,6 +378,7 @@ public class MainActivity extends Activity implements DashView.Host {
                     .create();
             dlg.getWindow().setSoftInputMode(WindowManager.LayoutParams.SOFT_INPUT_STATE_ALWAYS_VISIBLE);
             dlg.show();
+            H6Dialog.popIn(dlg);
             litres.requestFocus();
         } catch (Throwable t) { Log.w(Pal.TAG, "ui: refuel dialog: " + t); }
     }
@@ -515,6 +520,15 @@ public class MainActivity extends Activity implements DashView.Host {
         Page p = pages.get(i);
         mountView(p);
         dash.setCurrent(i);
+        // a view page slides in like the drawn ones (2026-12-18)
+        if (p.hasView() && host.getChildCount() > 0 && Draw.animate) {
+            View v = host.getChildAt(0);
+            v.animate().cancel();
+            v.setAlpha(0.25f);
+            v.setTranslationX(dash.slideDir() * 70 * scale);
+            v.animate().alpha(1).translationX(0).setDuration(DashView.SLIDE_MS)
+                    .setInterpolator(new android.view.animation.DecelerateInterpolator(1.5f)).start();
+        }
         if (resumed) p.onShow();
     }
 

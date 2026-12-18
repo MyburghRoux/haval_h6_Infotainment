@@ -1,0 +1,237 @@
+package com.haval.h6dash;
+
+import android.content.SharedPreferences;
+import android.util.Log;
+
+import java.util.ArrayList;
+import java.util.List;
+import java.util.Locale;
+
+/**
+ * Comfort › Auto climate (driver's picks 101, 108, 109, 112 on 2026-12-18; each has its own switch):
+ *  - Arrive cool: a hot start gets A/C on, 16 °C and fan 6 for two minutes, then the driver's own
+ *    temperature and fan come back. Anything the driver changes in between is left as it is.
+ *  - Recirculate in tunnels: the GPS dropping out while driving (a tunnel) switches to recirculate until
+ *    it's back; spots the driver saved (smoke, a dump, a factory) do the same within 300 m.
+ *  - Recirculate on dust: while Road watch reads a rough (gravel) surface; fresh air after a minute of tar.
+ *  - Sunshade: sun high and hot outside closes the sunshade once a drive; reopened, it stays open.
+ * Climate writes go through Controls' allow-list and read-back as automation sends. Recirculation is
+ * shared: switched back only if this class switched it on, and the driver switching it off wins until
+ * the reasons have passed.
+ */
+final class ClimateAuto {
+    private ClimateAuto() {}
+
+    static final String K_COOL = "clim.cool", K_TUNNEL = "clim.tunnel", K_DUST = "clim.dust", K_SHADE = "clim.shade", K_SPOTS = "clim.spots";
+    static boolean on(SharedPreferences p, String k) { return p.getBoolean(k, true); }
+
+    // Arrive cool
+    static final double COOL_C = 28;
+    static final int COOL_TENTHS = 160, COOL_FAN = 6;
+    static final long COOL_MS = 120000, WAIT_MS = 90000;
+    // Tunnels and saved spots
+    static final double TUNNEL_KMH = 30;
+    static final long TUNNEL_LOST_MS = 4000, TUNNEL_BACK_MS = 5000, TUNNEL_MAX_MS = 10 * 60000, FIX_RECENT_MS = 30000;
+    static final double SPOT_M = 300;
+    static final int SPOTS_MAX = 30;
+    // Dust
+    static final long DUST_CLEAR_MS = 60000;
+    static final double DUST_KMH = 10;
+    // Sunshade
+    static final double SHADE_C = 28, SHADE_SUN_DEG = 50;
+    static final long SHADE_AFTER_MS = 60000;
+
+    static final int R_TUNNEL = 1, R_SPOT = 2, R_DUST = 4;
+
+    private static boolean cycleOn, coolDone, shadeDone;
+    private static long onAt, coolAt;
+    private static int coolWasTenths = -1, coolWasFan = -1;
+    private static int reasons;
+    private static boolean ownRecirc, overridden;
+    private static long recircAt, lostAt, backAt, tunnelAt, smoothAt;
+    /** What each did last, for the page. */
+    static volatile String lastCool = "", lastRecirc = "", lastShade = "";
+
+    /** From the car's poll loop, about once a second (only the Car that owns the automations). */
+    static synchronized void tick(Car c) {
+        if (c.demo) return;
+        long now = System.currentTimeMillis();
+        if (!Auto.running(c)) {
+            if (coolAt > 0) coolBack(c, "engine off");
+            cycleOn = false; coolDone = shadeDone = false; reasons = 0; ownRecirc = overridden = false; lostAt = backAt = tunnelAt = smoothAt = 0;
+            return;
+        }
+        if (!cycleOn) {
+            cycleOn = true; onAt = now;
+            boolean moving = !Double.isNaN(c.speedKmh) && c.speedKmh > 3;
+            coolDone = moving;   // opened mid-drive: no cool-down this drive
+            shadeDone = false;
+        }
+        SharedPreferences p = c.prefs;
+        cool(c, p, now);
+        int want = 0;
+        if (on(p, K_TUNNEL)) want |= tunnel(c, now) | spot(c);
+        if (on(p, K_DUST)) want |= dust(c, now);
+        recirc(c, want, now);
+        shade(c, p, now);
+    }
+
+    // ------------------------------------------------------------------ arrive cool
+    private static void cool(Car c, SharedPreferences p, long now) {
+        if (coolAt > 0) {
+            if (now - coolAt >= COOL_MS) coolBack(c, "after two minutes");
+            return;
+        }
+        if (coolDone) return;
+        if (!on(p, K_COOL)) { coolDone = true; return; }
+        double out = c.outsideC, t = c.tDriver, f = c.fan;
+        if (Double.isNaN(out) || Double.isNaN(t) || Double.isNaN(f)) { if (now - onAt > WAIT_MS) coolDone = true; return; }
+        coolDone = true;
+        if (out < COOL_C) return;
+        coolWasTenths = (int) Math.round(t * 2) * 5;
+        coolWasFan = (int) Math.round(f);
+        if (c.hvacPower != null && c.hvacPower == 0) c.controls.toggle("Arrive cool: climate", Car.H_POWER, true, true);
+        if (c.ac == null || c.ac == 0) c.controls.toggle("Arrive cool: A/C", Car.H_AC, true, true);
+        c.controls.temp("Arrive cool: 16 °C", Car.H_T_DRIVER, COOL_TENTHS, true);
+        if (c.dual != null && c.dual == 1 && !Double.isNaN(c.tPass)) c.controls.temp("Arrive cool: passenger 16 °C", Car.H_T_PASS, COOL_TENTHS, true);
+        c.controls.fan("Arrive cool: fan " + COOL_FAN, COOL_FAN, true);
+        coolAt = now;
+        lastCool = String.format(Locale.US, "%.0f °C outside: A/C at 16 °C, fan %d for two minutes", out, COOL_FAN);
+        Log.i(Pal.TAG, "climate auto: " + lastCool);
+    }
+
+    private static void coolBack(Car c, String why) {
+        coolAt = 0;
+        // Only what still reads as the cool-down goes back: a change by the driver stays.
+        boolean tempOurs = Math.abs(c.tDriver - COOL_TENTHS / 10.0) < 0.3, fanOurs = Math.abs(c.fan - COOL_FAN) < 0.5;
+        if (tempOurs && coolWasTenths >= Controls.TEMP_MIN && coolWasTenths <= Controls.TEMP_MAX && coolWasTenths != COOL_TENTHS) {
+            c.controls.temp("Arrive cool: back to " + coolWasTenths / 10.0 + " °C", Car.H_T_DRIVER, coolWasTenths, true);
+            if (c.dual != null && c.dual == 1 && Math.abs(c.tPass - COOL_TENTHS / 10.0) < 0.3)
+                c.controls.temp("Arrive cool: passenger back", Car.H_T_PASS, coolWasTenths, true);
+        }
+        if (fanOurs && coolWasFan >= 1 && coolWasFan <= Controls.FAN_MAX && coolWasFan != COOL_FAN)
+            c.controls.fan("Arrive cool: fan back to " + coolWasFan, coolWasFan, true);
+        lastCool = "Cooled down, then your settings came back (" + why + ")" + (tempOurs && fanOurs ? "" : "; what you changed stayed");
+        Log.i(Pal.TAG, "climate auto: " + lastCool);
+    }
+
+    // ------------------------------------------------------------------ recirculation reasons
+    /** A tunnel: the GPS had a fix moments ago and lost it while driving. */
+    private static int tunnel(Car c, long now) {
+        boolean fresh = c.gpsFresh();
+        double v = c.speedKmh;
+        boolean held = (reasons & R_TUNNEL) != 0;
+        if (held) {
+            if (fresh) { if (backAt == 0) backAt = now; if (now - backAt >= TUNNEL_BACK_MS) { lostAt = 0; return 0; } }
+            else backAt = 0;
+            if (now - tunnelAt > TUNNEL_MAX_MS) { lostAt = 0; return 0; }   // not a tunnel after all (parked in a garage)
+            return R_TUNNEL;
+        }
+        backAt = 0;
+        boolean recentFix = c.lastFixMs > 0 && now - c.lastFixMs < FIX_RECENT_MS;
+        if (fresh || !recentFix || Double.isNaN(v) || v < TUNNEL_KMH) { lostAt = 0; return 0; }
+        if (lostAt == 0) lostAt = now;
+        if (now - lostAt < TUNNEL_LOST_MS) return 0;
+        tunnelAt = now;
+        return R_TUNNEL;
+    }
+
+    private static int spot(Car c) {
+        if (Double.isNaN(c.lat) || !c.gpsFresh()) return 0;
+        for (double[] s : spots(c.prefs)) if (TrackRecorder.metres(c.lat, c.lon, s[0], s[1]) < SPOT_M) return R_SPOT;
+        return 0;
+    }
+
+    private static int dust(Car c, long now) {
+        boolean rough = RoadWatch.get(c.context()).rough && !Double.isNaN(c.speedKmh) && c.speedKmh > DUST_KMH;
+        if (rough) { smoothAt = 0; return R_DUST; }
+        if ((reasons & R_DUST) == 0) return 0;
+        if (smoothAt == 0) smoothAt = now;
+        return now - smoothAt < DUST_CLEAR_MS ? R_DUST : 0;
+    }
+
+    private static void recirc(Car c, int want, long now) {
+        Integer r = c.recirc;   // 1: recirculating
+        if (want != 0 && reasons == 0) {
+            overridden = false;
+            if (r != null && r == 1) { ownRecirc = false; lastRecirc = why(want) + ": already recirculating"; }
+            else {
+                c.controls.toggle(why(want) + ": recirculate", Car.H_RECIRC, true, true);
+                ownRecirc = true; recircAt = now;
+                lastRecirc = why(want) + ": switched to recirculate";
+            }
+            Log.i(Pal.TAG, "climate auto: " + lastRecirc);
+        } else if (want != 0 && ownRecirc && !overridden && now - recircAt > 15000 && r != null && r == 0) {
+            overridden = true;   // the driver went back to fresh air: leave it
+            ownRecirc = false;
+            lastRecirc = "You switched to fresh air: left as you set it";
+            Log.i(Pal.TAG, "climate auto: driver chose fresh air");
+        } else if (want == 0 && reasons != 0) {
+            if (ownRecirc && r != null && r == 1) {
+                c.controls.toggle(why(reasons) + " passed: fresh air", Car.H_RECIRC, false, true);
+                lastRecirc = why(reasons) + " passed: back to fresh air";
+            } else lastRecirc = why(reasons) + " passed";
+            ownRecirc = overridden = false;
+            Log.i(Pal.TAG, "climate auto: " + lastRecirc);
+        }
+        reasons = want;
+    }
+
+    static String why(int r) {
+        return (r & R_TUNNEL) != 0 ? "Tunnel" : (r & R_SPOT) != 0 ? "Saved spot" : (r & R_DUST) != 0 ? "Dust road" : "";
+    }
+    static synchronized int reasons() { return reasons; }
+
+    // ------------------------------------------------------------------ sunshade
+    private static void shade(Car c, SharedPreferences p, long now) {
+        if (shadeDone) return;
+        if (!on(p, K_SHADE) || !c.shadeFitted) { shadeDone = true; return; }
+        if (now - onAt < SHADE_AFTER_MS) return;
+        double out = c.outsideC, el = sunNow(c, now);
+        if (Double.isNaN(out) || Double.isNaN(el) || c.shade == null) return;
+        if (out < SHADE_C || el < SHADE_SUN_DEG) return;   // checked again until it's hot and high
+        shadeDone = true;
+        if (c.shade == Car.ROOF_CLOSE) return;
+        c.controls.autoCloseShade("Sunshade closed: sun overhead");
+        lastShade = String.format(Locale.US, "Sun %.0f° up, %.0f °C: sunshade closed", el, out);
+        Log.i(Pal.TAG, "climate auto: " + lastShade);
+    }
+
+    static double sunNow(Car c, long now) {
+        double lat = c.demo ? TrailLogPage.DEMO_LAT : c.lat, lon = c.demo ? TrailLogPage.DEMO_LON : c.lon;
+        return TrailLog.sunElevation(now, lat, lon);
+    }
+
+    // ------------------------------------------------------------------ saved spots
+    static List<double[]> spots(SharedPreferences p) {
+        List<double[]> out = new ArrayList<double[]>();
+        String s = p.getString(K_SPOTS, "");
+        for (String one : s.split(";")) {
+            String[] ll = one.split(",");
+            if (ll.length != 2) continue;
+            try { out.add(new double[]{Double.parseDouble(ll[0]), Double.parseDouble(ll[1])}); } catch (NumberFormatException ignore) {}
+        }
+        return out;
+    }
+
+    /** Save where the car is now (returns false without a GPS fix). */
+    static boolean saveSpot(Car c) {
+        if (Double.isNaN(c.lat) || !c.gpsFresh()) return false;
+        List<double[]> l = spots(c.prefs);
+        for (double[] s : l) if (TrackRecorder.metres(c.lat, c.lon, s[0], s[1]) < SPOT_M) return true;   // already covered
+        l.add(new double[]{c.lat, c.lon});
+        while (l.size() > SPOTS_MAX) l.remove(0);
+        StringBuilder b = new StringBuilder();
+        for (double[] s : l) b.append(b.length() > 0 ? ";" : "").append(String.format(Locale.US, "%.5f,%.5f", s[0], s[1]));
+        c.prefs.edit().putString(K_SPOTS, b.toString()).apply();
+        return true;
+    }
+
+    static void forgetSpots(SharedPreferences p) { p.edit().remove(K_SPOTS).apply(); }
+
+    /** For tests. */
+    static synchronized void reset() {
+        cycleOn = coolDone = shadeDone = false; coolAt = 0; reasons = 0; ownRecirc = overridden = false;
+        lostAt = backAt = tunnelAt = smoothAt = 0; lastCool = lastRecirc = lastShade = "";
+    }
+}

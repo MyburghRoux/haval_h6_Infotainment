@@ -1,7 +1,6 @@
 package com.haval.h6dash;
 
 import android.content.Context;
-import android.graphics.Canvas;
 import android.view.Gravity;
 import android.view.View;
 import android.view.ViewGroup;
@@ -16,7 +15,7 @@ import java.util.Date;
 import java.util.List;
 import java.util.Locale;
 
-/** "Log": every drive (logbook, business/private) and fuel costs (2026-12-17). */
+/** "Logbook": every drive (business / private) with totals and the CSV export. Fuel costs are on Fuel. */
 final class LogPage extends Page {
     private final Context ctx;
     private final Car car;
@@ -25,8 +24,8 @@ final class LogPage extends Page {
     private ListView lv;
     private final List<Logbook.Drive> shown = new ArrayList<Logbook.Drive>();
     private Adapter adapter;
-    private TextView tPrice, tWeek, tMonth, t30, tRefuels, tExport, tEmpty;
-    private Chart chart;
+    private TextView tExport, tEmpty, tCount;
+    private TextView[][] tiles;
     private long lastRefresh;
 
     LogPage(Context ctx, Car car) { super("Log"); this.ctx = ctx; this.car = car; }
@@ -39,14 +38,35 @@ final class LogPage extends Page {
         if (root != null && ui != null && ui.same(u)) return root;
         ui = u;
         lv = new ListView(ctx);
-        lv.setDivider(null);
+        lv.setDivider(new android.graphics.drawable.ColorDrawable(Pal.EDGE));
+        lv.setDividerHeight(Math.max(1, ui.px(1)));
         lv.setSelector(new android.graphics.drawable.ColorDrawable(0));
+        // one card holding the table, as on the concept boards (2026-12-18)
+        lv.setBackground(ui.box(Pal.CARD, Pal.EDGE, 24, 1));
+        lv.setPadding(ui.px(24), ui.px(4), ui.px(24), ui.px(12));
+        lv.setClipToPadding(false);
         LinearLayout head = ui.col();
-        head.addView(ui.caps("DRIVES"));
+        head.setPadding(0, ui.px(18), 0, 0);
+        LinearLayout tr = ui.row();
+        tr.addView(ui.caps("DRIVES"), new LinearLayout.LayoutParams(0, Ui.WRAP, 1f));
+        tCount = ui.text("", 14, Pal.DIM, Draw.MED);
+        tr.addView(tCount);
+        head.addView(tr);
         tEmpty = ui.text("", 15, Pal.FAINT, Draw.MED);
-        tEmpty.setPadding(0, ui.px(8), 0, ui.px(8));
+        tEmpty.setPadding(0, ui.px(10), 0, 0);
         head.addView(tEmpty);
-        head.setPadding(ui.px(8), 0, 0, ui.px(6));
+        LinearLayout heads = ui.row();
+        heads.setPadding(ui.px(12), ui.px(18), ui.px(12), ui.px(10));
+        heads.addView(ui.caps("WHEN"), new LinearLayout.LayoutParams(0, Ui.WRAP, 1f));
+        for (int k = 0; k < COLS.length; k++) {
+            TextView t = ui.caps(COLS[k]);
+            t.setGravity(Gravity.END);
+            heads.addView(t, new LinearLayout.LayoutParams(ui.px(COL_W[k]), Ui.WRAP));
+        }
+        TextView tg = ui.caps("TAG");
+        tg.setGravity(Gravity.END);
+        heads.addView(tg, new LinearLayout.LayoutParams(ui.px(150), Ui.WRAP));
+        head.addView(heads);
         lv.addHeaderView(head, null, false);
         adapter = new Adapter();
         lv.setAdapter(adapter);
@@ -57,55 +77,55 @@ final class LogPage extends Page {
         android.widget.ScrollView side = new android.widget.ScrollView(ctx);
         side.setVerticalScrollBarEnabled(false);
         side.addView(side(), new android.widget.FrameLayout.LayoutParams(Ui.MATCH, Ui.WRAP));
-        row.addView(side, new LinearLayout.LayoutParams(ui.px(640), Ui.MATCH));
+        row.addView(side, new LinearLayout.LayoutParams(ui.px(560), Ui.MATCH));
         root = row;
         refresh();
         return row;
     }
 
+    static final String[] COLS = {"KM", "TIME", "L/100", "COST", "TOP"};
+    static final float[] COL_W = {110, 110, 110, 130, 120};
+
     private View side() {
-        LinearLayout box = ui.card("FUEL COSTS");
-        LinearLayout pr = ui.row();
-        pr.setPadding(0, ui.px(14), 0, 0);
-        tPrice = ui.text("", 22, Pal.TEXT, Draw.MED);
-        pr.addView(tPrice, new LinearLayout.LayoutParams(0, Ui.WRAP, 1f));
-        double[] steps = {-1, -0.1, 0.1, 1};
-        String[] labs = {"−1", "−0.10", "+0.10", "+1"};
-        for (int i = 0; i < 4; i++) {
-            final double st = steps[i];
-            TextView b = small(labs[i]);
-            b.setOnClickListener(new View.OnClickListener() { public void onClick(View v) {
-                double p = book().price();
-                if (p <= 0) p = 22;   // a sensible start for petrol in South Africa, late 2026
-                book().setPrice(Math.round((p + st) * 100) / 100.0);
-                refresh();
-            }});
-            LinearLayout.LayoutParams lp = new LinearLayout.LayoutParams(Ui.WRAP, Ui.WRAP);
-            lp.leftMargin = ui.px(8);
-            pr.addView(b, lp);
+        LinearLayout box = ui.card("TOTALS");
+        tiles = new TextView[3][3];
+        String[] names = {"THIS WEEK", "THIS MONTH", "30 DAYS"};
+        for (int k = 0; k < 3; k++) {
+            LinearLayout t = ui.col();
+            t.setBackground(ui.box(Pal.CARD2, 0, 16, 0));
+            t.setPadding(ui.px(18), ui.px(14), ui.px(18), ui.px(14));
+            LinearLayout top = ui.row();
+            top.addView(ui.caps(names[k]), new LinearLayout.LayoutParams(0, Ui.WRAP, 1f));
+            tiles[k][2] = ui.text("", 15, Pal.SILVER, Draw.MED);
+            top.addView(tiles[k][2]);
+            t.addView(top);
+            LinearLayout big = ui.row();
+            big.setGravity(Gravity.BOTTOM);
+            big.setPadding(0, ui.px(8), 0, 0);
+            tiles[k][0] = ui.text("", 40, Pal.TEXT, Draw.COND);
+            big.addView(tiles[k][0]);
+            TextView km = ui.text(" km", 17, Pal.SILVER, Draw.MED);
+            km.setPadding(0, 0, 0, ui.px(5));
+            big.addView(km);
+            t.addView(big);
+            tiles[k][1] = ui.text("", 15, Pal.DIM, Draw.MED);
+            tiles[k][1].setPadding(0, ui.px(6), 0, 0);
+            t.addView(tiles[k][1]);
+            LinearLayout.LayoutParams lp = new LinearLayout.LayoutParams(Ui.MATCH, Ui.WRAP);
+            lp.topMargin = ui.px(k == 0 ? 14 : 10);
+            box.addView(t, lp);
         }
-        box.addView(pr);
-        TextView hint = ui.text("Price per litre at your last fill-up. Each drive keeps the price it was driven at.", 13, Pal.FAINT, Draw.REG);
-        hint.setPadding(0, ui.px(6), 0, ui.px(12));
+        TextView hint = ui.text("Fuel price, costs and fill-ups are on Trips › Fuel.", 13, Pal.FAINT, Draw.MED);
+        hint.setPadding(0, ui.px(12), 0, 0);
         box.addView(hint);
-        tWeek = line(box); tMonth = line(box); t30 = line(box);
-        box.addView(ui.gap(1, 12));
-        box.addView(ui.caps("L/100 KM, LAST 20 DRIVES"));
-        chart = new Chart(ctx);
-        box.addView(chart, new LinearLayout.LayoutParams(Ui.MATCH, ui.px(140)));
-        box.addView(ui.gap(1, 12));
-        box.addView(ui.caps("FILL-UPS"));
-        tRefuels = ui.text("", 15, Pal.DIM, Draw.REG);
-        tRefuels.setPadding(0, ui.px(8), 0, 0);
-        tRefuels.setLineSpacing(0, 1.2f);
-        box.addView(tRefuels);
+
         TextView ex = ui.button("Export logbook (CSV)", false);
         ex.setOnClickListener(new View.OnClickListener() { public void onClick(View v) {
             try { tExport.setText("Saved " + book().export().getName() + " (tools/car.sh pull copies it)"); }
             catch (Throwable t) { tExport.setText("Not saved: " + t.getMessage()); }
         }});
         LinearLayout.LayoutParams ep = new LinearLayout.LayoutParams(Ui.MATCH, Ui.WRAP);
-        ep.topMargin = ui.px(16);
+        ep.topMargin = ui.px(14);
         box.addView(ex, ep);
         tExport = ui.text("", 14, Pal.FAINT, Draw.REG);
         tExport.setPadding(0, ui.px(8), 0, 0);
@@ -113,18 +133,10 @@ final class LogPage extends Page {
         return box;
     }
 
-    private TextView line(LinearLayout box) {
-        TextView t = ui.text("", 16, Pal.TEXT, Draw.REG);
-        t.setPadding(0, ui.px(8), 0, 0);
-        box.addView(t);
-        return t;
-    }
-
     private TextView small(String t) {
         TextView b = ui.text(t, 15, Pal.TEXT, Draw.MED);
         b.setGravity(Gravity.CENTER);
         b.setPadding(ui.px(14), ui.px(9), ui.px(14), ui.px(9));
-        b.setBackground(ui.box(Pal.CARD2, Pal.EDGE, 14, 1));
         b.setClickable(true);
         return b;
     }
@@ -139,31 +151,56 @@ final class LogPage extends Page {
     }
 
     void refresh() {
-        if (tPrice == null) return;
+        if (tiles == null) return;
         Logbook b = book();
         long now = System.currentTimeMillis();
-        double p = b.price();
-        tPrice.setText(p > 0 ? String.format(Locale.US, "R%.2f per litre", p) : "Price not set");
-        tWeek.setText(sumText("This week", b.since(Logbook.startOfWeek(now))));
-        tMonth.setText(sumText("This month", b.since(Logbook.startOfMonth(now))));
-        t30.setText(sumText("Last 30 days", b.since(now - 30L * 24 * 3600 * 1000)));
-        StringBuilder r = new StringBuilder();
-        SimpleDateFormat f = new SimpleDateFormat("EEE d MMM HH:mm", Locale.US);
-        synchronized (b) {
-            for (int i = b.refuels.size() - 1, n = 0; i >= 0 && n < 5; i--, n++) {
-                Logbook.Refuel x = b.refuels.get(i);
-                r.append(f.format(new Date(x.at))).append(String.format(Locale.US, "  ·  %.1f L", x.litres));
-                if (x.price > 0) r.append("  ·  ").append(money(x.cost()));
-                r.append('\n');
-            }
+        List<Logbook.Drive> all = car.demo ? demoDrives(now) : b.drivesNewestFirst();
+        Logbook.Sum[] sums = car.demo ? demoSums(all, now) : new Logbook.Sum[]{
+                b.since(Logbook.startOfWeek(now)), b.since(Logbook.startOfMonth(now)), b.since(now - 30L * 24 * 3600 * 1000)};
+        for (int k = 0; k < 3; k++) {
+            Logbook.Sum m = sums[k];
+            tiles[k][0].setText(m.drives == 0 ? "—" : String.valueOf(Math.round(m.km)));
+            tiles[k][0].setTextColor(m.drives == 0 ? Pal.FAINT : Pal.TEXT);
+            tiles[k][2].setText(m.costKnown && m.cost > 0 ? money(m.cost) : "");
+            tiles[k][1].setText(m.drives == 0 ? "no drives" : String.format(Locale.US, "%d drive%s · %.1f L%s", m.drives, m.drives == 1 ? "" : "s", m.litres,
+                    m.km >= 5 && m.litres >= 0.3 ? String.format(Locale.US, " · %.1f L/100", m.litres / m.km * 100) : ""));
         }
-        tRefuels.setText(r.length() == 0 ? "None seen yet (a rise of 3 L or more while parked)" : r.toString().trim());
         shown.clear();
-        shown.addAll(b.drivesNewestFirst());
-        tEmpty.setText(shown.isEmpty() ? "Drives appear here by themselves, from engine on to engine off, even with H6 Dash closed." : "Tap Private / Business to tag a drive.");
+        shown.addAll(all);
+        tEmpty.setText(shown.isEmpty() ? "Drives appear here by themselves, from engine on to engine off, even with H6 Dash closed." : "");
+        tEmpty.setVisibility(shown.isEmpty() ? View.VISIBLE : View.GONE);
+        tCount.setText(shown.isEmpty() ? "" : shown.size() + " drives · tap a tag to change it" + (car.demo ? " · demo" : ""));
         adapter.notifyDataSetChanged();
-        chart.invalidate();
         lastRefresh = now;
+    }
+
+    /** Made-up drives for demo mode (not saved). */
+    private List<Logbook.Drive> demo;
+    private List<Logbook.Drive> demoDrives(long now) {
+        if (demo != null) return demo;
+        demo = new ArrayList<Logbook.Drive>();
+        double[][] v = {{23.4, 31, 2.1, 118}, {8.2, 17, 0.9, 72}, {41.0, 38, 3.4, 124}, {6.1, 12, 0.8, 64}, {112.6, 84, 9.8, 131}, {14.8, 22, 1.5, 96},
+                {3.2, 9, 0.5, 58}, {27.5, 33, 2.6, 110}, {18.3, 26, 1.8, 102}};
+        long t = now - 2 * 3600000L;
+        for (int k = 0; k < v.length; k++) {
+            Logbook.Drive d = new Logbook.Drive();
+            d.end = t; d.start = t - (long) v[k][1] * 60000; d.km = v[k][0]; d.litres = v[k][2]; d.maxKmh = v[k][3];
+            d.price = 22.85; d.business = k % 3 == 0;
+            demo.add(d);
+            t -= (k % 2 == 0 ? 9 : 20) * 3600000L;
+        }
+        return demo;
+    }
+
+    private static Logbook.Sum[] demoSums(List<Logbook.Drive> all, long now) {
+        long[] from = {Logbook.startOfWeek(now), Logbook.startOfMonth(now), now - 30L * 24 * 3600 * 1000};
+        Logbook.Sum[] out = new Logbook.Sum[3];
+        for (int k = 0; k < 3; k++) {
+            Logbook.Sum m = new Logbook.Sum();
+            for (Logbook.Drive d : all) if (d.start >= from[k]) { m.drives++; m.km += d.km; m.litres += d.litres; m.cost += d.cost(); }
+            out[k] = m;
+        }
+        return out;
     }
 
     @Override void onShow() { refresh(); }
@@ -177,58 +214,36 @@ final class LogPage extends Page {
         public View getView(int i, View cv, ViewGroup parent) {
             final Logbook.Drive d = shown.get(i);
             LinearLayout r = ui.row();
-            r.setPadding(ui.px(20), ui.px(12), ui.px(20), ui.px(12));
-            r.setBackground(ui.box(i % 2 == 0 ? Pal.CARD : Pal.CARD_ALT, 0, 12, 0));
+            r.setPadding(ui.px(12), ui.px(12), ui.px(12), ui.px(12));
+            if (d.open) r.setBackground(ui.box(Pal.AMB_ROW, 0, 10, 0));
             LinearLayout names = ui.col();
-            SimpleDateFormat day = new SimpleDateFormat("EEE d MMM  HH:mm", Locale.US), hm = new SimpleDateFormat("HH:mm", Locale.US);
-            names.addView(ui.text(day.format(new Date(d.start)) + "–" + hm.format(new Date(d.end)) + (d.open ? "  (driving)" : ""), 17, Pal.TEXT, Draw.MED));
-            String per = Double.isNaN(d.per100()) ? "" : String.format(Locale.US, "  ·  %.1f L/100", d.per100());
-            TextView sub = ui.text(String.format(Locale.US, "%.1f km  ·  %d min  ·  %.2f L%s  ·  %s  ·  top %.0f km/h",
-                    d.km, d.minutes(), d.litres, per, money(d.cost()), d.maxKmh), 14, Pal.DIM, Draw.REG);
-            sub.setPadding(0, ui.px(4), 0, 0);
-            names.addView(sub);
+            SimpleDateFormat day = new SimpleDateFormat("EEE d MMM", Locale.US), hm = new SimpleDateFormat("HH:mm", Locale.US);
+            names.addView(ui.text(day.format(new Date(d.start)), 18, Pal.TEXT, Draw.MED));
+            TextView when = ui.text(hm.format(new Date(d.start)) + "–" + hm.format(new Date(d.end)) + (d.open ? " · driving now" : ""), 14, d.open ? Pal.AMB2 : Pal.DIM, Draw.MED);
+            when.setPadding(0, ui.px(4), 0, 0);
+            names.addView(when);
             r.addView(names, new LinearLayout.LayoutParams(0, Ui.WRAP, 1f));
-            final TextView tag = ui.button(d.business ? "Business" : "Private", d.business);
+            double per = d.per100(), cost = d.cost();
+            String[] vals = {String.format(Locale.US, "%.1f", d.km), d.minutes() + " min", Double.isNaN(per) ? "—" : String.format(Locale.US, "%.1f", per),
+                    Double.isNaN(cost) ? "—" : money(cost), String.format(Locale.US, "%.0f", d.maxKmh)};
+            for (int k = 0; k < vals.length; k++) {
+                TextView t = ui.text(vals[k], k == 0 ? 24 : 19, "—".equals(vals[k]) ? Pal.FAINT : Pal.TEXT, k == 0 ? Draw.COND : Draw.MED);
+                t.setGravity(Gravity.END);
+                t.setSingleLine(true);
+                r.addView(t, new LinearLayout.LayoutParams(ui.px(COL_W[k]), Ui.WRAP));
+            }
+            LinearLayout tw = ui.row();
+            tw.setGravity(Gravity.END | Gravity.CENTER_VERTICAL);
+            final TextView tag = small(d.business ? "Business" : "Private");
+            ui.lit(tag, d.business);
             tag.setOnClickListener(new View.OnClickListener() { public void onClick(View v) {
-                book().tag(d, !d.business);
+                if (car.demo) d.business = !d.business; else book().tag(d, !d.business);
                 tag.setText(d.business ? "Business" : "Private");
                 ui.lit(tag, d.business);
             }});
-            r.addView(tag);
-            LinearLayout wrap = ui.col();
-            wrap.setPadding(0, 0, 0, ui.px(6));
-            wrap.addView(r);
-            return wrap;
-        }
-    }
-
-    /** Bars of L/100 km for the last 20 drives of 5 km or more, oldest on the left. */
-    private final class Chart extends View {
-        private final Draw d = new Draw();
-        Chart(Context c) { super(c); }
-        @Override protected void onDraw(Canvas c) {
-            float s = ui.s, w = getWidth() / s, h = getHeight() / s;
-            c.save();
-            c.scale(s, s);
-            List<Double> v = new ArrayList<Double>();
-            synchronized (book()) {
-                for (Logbook.Drive x : book().drives) if (!Double.isNaN(x.per100())) v.add(x.per100());
-            }
-            if (v.size() > 20) v = v.subList(v.size() - 20, v.size());
-            if (v.isEmpty()) {
-                d.text(c, 0, h / 2, "Fills in after drives of 5 km or more", 14, Pal.FAINT, Draw.MED, Draw.L);
-            } else {
-                double max = 0, sum = 0;
-                for (double x : v) { max = Math.max(max, x); sum += x; }
-                max = Math.max(max, 12);
-                float bw = w / 20f;
-                for (int i = 0; i < v.size(); i++) {
-                    float bh = (float) (v.get(i) / max * (h - 30));
-                    d.rect(c, i * bw + 3, h - 8 - bh, bw - 6, bh, 4, i == v.size() - 1 ? Pal.AMB : Pal.AMB_LO);
-                }
-                d.text(c, w, 14, String.format(Locale.US, "average %.1f", sum / v.size()), 13, Pal.DIM, Draw.MED, Draw.R);
-            }
-            c.restore();
+            tw.addView(tag);
+            r.addView(tw, new LinearLayout.LayoutParams(ui.px(150), Ui.WRAP));
+            return r;
         }
     }
 }

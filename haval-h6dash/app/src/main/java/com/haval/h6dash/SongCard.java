@@ -42,6 +42,7 @@ final class SongCard extends View {
         ax0 = x0; ax1 = x1; openedAt = System.currentTimeMillis();
         setVisibility(VISIBLE);
         invalidate();
+        H6Dialog.dropIn(this);
     }
 
     void hide() { setVisibility(GONE); }

@@ -22,8 +22,11 @@ final class OffRoadPage extends Page {
     private final Car car;
     private final RectF[] presetBtn = {new RectF(), new RectF(), new RectF(), new RectF()};
     private final RectF tMinus = new RectF(), tPlus = new RectF(), setBtn = new RectF(), recBtn = new RectF(),
-            alarmBtn = new RectF(), soundBtn = new RectF(), pMinus = new RectF(), pPlus = new RectF(),
-            rMinus = new RectF(), rPlus = new RectF(), watchSetBtn = new RectF();
+            alarmBtn = new RectF(), pathBtn = new RectF(), soundBtn = new RectF(), pMinus = new RectF(), pPlus = new RectF(),
+            rMinus = new RectF(), rPlus = new RectF(),
+            levelBtn = new RectF(), invPitchBtn = new RectF(), invRollBtn = new RectF(), swapBtn = new RectF();
+    private String sensorNote = "";
+    private long sensorNoteAt;
     private final double[] seen = {Double.NaN, Double.NaN, Double.NaN, Double.NaN};
     private long changedAt;
     private String note = "";
@@ -34,7 +37,10 @@ final class OffRoadPage extends Page {
     int preset() { return Math.max(0, Math.min(3, prefs().getInt("air.preset", 1))); }
     double target(int p) { return prefs().getFloat("air.t" + p, (float) PRESET_DEF[p]); }
 
+    static final String K_BY_PATH = "track.back.path";
+
     @Override boolean tap(float x, float y) {
+        if (pathBtn.contains(x, y)) { android.content.SharedPreferences p = ctx.getSharedPreferences("h6dash", 0); p.edit().putBoolean(K_BY_PATH, !p.getBoolean(K_BY_PATH, true)).apply(); return true; }
         SharedPreferences.Editor e = prefs().edit();
         for (int i = 0; i < 4; i++) if (presetBtn[i].contains(x, y)) { e.putInt("air.preset", i).apply(); return true; }
         int p = preset();
@@ -43,7 +49,15 @@ final class OffRoadPage extends Page {
             e.putFloat("air.t" + p, (float) Math.max(0.8, Math.min(3.0, t))).apply();
             return true;
         }
-        if (setBtn.contains(x, y) || watchSetBtn.contains(x, y)) {
+        if (levelBtn.contains(x, y)) {
+            if (car.tiltSensor && !car.demo) { car.zeroTilt(); sensorNote = "Level set: this is flat now."; }
+            else sensorNote = car.demo ? "Not in demo mode." : "No tilt sensor.";
+            sensorNoteAt = System.currentTimeMillis(); return true;
+        }
+        if (invPitchBtn.contains(x, y)) { car.flipForward(); sensorNote = "Pitch turned round: nose-up and nose-down swap."; sensorNoteAt = System.currentTimeMillis(); return true; }
+        if (invRollBtn.contains(x, y)) { e.putBoolean("invert.roll", !prefs().getBoolean("invert.roll", false)).apply(); return true; }
+        if (swapBtn.contains(x, y)) { e.putBoolean("swap.tilt", !prefs().getBoolean("swap.tilt", false)).apply(); return true; }
+        if (setBtn.contains(x, y)) {
             TyreWatch.get(ctx).tyresSet(System.currentTimeMillis());
             note = "Tyres set: the puncture watch compares from now on.";
             return true;
@@ -70,7 +84,7 @@ final class OffRoadPage extends Page {
         airDown(c, d, 1020, top, 860, bot - top);
         track(c, d, 524, top, 480, bot - top);
         tilt(c, d, 40, top, 468, 300);
-        watch(c, d, 40, top + 316, 468, bot - top - 316);
+        sensor(c, d, 40, top + 316, 468, bot - top - 316);
     }
 
     // ------------------------------------------------------------------ air down / pump up
@@ -163,17 +177,23 @@ final class OffRoadPage extends Page {
         long now = System.currentTimeMillis();
         boolean fix = Logbook.fixFresh(car, now);
         d.card(c, x, top, w, h, "TRACK", !fix ? "no GPS fix" : on ? "recording" : "not recording", on ? Pal.AMB : 0);
-        d.button(c, x + 24, top + 52, w - 48, 52, on ? "Stop recording" : "Record track", !on, recBtn);
+        float bw = (w - 48) * 0.56f;
+        d.button(c, x + 24, top + 52, bw, 52, on ? "Stop recording" : "Record track", !on, recBtn);
+        boolean byPath = ctx.getSharedPreferences("h6dash", 0).getBoolean(K_BY_PATH, true);
+        TrailPage.flatButton(c, d, x + 36 + bw, top + 52, w - 60 - bw, 52, byPath ? "Back: my path" : "Back: straight", false, pathBtn);
         TrackRecorder.Pt s = tr.start();
         float cx = x + w / 2, cy = top + 228, R = 84;
         d.ring(c, cx, cy, R, Pal.EDGE, 2);
         if (on && s != null && fix) {
             double dist = TrackRecorder.metres(car.lat, car.lon, s.lat, s.lon);
             double brg = TrackRecorder.bearing(car.lat, car.lon, s.lat, s.lon);
+            double[] along = new double[1];
+            TrackRecorder.Pt tgt = byPath ? tr.backTarget(car.lat, car.lon, along) : null;
+            if (tgt != null && dist >= 30) { brg = TrackRecorder.bearing(car.lat, car.lon, tgt.lat, tgt.lon); dist = along[0]; }
             boolean moving = now - car.gpsSpeedAt < 3000 && car.gpsSpeedKmh > 3 && !Double.isNaN(car.headingDeg);
             double ang = moving ? brg - car.headingDeg : brg;   // moving: relative to the car's nose; still: from north
             arrow(c, d, cx, cy, R - 14, (float) ang, dist < 30 ? Pal.GREEN : Pal.AMB);
-            d.text(c, cx, cy + R + 40, dist < 30 ? "Back at the start" : dist < 1000 ? Math.round(dist) + " m back to the start" : String.format(Locale.US, "%.1f km back to the start", dist / 1000),
+            d.text(c, cx, cy + R + 40, dist < 30 ? "Back at the start" : (dist < 1000 ? Math.round(dist) + " m" : String.format(Locale.US, "%.1f km", dist / 1000)) + (tgt != null ? " back along your path" : " back to the start"),
                     20, Pal.TEXT, Draw.MED, Draw.C);
             d.text(c, cx, cy + R + 64, moving ? "arrow: from the car's nose" : String.format(Locale.US, "arrow: from north (%s %.0f°)", compass(brg), brg), 14, Pal.DIM, Draw.MED, Draw.C);
         } else {
@@ -244,15 +264,17 @@ final class OffRoadPage extends Page {
     }
 
     // ------------------------------------------------------------------ slow puncture watch
-    private void watch(Canvas c, Draw d, float x, float top, float w, float h) {
-        TyreWatch tw = TyreWatch.get(ctx);
-        String worst = tw.worst();
-        d.card(c, x, top, w, h, "PUNCTURE WATCH", "one tyre falling behind the others", worst != null ? (tw.anyFast() ? Pal.RED : Pal.WARN) : 0);
-        int n = tw.samplesSinceSet();
-        String msg = worst != null ? worst
-                : n < 3 ? "Learning: " + n + " of 3 cold readings (one at the start of each drive)."
-                : "All four holding. " + n + " cold readings since the tyres were set.";
-        d.wrap(c, x + 24, top + 76, w - 48, msg, 17, worst != null ? (tw.anyFast() ? Pal.RED : Pal.WARN2) : Pal.TEXT, Draw.MED, 24);
-        d.button(c, x + 24, top + h - 76, w - 48, 52, "Tyres set (pumped / aired)", false, watchSetBtn);
+    /** Tilt sensor setup (moved from Data, 2026-12-18): level, and which way the head unit is mounted. */
+    private void sensor(Canvas c, Draw d, float x, float top, float w, float h) {
+        d.card(c, x, top, w, h, "TILT SENSOR", !car.tiltSensor ? "none in this head unit" : car.levelKnown() ? "level set" : "level not set", 0);
+        float bw = (w - 48 - 12) / 2;
+        boolean roll = prefs().getBoolean("invert.roll", false), swap = prefs().getBoolean("swap.tilt", false);
+        TrailPage.flatButton(c, d, x + 24, top + 58, bw, 48, "Set level here", false, levelBtn);
+        TrailPage.flatButton(c, d, x + 36 + bw, top + 58, bw, 48, "Invert pitch", false, invPitchBtn);
+        TrailPage.flatButton(c, d, x + 24, top + 116, bw, 48, roll ? "Roll inverted" : "Invert roll", roll, invRollBtn);
+        TrailPage.flatButton(c, d, x + 36 + bw, top + 116, bw, 48, swap ? "Pitch/roll swapped" : "Swap pitch/roll", swap, swapBtn);
+        boolean just = System.currentTimeMillis() - sensorNoteAt < 5000;
+        d.textFit(c, x + 24, top + h - 22, just ? sensorNote : "Set level parked on flat ground. Invert if nose-up shows as nose-down.", 14, w - 48,
+                just ? Pal.GREEN : Pal.DIM, Draw.MED, Draw.L);
     }
 }

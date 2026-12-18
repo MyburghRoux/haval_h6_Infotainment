@@ -37,6 +37,8 @@ final class TrackRecorder {
 
     private final Context ctx;
     final List<Pt> pts = new ArrayList<Pt>();
+    /** Metres along the track to each point (for the way back along the path). */
+    private final List<Double> cum = new ArrayList<Double>();
     double km;
     private File file;
     private Writer w;
@@ -50,7 +52,7 @@ final class TrackRecorder {
     synchronized void setOn(boolean on) {
         prefs().edit().putBoolean(K_ON, on).apply();
         if (!on) close();
-        else { pts.clear(); km = 0; }
+        else { pts.clear(); cum.clear(); km = 0; }
         Log.i(Pal.TAG, "track: recording " + (on ? "on" : "off"));
     }
 
@@ -62,7 +64,7 @@ final class TrackRecorder {
         double d = last == null ? 0 : metres(last.lat, last.lon, c.lat, c.lon);
         if (last != null && d < MIN_STEP_M && now - last.t < MAX_GAP_MS) return;
         Pt p = new Pt(c.lat, c.lon, c.altM, now);
-        if (pts.size() < MAX_POINTS) pts.add(p);
+        if (pts.size() < MAX_POINTS) { pts.add(p); cum.add(cum.isEmpty() ? 0 : cum.get(cum.size() - 1) + d); }
         km += d / 1000;
         write(p);
     }
@@ -80,6 +82,26 @@ final class TrackRecorder {
         double p1 = Math.toRadians(la1), p2 = Math.toRadians(la2), dl = Math.toRadians(lo2 - lo1);
         double y = Math.sin(dl) * Math.cos(p2), x = Math.cos(p1) * Math.sin(p2) - Math.sin(p1) * Math.cos(p2) * Math.cos(dl);
         return (Math.toDegrees(Math.atan2(y, x)) + 360) % 360;
+    }
+
+    /**
+     * The way back along the recorded path (driver's ask, 2026-12-18): the point to steer for (about 40 m
+     * back along the track from the nearest point, or the nearest point itself when more than 60 m off the
+     * path) and, in out[0], the metres left to the start along the path.
+     */
+    static final double LOOK_BACK_M = 40, OFF_PATH_M = 60;
+    synchronized Pt backTarget(double lat, double lon, double[] out) {
+        if (pts.size() < 2) return null;
+        int best = 0; double bd = Double.MAX_VALUE;
+        for (int i = 0; i < pts.size(); i++) {
+            double d = metres(lat, lon, pts.get(i).lat, pts.get(i).lon);
+            if (d < bd) { bd = d; best = i; }
+        }
+        out[0] = cum.get(best) + bd;
+        if (bd > OFF_PATH_M) return pts.get(best);   // off the path: back to it first
+        int j = best;
+        while (j > 0 && cum.get(best) - cum.get(j) < LOOK_BACK_M) j--;
+        return pts.get(j);
     }
 
     synchronized Pt start() { return pts.isEmpty() ? null : pts.get(0); }

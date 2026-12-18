@@ -403,16 +403,24 @@ public class ObdTest {
         CarScreen.draw(root, bm);
         new File(OUT).mkdirs();
         try (FileOutputStream fo = new FileOutputStream(new File(OUT, "live-obd-perf.png"))) { bm.compress(Bitmap.CompressFormat.PNG, 100, fo); }
-        // All data: the button reads the codes and the line under it names them
-        a.onTab(5);
+        // Vehicle › Health: the button on the engine card reads the codes and the card's foot names them
+        a.onTab(Car.TAB_HEALTH);
         pump(600);
-        View btn = findText(a.getWindow().getDecorView(), "Read fault codes");
-        assertNotNull(btn);
-        btn.performClick();
-        View hit = null;
-        for (int k = 0; k < 40 && hit == null; k++) { pump(200); hit = findText(a.getWindow().getDecorView(), "Stored: P0420"); }
-        assertNotNull("All data names the stored code", hit);
-        assertTrue(((android.widget.TextView) hit).getText().toString().contains("catalytic converter"));
+        CarScreen.draw(root, bm);   // lays the button out
+        HealthPage hp = null;
+        java.lang.reflect.Field pf = MainActivity.class.getDeclaredField("pages");
+        pf.setAccessible(true);
+        for (Object pg : (java.util.List<?>) pf.get(a)) if (pg instanceof HealthPage) hp = (HealthPage) pg;
+        assertNotNull(hp);
+        java.lang.reflect.Field bf = HealthPage.class.getDeclaredField("codesBtn");
+        bf.setAccessible(true);
+        final android.graphics.RectF btn = (android.graphics.RectF) bf.get(hp);
+        assertFalse("the engine card shows the button", btn.isEmpty());
+        assertTrue(hp.tap(btn.centerX(), btn.centerY()));
+        String txt = "";
+        for (int k = 0; k < 40 && !txt.contains("Stored: P0420"); k++) { pump(200); txt = car.obd.codesText(); }
+        assertTrue("Health names the stored code: " + txt, txt.contains("Stored: P0420"));
+        assertTrue(txt.contains("catalytic converter"));
         root.measure(View.MeasureSpec.makeMeasureSpec(CarScreen.W, View.MeasureSpec.EXACTLY), View.MeasureSpec.makeMeasureSpec(720, View.MeasureSpec.EXACTLY));
         root.layout(0, 0, CarScreen.W, 720);
         bm = Bitmap.createBitmap(1920, 720, Bitmap.Config.ARGB_8888);
@@ -422,7 +430,7 @@ public class ObdTest {
         int before = Collections.frequency(new ArrayList<String>(fc.elm.sent), "03");
         CarPropertyManager.put(Car.P_SPEED, 0, (float) (60 / Car.CAN_STEP_KMH));
         pump(800);
-        btn.performClick();
+        hp.tap(btn.centerX(), btn.centerY());
         pump(2500);
         assertEquals("no read while moving", before, Collections.frequency(new ArrayList<String>(fc.elm.sent), "03"));
         ac.pause().stop().destroy();

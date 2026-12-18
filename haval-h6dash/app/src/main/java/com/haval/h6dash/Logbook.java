@@ -212,6 +212,26 @@ final class Logbook {
 
     synchronized void tag(Drive d, boolean business) { d.business = business; save(); }
 
+    /**
+     * Short-trip check (driver's ask, 2026-12-18), over the last 7 days: {short drives (under 8 km or
+     * 12 minutes), all drives, long drives (20 minutes and 15 km or more)}. Many short drives and no long
+     * one leave the oil cold and wet and the battery undercharged.
+     */
+    static final double SHORT_KM = 8, LONG_KM = 15;
+    static final long SHORT_MIN = 12, LONG_MIN = 20;
+    static final int SHORT_WARN = 5;
+    synchronized int[] shortTrips(long now) {
+        int sh = 0, all = 0, lng = 0;
+        for (Drive d : drives) {
+            if (d.end < now - 7 * 86400000L || d.open) continue;
+            all++;
+            if (d.km < SHORT_KM || d.minutes() < SHORT_MIN) sh++;
+            if (d.km >= LONG_KM && d.minutes() >= LONG_MIN) lng++;
+        }
+        return new int[]{sh, all, lng};
+    }
+    static boolean tooManyShort(int[] s) { return s[0] >= SHORT_WARN && s[2] == 0; }
+
     synchronized List<Drive> drivesNewestFirst() {
         List<Drive> out = new ArrayList<Drive>(drives);
         java.util.Collections.reverse(out);

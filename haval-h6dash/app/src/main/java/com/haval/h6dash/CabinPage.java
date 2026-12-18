@@ -147,17 +147,13 @@ final class CabinPage extends Page {
         pill(c, d, x + 24, TOP + 60, pw, "HUD", car.hudFitted ? car.hud : null, car.hudFitted, hudPill);
         pill(c, d, x + 36 + pw, TOP + 60, pw, "Phone charger", car.wpcFitted ? car.wpc : null, car.wpcFitted, wpcPill);
         ambPill.setEmpty(); dynPill.setEmpty();   // ambient light taken off (this car's is a fixed red)
-        stepper(c, d, x + 24, TOP + 170, w - 48, "HUD height", car.hudFitted ? car.hudHeight : null, ctl && car.hudFitted, hMinus, hPlus);
-        stepper(c, d, x + 24, TOP + 250, w - 48, "HUD brightness", car.hudFitted ? car.hudBright : null, ctl && car.hudFitted, bMinus, bPlus);
-        // Temperatures: outside from the car's sensor; this H6 sends no inside temperature to the head unit.
-        d.line(c, x + 24, TOP + 352, x + w - 24, TOP + 352, Pal.EDGE, 1);
-        d.text(c, x + 24, TOP + 378, "Outside", 16, Pal.DIM, Draw.MED, Draw.L);
-        d.text(c, x + w - 24, TOP + 378, Double.isNaN(car.outsideC) ? Draw.DASH : Draw.f1(car.outsideC) + " °C", 20,
-                Double.isNaN(car.outsideC) ? Pal.FAINT : Pal.TEXT, Draw.MED, Draw.R);
-        d.text(c, x + 24, TOP + 400, sources(car), 13, Pal.FAINT, Draw.MED, Draw.L);
-        d.text(c, x + 24, TOP + 426, "Inside", 16, Pal.DIM, Draw.MED, Draw.L);
-        d.text(c, x + w - 24, TOP + 426, Double.isNaN(car.cabinC) ? "not sent by the car" : Draw.f1(car.cabinC) + " °C", 17,
-                Double.isNaN(car.cabinC) ? Pal.FAINT : Pal.TEXT, Draw.MED, Draw.R);
+        // the head-up display's two settings, styled like Settings' steppers (2026-12-18)
+        d.text(c, x + 24, TOP + 176, "HEAD-UP DISPLAY", 14, Pal.DIM, Draw.MED, Draw.L, 2.5f);
+        if (!car.hudFitted) d.text(c, x + w - 24, TOP + 176, "not fitted", 14, Pal.FAINT, Draw.MED, Draw.R);
+        stepper(c, d, x + 24, TOP + 236, w - 48, "Height", car.hudFitted ? car.hudHeight : null, ctl && car.hudFitted, hMinus, hPlus);
+        d.line(c, x + 24, TOP + 280, x + w - 24, TOP + 280, Pal.EDGE, 1);
+        stepper(c, d, x + 24, TOP + 324, w - 48, "Brightness", car.hudFitted ? car.hudBright : null, ctl && car.hudFitted, bMinus, bPlus);
+        d.wrap(c, x + 24, TOP + 400, w - 48, "Height moves the picture up or down to suit your seat. The phone charger is the pad under the centre console.", 15, Pal.DIM, Draw.MED, 22);
         if (!ctl) d.textFit(c, x + w / 2, BOT - 40, "Controls are switched off on Data > Test bench", 16, w - 40, Pal.DIM, Draw.MED, Draw.C);
         ctlBtn.setEmpty();   // no Controls on/off button any more (Data > Test bench still has the switch)
     }
@@ -180,11 +176,15 @@ final class CabinPage extends Page {
         if (fitted) out.set(x, y, x + w, y + 60); else out.setEmpty();
     }
 
-    private static void stepper(Canvas c, Draw d, float x, float y, float w, String label, Integer v, boolean on, RectF minus, RectF plus) {
-        d.text(c, x, y + 4, label, 16, Pal.DIM, Draw.MED, Draw.L);
-        d.text(c, x, y + 50, v == null ? Draw.DASH : String.valueOf(v), 34, v == null ? Pal.FAINT : Pal.TEXT, Draw.REG, Draw.L);
-        if (!on) { minus.setEmpty(); plus.setEmpty(); return; }
-        d.button(c, x + w - 180, y - 6, 84, 60, "−", false, minus);
-        d.button(c, x + w - 84, y - 6, 84, 60, "+", false, plus);
+    /** One setting: name on the left, − value + on the right (cy is the row's middle). */
+    private static void stepper(Canvas c, Draw d, float x, float cy, float w, String label, Integer v, boolean on, RectF minus, RectF plus) {
+        d.text(c, x, cy + 7, label, 19, Pal.TEXT, Draw.MED, Draw.L);
+        String val = v == null ? Draw.DASH : String.valueOf(v);
+        if (!on) {
+            minus.setEmpty(); plus.setEmpty();
+            d.text(c, x + w, cy + 11, val, 30, v == null ? Pal.FAINT : Pal.TEXT, Draw.COND, Draw.R);
+            return;
+        }
+        SettingsPage.stepper(c, d, x + w, cy, val, minus, plus);
     }
 }

@@ -54,8 +54,9 @@ final class AllDataPage extends Page {
     private int listTries;
     private String reportPath;
     private long lastList;
-    private TextView tDemo, tChanged, tMark, tPitch, tRoll, tScan, count, tSwap, tReport, tObd, obdLine, tCodes, codesLine;
+    private TextView tDemo, tChanged, tMark, tScan, count, tReport, tObd, obdLine, codesLine;
     private LinearLayout slotsBox;
+    private TextView countTop;
     private final Handler h = new Handler(Looper.getMainLooper());
     private volatile boolean shown, reading;
     private Adapter adapter;
@@ -70,7 +71,11 @@ final class AllDataPage extends Page {
         if (root != null && ui != null && ui.same(u)) return root;
         ui = u;
         lv = new ListView(ctx);
-        lv.setDivider(null);
+        lv.setDivider(new android.graphics.drawable.ColorDrawable(Pal.EDGE));
+        lv.setDividerHeight(Math.max(1, ui.px(1)));
+        lv.setBackground(ui.box(Pal.CARD, Pal.EDGE, 24, 1));
+        lv.setPadding(ui.px(24), ui.px(4), ui.px(24), ui.px(12));
+        lv.setClipToPadding(false);
         lv.setSelector(new android.graphics.drawable.ColorDrawable(0));
         lv.setVerticalScrollBarEnabled(true);
         lv.addHeaderView(header(), null, false);
@@ -105,7 +110,7 @@ final class AllDataPage extends Page {
 
     private View header() {
         LinearLayout box = ui.col();
-        box.setPadding(0, 0, 0, ui.px(12));
+        box.setPadding(0, 0, 0, 0);
         sideBox = ui.col();
 
         LinearLayout set = ui.card("SETTINGS");
@@ -118,15 +123,6 @@ final class AllDataPage extends Page {
         tReport = toggle(r1, "Save report");
         tReport.setOnClickListener(new View.OnClickListener() { public void onClick(View v) { saveReport(); } });
         set.addView(r1);
-        LinearLayout r1b = ui.row();
-        r1b.setPadding(0, ui.px(10), 0, 0);
-        tPitch = toggle(r1b, "");
-        tPitch.setOnClickListener(new View.OnClickListener() { public void onClick(View v) { car.flipForward(); syncToggles(); } });
-        tRoll = toggle(r1b, "");
-        tRoll.setOnClickListener(new View.OnClickListener() { public void onClick(View v) { flip("invert.roll"); } });
-        tSwap = toggle(r1b, "");
-        tSwap.setOnClickListener(new View.OnClickListener() { public void onClick(View v) { flip("swap.tilt"); } });
-        set.addView(r1b);
         TextView note = ui.text("Demo data fills every screen with made-up numbers so you can see the layout off the car. Leave it off when driving.",
                 14, Pal.FAINT, Draw.MED);
         note.setPadding(0, ui.px(10), 0, 0);
@@ -135,7 +131,7 @@ final class AllDataPage extends Page {
         sideBox.addView(ui.gap(1, 14));
 
         LinearLayout ob = ui.card("OBD DONGLE (BACKUP)");
-        TextView obHow = ui.text("A Bluetooth ELM327 dongle in the OBD port can fill coolant, oil, intake air, boost and battery volts when the car's own data doesn't have them, give the Perf tab engine load and fuel flow, and read fault codes. It only reads: it can't clear codes.",
+        TextView obHow = ui.text("A Bluetooth ELM327 dongle in the OBD port can fill coolant, oil, intake air, boost and battery volts when the car's own data doesn't have them, give the Perf tab engine load and fuel flow, and feed Vehicle › Health (engine check and fault codes). It only reads: it can't clear codes.",
                 14, Pal.FAINT, Draw.MED);
         obHow.setPadding(0, ui.px(10), 0, ui.px(8));
         ob.addView(obHow);
@@ -144,8 +140,6 @@ final class AllDataPage extends Page {
         tObd.setOnClickListener(new View.OnClickListener() { public void onClick(View v) {
             new ObdChooser(ctx, car, new Runnable() { public void run() { syncObd(); onPrefsChanged.run(); } }).show();
         }});
-        tCodes = toggle(r3, "Read fault codes");
-        tCodes.setOnClickListener(new View.OnClickListener() { public void onClick(View v) { readCodes(); } });
         ob.addView(r3);
         obdLine = ui.text("", 15, Pal.DIM, Draw.MED);
         obdLine.setPadding(0, ui.px(10), 0, 0);
@@ -165,7 +159,13 @@ final class AllDataPage extends Page {
         sl.addView(slotsBox);
         sideBox.addView(sl, new LinearLayout.LayoutParams(Ui.MATCH, Ui.WRAP));
 
-        LinearLayout tools = ui.card("SIGNALS");
+        LinearLayout tools = ui.col();
+        tools.setPadding(0, ui.px(18), 0, 0);
+        LinearLayout titleRow = ui.row();
+        titleRow.addView(ui.caps("SIGNALS"), new LinearLayout.LayoutParams(0, Ui.WRAP, 1f));
+        countTop = ui.text("", 14, Pal.DIM, Draw.MED);
+        titleRow.addView(countTop);
+        tools.addView(titleRow);
         LinearLayout r2 = ui.row();
         r2.setPadding(0, ui.px(14), 0, 0);
         EditText search = new EditText(ctx);
@@ -195,6 +195,16 @@ final class AllDataPage extends Page {
         count = ui.text("", 14, Pal.FAINT, Draw.MED);
         count.setPadding(0, ui.px(10), 0, 0);
         tools.addView(count);
+        // column heads, as on the concept board
+        LinearLayout heads = ui.row();
+        heads.setPadding(0, ui.px(20), 0, ui.px(10));
+        heads.addView(ui.caps("NAME"), new LinearLayout.LayoutParams(0, Ui.WRAP, 1f));
+        heads.addView(ui.caps("ID"), new LinearLayout.LayoutParams(ui.px(COL_ID), Ui.WRAP));
+        TextView hv = ui.caps("VALUE"); hv.setGravity(Gravity.END);
+        heads.addView(hv, new LinearLayout.LayoutParams(ui.px(COL_VAL), Ui.WRAP));
+        TextView hg = ui.caps("GAUGE"); hg.setGravity(Gravity.END);
+        heads.addView(hg, new LinearLayout.LayoutParams(ui.px(COL_GAUGE), Ui.WRAP));
+        tools.addView(heads);
         box.addView(tools, new LinearLayout.LayoutParams(Ui.MATCH, Ui.WRAP));
         return box;
     }
@@ -206,11 +216,6 @@ final class AllDataPage extends Page {
         lp.rightMargin = ui.px(10);
         r.addView(t, lp);
         return t;
-    }
-
-    private void flip(String key) {
-        car.prefs.edit().putBoolean(key, !car.prefs.getBoolean(key, false)).apply();
-        syncToggles();
     }
 
     private void style(TextView t, String label, boolean on) {
@@ -240,27 +245,10 @@ final class AllDataPage extends Page {
         codesLine.setTextColor(found ? Pal.WARN2 : Pal.DIM);
     }
 
-    /**
-     * Ask the dongle for the engine's fault codes (stored and pending). Parked only, like the other
-     * settings. Reads only: there is no way to clear them from this app.
-     */
-    private void readCodes() {
-        if (car.demo) return;
-        if (car.moving()) {
-            try { H6Dialog.toast(ctx, "You can do this once the car is parked", false); } catch (Throwable ignore) {}
-            return;
-        }
-        car.obd.requestCodes();
-        syncObd();
-    }
-
     private void syncToggles() {
         syncObd();
         if (tDemo == null) return;
         style(tDemo, car.demo ? "Demo data: on" : "Demo data: off", car.demo);
-        style(tPitch, "Invert pitch", false);   // a one-off: turns the stored forward direction round
-        style(tRoll, car.prefs.getBoolean("invert.roll", false) ? "Roll inverted" : "Invert roll", car.prefs.getBoolean("invert.roll", false));
-        style(tSwap, car.prefs.getBoolean("swap.tilt", false) ? "Pitch/roll swapped" : "Swap pitch/roll", car.prefs.getBoolean("swap.tilt", false));
         style(tChanged, changedOnly ? "Changed only: on" : "Changed only: off", changedOnly);
     }
 
@@ -349,6 +337,10 @@ final class AllDataPage extends Page {
             String t = shownList.size() + " of " + all.size() + " signals. " + src;
             if (reportPath != null) t += " · report saved to " + reportPath;
             if (!t.contentEquals(count.getText())) count.setText(t);
+            int ch = 0;
+            for (Entry e : shownList) if (e.changed()) ch++;
+            String top = all.size() + " signals" + (ch > 0 ? " · " + ch + " changed" : "");
+            if (!top.contentEquals(countTop.getText())) countTop.setText(top);
         }
     }
 
@@ -569,35 +561,60 @@ final class AllDataPage extends Page {
             Holder hd;
             if (cv == null) {
                 LinearLayout r = ui.row();
-                r.setPadding(ui.px(20), ui.px(10), ui.px(20), ui.px(10));
+                r.setPadding(ui.px(12), ui.px(12), ui.px(12), ui.px(12));
                 hd = new Holder();
-                LinearLayout names = ui.col();
-                hd.name = ui.text("", 17, Pal.TEXT, Draw.MED);
-                hd.sub = ui.text("", 13, Pal.FAINT, Draw.REG);
-                hd.sub.setPadding(0, ui.px(4), 0, 0);
-                names.addView(hd.name); names.addView(hd.sub);
-                r.addView(names, new LinearLayout.LayoutParams(0, Ui.WRAP, 1f));
-                hd.val = ui.text("", 18, Pal.TEXT, Draw.REG);
+                hd.name = ui.text("", 18, Pal.TEXT, Draw.MED);
+                hd.name.setSingleLine(true);
+                hd.name.setEllipsize(android.text.TextUtils.TruncateAt.END);
+                r.addView(hd.name, new LinearLayout.LayoutParams(0, Ui.WRAP, 1f));
+                hd.sub = ui.text("", 15, Pal.DIM, Draw.MED);
+                hd.sub.setSingleLine(true);
+                hd.sub.setEllipsize(android.text.TextUtils.TruncateAt.END);
+                r.addView(hd.sub, new LinearLayout.LayoutParams(ui.px(COL_ID), Ui.WRAP));
+                hd.val = ui.text("", 19, Pal.TEXT, Draw.MED);
                 hd.val.setGravity(Gravity.END);
                 hd.val.setSingleLine(true);
-                r.addView(hd.val, new LinearLayout.LayoutParams(ui.px(560), Ui.WRAP));
+                hd.val.setEllipsize(android.text.TextUtils.TruncateAt.END);
+                r.addView(hd.val, new LinearLayout.LayoutParams(ui.px(COL_VAL), Ui.WRAP));
+                LinearLayout gw = ui.row();
+                gw.setGravity(Gravity.END | Gravity.CENTER_VERTICAL);
+                hd.gauge = ui.text("", 13, Pal.GREEN, Draw.MED);
+                hd.gauge.setPadding(ui.px(12), ui.px(5), ui.px(12), ui.px(5));
+                gw.addView(hd.gauge);
+                r.addView(gw, new LinearLayout.LayoutParams(ui.px(COL_GAUGE), Ui.WRAP));
                 r.setTag(hd);
                 cv = r;
             } else hd = (Holder) cv.getTag();
             Entry e = shownList.get(i);
             hd.name.setText(e.name);
             String sub = e.sub;
-            if (e.mark != null) sub += e.changed() ? "  ·  was " + e.mark : "";
+            if (e.mark != null && e.changed()) sub = "was " + e.mark + " · " + sub;
             hd.sub.setText(sub);
             hd.val.setText(e.val);
             boolean ch = e.changed();
             hd.val.setTextColor(ch ? Pal.AMB2 : "—".equals(e.val) ? Pal.FAINT : Pal.TEXT);
-            cv.setBackground(ui.box(i % 2 == 0 ? Pal.CARD : Pal.CARD_ALT, 0, 12, 0));
+            String g = gaugeOf(e);
+            hd.gauge.setText(g == null ? "+ add" : g);
+            hd.gauge.setTextColor(g == null ? Pal.FAINT : Pal.GREEN);
+            hd.gauge.setBackground(g == null ? null : ui.box(Pal.OK_FILL, 0, 14, 0));
+            cv.setBackground(ch ? ui.box(Pal.AMB_ROW, 0, 10, 0) : null);
             return cv;
         }
     }
 
-    private static final class Holder { TextView name, sub, val; }
+    static final float COL_ID = 300, COL_VAL = 240, COL_GAUGE = 170;
+
+    /** The gauge this signal feeds, if the driver assigned it to one. */
+    private String gaugeOf(Entry e) {
+        String src = e.kind == 0 ? "p" : "f";
+        for (int k = 0; k < Slots.KEYS.length; k++) {
+            Slots.Map m = Slots.get(car.prefs, k);
+            if (m != null && m.src.equals(src) && m.id == e.id && m.area == e.area) return Slots.LABELS[k];
+        }
+        return null;
+    }
+
+    private static final class Holder { TextView name, sub, val, gauge; }
 
     static String r1(double v) { return Double.isNaN(v) || Double.isInfinite(v) ? "-" : String.format(java.util.Locale.US, "%.1f", v); }
 }

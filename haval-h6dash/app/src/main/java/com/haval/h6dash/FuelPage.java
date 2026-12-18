@@ -8,6 +8,7 @@ import java.util.Calendar;
 import java.util.Date;
 import java.util.List;
 import java.util.Locale;
+import java.util.ArrayList;
 
 /**
  * "Fuel": range left (this tank's consumption, else the last few hundred km of drives), what a fill to
@@ -45,8 +46,50 @@ final class FuelPage extends Page {
     }
 
     @Override void draw(Canvas c, Draw d, Car car) {
-        range(c, d, 32, 80, 520, 532);
-        log(c, d, 568, 80, 1320, 532);
+        range(c, d, 32, 80, 480, 532);
+        costs(c, d, 528, 80, 540, 532);
+        log(c, d, 1084, 80, 804, 532);
+    }
+
+    // ------------------------------------------------------------------ fuel costs (moved from Trips, 2026-12-18)
+    private void costs(Canvas c, Draw d, float x, float y, float w, float h) {
+        Logbook b = book();
+        d.card(c, x, y, w, h, "FUEL COSTS", b.price() > 0 ? "at " + LogPage.money(b.price()) + " per litre" : "set the fuel price on Range", 0);
+        long now = System.currentTimeMillis();
+        Logbook.Sum wk = b.since(Logbook.startOfWeek(now)), mo = b.since(Logbook.startOfMonth(now)), m30 = b.since(now - 30L * 24 * 3600 * 1000);
+        String[][] tiles = {
+                {"WEEK", wk.costKnown && wk.cost > 0 ? LogPage.money(wk.cost) : Draw.DASH, Math.round(wk.km) + " km"},
+                {"MONTH", mo.costKnown && mo.cost > 0 ? LogPage.money(mo.cost) : Draw.DASH, Math.round(mo.km) + " km"},
+                {"PER KM", m30.costKnown && m30.cost > 0 && m30.km > 1 ? LogPage.money(m30.cost / m30.km) : Draw.DASH, "30 days"}};
+        float tw = (w - 48 - 20) / 3, ty = y + 62, th = 96;
+        for (int i = 0; i < 3; i++) {
+            float tx = x + 24 + i * (tw + 10);
+            d.rect(c, tx, ty, tw, th, 14, Pal.CARD2);
+            d.text(c, tx + 14, ty + 26, tiles[i][0], 13, Pal.DIM, Draw.MED, Draw.L, 2);
+            d.textFit(c, tx + 14, ty + 64, tiles[i][1], 32, tw - 24, Draw.DASH.equals(tiles[i][1]) ? Pal.FAINT : Pal.TEXT, Draw.COND, Draw.L);
+            d.text(c, tx + 14, ty + 86, tiles[i][2], 14, Pal.SILVER, Draw.MED, Draw.L);
+        }
+        // economy of the last 12 drives (the newest bright)
+        List<Double> v = new ArrayList<Double>();
+        for (Logbook.Drive dr : b.drivesNewestFirst()) { if (!Double.isNaN(dr.per100())) v.add(0, dr.per100()); }
+        while (v.size() > 12) v.remove(0);
+        double avg = 0;
+        for (double e : v) avg += e;
+        avg = v.isEmpty() ? Double.NaN : avg / v.size();
+        float cy0 = ty + th + 56, cy1 = y + h - 30;
+        d.text(c, x + 24, cy0 - 16, "L/100, LAST " + Math.max(v.size(), 12) + " DRIVES" + (Double.isNaN(avg) ? "" : String.format(Locale.US, " · AVG %.1f", avg)), 13, Pal.DIM, Draw.MED, Draw.L, 2.5f);
+        if (v.isEmpty()) {
+            d.text(c, x + 24, cy0 + 40, "Fills in after drives of 5 km or more.", 16, Pal.FAINT, Draw.MED, Draw.L);
+        } else {
+            double mx = 0;
+            for (double e : v) mx = Math.max(mx, e);
+            float bw = (w - 48 - 11 * 8) / 12f;
+            for (int i = 0; i < v.size(); i++) {
+                float bh = (float) ((cy1 - cy0 - 6) * v.get(i) / Math.max(mx, 1));
+                float bx = x + 24 + i * (bw + 8);
+                d.rect(c, bx, cy1 - bh, bw, bh, 3, i == v.size() - 1 ? Pal.AMB : Pal.AMB_LO);
+            }
+        }
     }
 
     private Logbook book() { return Logbook.get(car.context()); }

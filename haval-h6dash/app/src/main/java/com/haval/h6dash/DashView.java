@@ -35,11 +35,11 @@ final class DashView extends View {
 
     /** Sections: rail label, then the page names in it (first is the default sub-tab). */
     static final String[][] SECTIONS = {
-            {"Drive", "Drive", "Perf"},
-            {"Off-road", "Trail", "Off-road"},
-            {"Comfort", "Climate", "Cabin"},
+            {"Drive", "Drive", "Perf", "Road"},
+            {"Off-road", "Trail", "Off-road", "Run"},
+            {"Comfort", "Climate", "Cabin", "Auto climate"},
             {"Trips", "Trip", "Fuel", "Log"},
-            {"Vehicle", "Settings", "Health", "Vehicle"},
+            {"Vehicle", "Settings", "Health", "Service", "Vehicle"},
             {"Data", "All data", "Test"},
     };
     /** Sub-tab label for a page name. */
@@ -48,12 +48,16 @@ final class DashView extends View {
             case "Drive": return "Overview";
             case "Perf": return "Performance";
             case "Off-road": return "Air down & track";
+            case "Run": return "Trail log";
+            case "Road": return "Road watch";
             case "Trip": return "Trips";
             case "Log": return "Logbook";
             case "Settings": return "Settings";
             case "Vehicle": return "Car settings";
             case "Health": return "Health";
             case "Fuel": return "Fuel";
+            case "Service": return "Service";
+            case "Auto climate": return "Auto climate";
             case "Test": return "Test bench";
             default: return page;
         }
@@ -76,8 +80,8 @@ final class DashView extends View {
     /** Page indices per section, and the sub-tab last open in each. */
     private final int[][] secPages = new int[SECTIONS.length][];
     private final int[] secLast = new int[SECTIONS.length];
-    private final RectF[] subRects = {new RectF(), new RectF(), new RectF()};
-    private final int[] subPage = new int[3];
+    private final RectF[] subRects = {new RectF(), new RectF(), new RectF(), new RectF(), new RectF()};
+    private final int[] subPage = new int[5];
     private final Path icon = new Path();
 
     DashView(Context ctx, Car car, List<Page> pages, Host host) {
@@ -107,13 +111,41 @@ final class DashView extends View {
         return -1;
     }
 
+    // tab change: the new page slides in from the side it lies on and fades up (2026-12-18)
+    static final long SLIDE_MS = 260, RIPPLE_MS = 420;
+    private long slideAt;
+    private int slideDir;
+    // the tap ripple, in design units
+    private float ripX, ripY;
+    private long ripAt;
+
     void setCurrent(int i) {
+        if (i != current && current >= 0 && Draw.animate) {
+            int k0 = sectionOf(current), k1 = sectionOf(i);
+            slideDir = k0 != k1 ? (k1 > k0 ? 1 : -1) : (indexIn(k1, i) > indexIn(k0, current) ? 1 : -1);
+            slideAt = System.currentTimeMillis();
+        }
         current = i;
         int k = sectionOf(i);
         if (k >= 0) secLast[k] = i;
         invalidate();
     }
     float scale() { return s; }
+
+    private int indexIn(int k, int page) {
+        if (k < 0) return 0;
+        for (int m = 0; m < secPages[k].length; m++) if (secPages[k][m] == page) return m;
+        return 0;
+    }
+
+    /** How far into the slide we are, 0..1 eased (1: done). */
+    float slide(long now) {
+        if (slideAt == 0) return 1;
+        float t = (now - slideAt) / (float) SLIDE_MS;
+        if (t >= 1) { slideAt = 0; return 1; }
+        return 1 - (1 - t) * (1 - t) * (1 - t);
+    }
+    int slideDir() { return slideDir; }
 
     @Override protected void onSizeChanged(int w, int h, int ow, int oh) {
         s = Math.min(w / Pal.W, h / Pal.H);
@@ -131,21 +163,43 @@ final class DashView extends View {
             setBackgroundColor(Pal.BG);
         }
         c.drawRect(0, 0, getWidth(), getHeight(), bgPaint);
+        long now = System.currentTimeMillis();
+        d.frame(now);
         c.save();
         c.translate(ox, oy);
         c.scale(s, s);
         Page p = pages.get(current);
+        float sl = slide(now);
         if (!p.hasView()) {
             c.save();
+            int layer = -1;
+            if (sl < 1) {
+                layer = c.saveLayerAlpha(0, Pal.HEAD, Pal.W, Pal.RAIL_Y, Math.round(255 * Math.min(1, 0.25f + sl)));
+                c.translate(slideDir * 70 * (1 - sl), 0);
+            }
             c.translate(0, Pal.PTY);
             c.scale(Pal.PS, Pal.PS);
+            d.page = current;
             try { p.draw(c, d, car); } catch (Throwable t) { android.util.Log.w(Pal.TAG, "draw " + p.name + ": " + t); }
+            d.page = -1;
             if (p.animating()) postInvalidateDelayed(250);
+            if (layer >= 0) c.restoreToCount(layer);
             c.restore();
         }
         header(c);
         if (!cameraMode) rail(c);
+        ripple(c, now);
         c.restore();
+        if (sl < 1 || d.moving || now - ripAt < RIPPLE_MS) postInvalidateOnAnimation();
+    }
+
+    /** A soft ring spreading from where the finger touched, so every tap answers at once. */
+    private void ripple(Canvas c, long now) {
+        long age = now - ripAt;
+        if (ripAt == 0 || age >= RIPPLE_MS || !Draw.animate) return;
+        float t = age / (float) RIPPLE_MS, e = 1 - (1 - t) * (1 - t);
+        int a = Math.round((Pal.night ? 70 : 50) * (1 - t));
+        d.circle(c, ripX, ripY, 18 + 52 * e, (a << 24) | (Pal.AMB & 0xFFFFFF));
     }
 
     private float modeX0 = -1, modeX1 = -1, hbX0 = -1, hbX1 = -1, clockX1 = -1, bannerX1 = -1, warnX0 = -1, warnX1 = -1;
@@ -256,8 +310,19 @@ final class DashView extends View {
         }
         float qEnd = quickClimate(c, leftEnd + 16, r - 16);
         nowPlaying(c, qEnd + 28, r - 20);
-        bannerX1 = car.tiltAlarm > 0 ? bannerEnd - 16 : -1;
+        RoadWatch rw = RoadWatch.get(getContext());
+        String ra = car.tiltAlarm == 0 ? rw.alert : null;   // the tilt warning wins
+        roadBanner = ra != null;
+        bannerX1 = car.tiltAlarm > 0 || roadBanner ? bannerEnd - 16 : -1;
         tiltBanner(c, bannerEnd - 16);
+        if (roadBanner) {
+            float x1 = bannerEnd - 16;
+            boolean tapIt = rw.alertTapSwitches;
+            d.rect(c, 300, 16, x1 - 300, 46, 23, tapIt ? Pal.AMB_FILL : Pal.WARN_ROW);
+            d.rectS(c, 300, 16, x1 - 300, 46, 23, 0, tapIt ? Pal.AMB : Pal.WARN, 2);
+            d.text(c, (300 + x1) / 2, 47, ra, 20, tapIt ? Pal.TEXT : Pal.WARN2, Draw.BOLD, Draw.C);
+            postInvalidateDelayed(1000);
+        }
     }
 
     /** Temperature for both sides and the fan, centred in the header's free space when there's room. */
@@ -451,12 +516,15 @@ final class DashView extends View {
         postInvalidateDelayed(200);   // keep blinking
     }
 
-    private boolean dragging;
+    private boolean dragging, roadBanner;
 
     @Override public boolean onTouchEvent(MotionEvent e) {
         switch (e.getActionMasked()) {
             case MotionEvent.ACTION_DOWN:
                 downX = e.getX(); downY = e.getY(); downT = System.currentTimeMillis();
+                ripX = (downX - ox) / s; ripY = (downY - oy) / s; ripAt = downT;
+                d.pressX = ripX / Pal.PS; d.pressY = (ripY - Pal.PTY) / Pal.PS;
+                invalidate();
                 dragging = false;
                 songSwipe = songR.contains((downX - ox) / s, (downY - oy) / s);
                 songDX = 0;
@@ -467,6 +535,7 @@ final class DashView extends View {
                 }
                 return true;
             case MotionEvent.ACTION_MOVE: {
+                if (!Float.isNaN(d.pressX) && Math.hypot(e.getX() - downX, e.getY() - downY) > 30 * s) { d.pressX = d.pressY = Float.NaN; invalidate(); }
                 if (tempSwipe) {
                     // right or up: warmer; half a degree per 26 design px
                     float dd = ((e.getX() - downX) - (e.getY() - downY)) / s;
@@ -486,9 +555,12 @@ final class DashView extends View {
                 return true;
             }
             case MotionEvent.ACTION_CANCEL:
+                d.pressX = d.pressY = Float.NaN;
                 if (dragging) { dragging = false; pages.get(current).dragEnd(Float.NaN, Float.NaN); invalidate(); }
                 return true;
             case MotionEvent.ACTION_UP:
+                d.pressX = d.pressY = Float.NaN;
+                invalidate();
                 if (tempSwipe) {
                     tempSwipe = false;
                     if (Math.hypot(e.getX() - downX, e.getY() - downY) > 12 * s) return true;   // a swipe, not a tap
@@ -536,6 +608,7 @@ final class DashView extends View {
             if (eqR.contains(x, y) && car.music != null) { car.music.playPause(); return; }      // play / pause
             if (appsR.contains(x, y)) { host.onApps(appsR.centerX()); return; }                  // the apps panel
             for (int m = 0; m < subRects.length; m++) if (subRects[m].contains(x, y)) { host.onTab(subPage[m]); return; }
+            if (roadBanner && x >= 300 && x <= bannerX1) { RoadWatch.get(getContext()).alertTapped(car); invalidate(); return; }   // pothole / loose-surface banner
             if (bannerX1 > 0 && x >= 300 && x <= bannerX1) return;   // the tilt warning covers what's under it
             if (hbX0 >= 0 && x >= hbX0 - 10 && x <= hbX1 + 10) { pages.get(current).headerTap(); invalidate(); return; }
             if (modeX0 >= 0 && x >= modeX0 - 8 && x <= modeX1 + 8) { host.onModeChip(modeShown); return; }   // name this drive mode

@@ -1,0 +1,373 @@
+package com.haval.h6dash;
+
+import android.content.Context;
+import android.content.SharedPreferences;
+import android.hardware.Sensor;
+import android.hardware.SensorEvent;
+import android.hardware.SensorEventListener;
+import android.hardware.SensorManager;
+import android.util.Log;
+
+import org.json.JSONArray;
+import org.json.JSONObject;
+
+import java.io.File;
+import java.io.FileOutputStream;
+import java.io.OutputStreamWriter;
+import java.io.Writer;
+import java.text.SimpleDateFormat;
+import java.util.ArrayList;
+import java.util.Date;
+import java.util.List;
+import java.util.Locale;
+
+/**
+ * The road under the car (driver's asks, 2026-12-18), from the head unit's motion sensor read fast:
+ *  - pothole memory: a sharp vertical jolt on an otherwise smooth road is saved with its GPS spot and
+ *    direction; driving towards a saved one warns "Pothole ahead". A pothole passed three times without a
+ *    jolt (fixed) is forgotten.
+ *  - surface: smooth (tar) or rough (gravel) from how much the body shakes; the last smooth spot before a
+ *    rough stretch is the way back to tar.
+ *  - loose-surface advice: rough road or wheels spinning in a road mode suggests OFFROAD (a tap switches).
+ *  - snapshots: a hard brake or big jolt saves the 30 s before and 10 s after (speed, g, steering, revs,
+ *    gear, mode, place) as a CSV. The 360 cameras can't be photographed on this unit (no frame API).
+ * The head unit's sensor follows the car's push poorly (G-meter, 2026-12-17), so the limits here are first
+ * guesses: the "road:" log lines while driving are there to tune them.
+ */
+final class RoadWatch {
+    // m/s² of vertical shake (gravity removed)
+    static final double ROUGH_RMS = 0.9, SMOOTH_RMS = 0.6, POTHOLE = 4.0, BIG_JOLT = 9.0;
+    static final double HARD_BRAKE_G = 0.55;
+    static final double WARN_AHEAD_M = 250, WARN_SIDE_M = 10, MERGE_M = 25;
+    static final int MAX_POTHOLES = 3000, KEEP_EVENTS = 20;
+    static final String K_WARN = "road.warn", K_SOUND = "road.sound";
+
+    static final class Pothole {
+        double lat, lon, heading; int hits, misses; long at;
+        String line() { return String.format(Locale.US, "%.6f,%.6f,%.0f,%d,%d,%d", lat, lon, heading, hits, misses, at); }
+    }
+    static final class Event { long t; String kind, file; double kmh, peak, lat = Double.NaN, lon = Double.NaN; }
+
+    private static RoadWatch instance;
+    static synchronized RoadWatch get(Context c) {
+        if (instance == null) instance = new RoadWatch(c.getApplicationContext());
+        return instance;
+    }
+
+    private final Context ctx;
+    private RoadWatch(Context c) { ctx = c; load(); }
+    SharedPreferences prefs() { return ctx.getSharedPreferences("h6dash", Context.MODE_PRIVATE); }
+    boolean warnOn() { return prefs().getBoolean(K_WARN, true); }
+    boolean soundOn() { return prefs().getBoolean(K_SOUND, true); }
+
+    // ---------------------------------------------------------------- the sensor, read fast
+    private SensorManager sm;
+    private Car car;
+    private double sumSq; private int n; private double peak;   // this second's shake
+    private final SensorEventListener l = new SensorEventListener() {
+        public void onSensorChanged(SensorEvent e) {
+            Car c = car;
+            if (c == null || !c.haveGrav) return;
+            float[] g = c.grav;
+            double gm = Math.sqrt(g[0] * g[0] + g[1] * g[1] + g[2] * g[2]);
+            if (gm < 5) return;
+            double v = (e.values[0] * g[0] + e.values[1] * g[1] + e.values[2] * g[2]) / gm - gm;   // along gravity
+            synchronized (RoadWatch.this) { sumSq += v * v; n++; peak = Math.max(peak, Math.abs(v)); }
+        }
+        public void onAccuracyChanged(Sensor s, int a) {}
+    };
+
+    synchronized void start(Car c) {
+        car = c;
+        if (c.demo || sm != null) return;
+        try {
+            sm = (SensorManager) ctx.getSystemService(Context.SENSOR_SERVICE);
+            Sensor a = sm == null ? null : sm.getDefaultSensor(Sensor.TYPE_ACCELEROMETER);
+            if (a == null || !sm.registerListener(l, a, SensorManager.SENSOR_DELAY_GAME)) { sm = null; Log.i(Pal.TAG, "road: no accelerometer"); }
+        } catch (Throwable t) { sm = null; Log.w(Pal.TAG, "road: " + t); }
+    }
+
+    /** Only the Car that started the sensor feeds the road watch (screen and background service hand over). */
+    boolean owner(Car c) { return car == c; }
+
+    synchronized void stop(Car c) {
+        if (car != c) return;
+        try { if (sm != null) sm.unregisterListener(l); } catch (Throwable ignore) {}
+        sm = null; car = null;
+    }
+
+    // ---------------------------------------------------------------- state the pages and header read
+    volatile double rms = Double.NaN, lastPeak = Double.NaN;
+    volatile boolean rough;
+    volatile double tarLat = Double.NaN, tarLon = Double.NaN;
+    volatile String alert;          // header banner text, or null
+    volatile boolean alertTapSwitches;   // the banner is the loose-surface advice: a tap picks OFFROAD
+    volatile double aheadM = Double.NaN;
+    final List<Pothole> potholes = new ArrayList<Pothole>();
+    final List<Event> events = new ArrayList<Event>();
+
+    private final double[] rmsHist = new double[5];
+    private int rmsAt, rmsN;
+    private long secAt, roughSince, smoothSince, lastLog, adviceAt, adviceHiddenUntil, lastEventAt;
+    private double smoothLat = Double.NaN, smoothLon = Double.NaN;
+    private boolean spinWas;
+    private final List<Long> spins = new ArrayList<Long>();
+    private Pothole warned;
+    private long warnedAt;
+
+    /** 4 Hz from the car's poll loop. */
+    void tick(Car c, long now) {
+        if (c.demo) return;
+        sample(c, now);
+        double v = c.speedKmh;
+        boolean moving = !Double.isNaN(v) && v > 15;
+        boolean fix = !Double.isNaN(c.lat) && now - c.fixAt < 3000;
+        if (now - secAt < 1000) { eventStep(c, now); return; }
+        secAt = now;
+        double r, p;
+        synchronized (this) { r = n > 0 ? Math.sqrt(sumSq / n) : Double.NaN; p = n > 0 ? peak : Double.NaN; sumSq = 0; n = 0; peak = 0; }
+        if (Double.isNaN(r)) return;
+        double before = avgRms();   // the road just before this second
+        rmsHist[rmsAt++ % rmsHist.length] = r; rmsN++;
+        rms = avgRms(); lastPeak = p;
+        if (moving && now - lastLog > 10000) {
+            lastLog = now;
+            Log.i(Pal.TAG, String.format(Locale.US, "road: rms=%.2f peak=%.2f kmh=%.0f %s", rms, p, v, rough ? "rough" : "smooth"));
+        }
+
+        // surface, with patience both ways (one bad patch isn't gravel)
+        if (moving && rms > ROUGH_RMS) { smoothSince = 0; if (roughSince == 0) roughSince = now; }
+        else if (moving && rms < SMOOTH_RMS) { roughSince = 0; if (smoothSince == 0) smoothSince = now; }
+        if (!rough && roughSince > 0 && now - roughSince > 20000) {
+            rough = true;
+            if (!Double.isNaN(smoothLat)) { tarLat = smoothLat; tarLon = smoothLon; saveTar(); }
+            Log.i(Pal.TAG, "road: rough surface" + (Double.isNaN(tarLat) ? "" : ", tar left behind"));
+        } else if (rough && smoothSince > 0 && now - smoothSince > 30000) {
+            rough = false;
+            Log.i(Pal.TAG, "road: smooth again");
+        }
+        if (!rough && smoothSince > 0 && now - smoothSince > 60000 && !Double.isNaN(tarLat)) { tarLat = tarLon = Double.NaN; saveTar(); }
+        if (!rough && moving && fix && rms < SMOOTH_RMS) { smoothLat = c.lat; smoothLon = c.lon; }
+
+        // a pothole: one sharp jolt on a smooth road
+        if (moving && fix && p > POTHOLE && before < SMOOTH_RMS && !rough) notePothole(c, now, p);
+        // the snapshot: a hard brake or a big jolt
+        boolean brake = !Double.isNaN(c.gLon) && c.gLon < -HARD_BRAKE_G;
+        if (!Double.isNaN(v) && v > 15 && (brake || p > BIG_JOLT) && now - lastEventAt > 30000 && capture == null) {
+            lastEventAt = now;
+            beginEvent(c, now, brake ? "Hard brake" : "Big jolt", brake ? -c.gLon : p / 9.81);
+        }
+
+        // wheels spinning: moments in the last minute
+        boolean spin = false;
+        try { for (double s : c.wheelSpin()) spin |= s > 0; } catch (Throwable ignore) {}
+        if (spin && !spinWas) spins.add(now);
+        spinWas = spin;
+        while (!spins.isEmpty() && now - spins.get(0) > 60000) spins.remove(0);
+
+        updateAlert(c, now, fix);
+    }
+
+    private double avgRms() {
+        int k = Math.min(rmsN, rmsHist.length);
+        if (k == 0) return Double.NaN;
+        double s = 0; for (int i = 0; i < k; i++) s += rmsHist[i];
+        return s / k;
+    }
+
+    int spinsLastMinute() { return spins.size(); }
+
+    static boolean roadMode(int m) { return m == 0 || m == 1 || m == 6; }   // NORMAL, SPORT, ECO
+
+    private void updateAlert(Car c, long now, boolean fix) {
+        // pothole ahead, in the direction of travel and on this side of the road
+        Pothole best = null; double bestD = Double.NaN;
+        double v = c.speedKmh, hd = c.headingDeg;
+        if (warnOn() && fix && !Double.isNaN(v) && v > 20 && !Double.isNaN(hd)) {
+            synchronized (potholes) {
+                for (Pothole q : potholes) {
+                    double dist = TrackRecorder.metres(c.lat, c.lon, q.lat, q.lon);
+                    if (dist > WARN_AHEAD_M || dist < 5) continue;
+                    double off = wrap(TrackRecorder.bearing(c.lat, c.lon, q.lat, q.lon) - hd);
+                    if (Math.abs(off) > 60 || Math.abs(dist * Math.sin(Math.toRadians(off))) > WARN_SIDE_M) continue;
+                    if (Math.abs(wrap(q.heading - hd)) > 50) continue;   // the other lane's
+                    if (best == null || dist < bestD) { best = q; bestD = dist; }
+                }
+            }
+        }
+        // passed the one we warned about without a jolt: one miss (three and more misses than hits: fixed)
+        if (warned != null && best != warned && now - warnedAt < 30000) {
+            if (!(lastPeak > POTHOLE / 2)) {
+                warned.misses++;
+                if (warned.misses >= 3 && warned.misses > warned.hits) { synchronized (potholes) { potholes.remove(warned); } Log.i(Pal.TAG, "road: pothole forgotten (passed without a jolt)"); }
+                savePotholes();
+            }
+            warned = null;
+        }
+        aheadM = bestD;
+        if (best != null) {
+            if (best != warned) { warned = best; warnedAt = now; if (soundOn()) beep(); }
+            alert = "Pothole ahead · " + (Math.round(bestD / 10) * 10) + " m" + (best.hits > 1 ? " (hit " + best.hits + " times)" : "");
+            alertTapSwitches = false;
+            return;
+        }
+        // loose surface in a road mode
+        boolean loose = rough || spins.size() >= 3;
+        int m = c.driveMode;
+        if (loose && roadMode(m) && !Double.isNaN(v) && v > 10 && now > adviceHiddenUntil) {
+            if (adviceAt == 0) adviceAt = now;
+            if (now - adviceAt > 20000) { adviceHiddenUntil = now + 10 * 60000; adviceAt = 0; alert = null; return; }   // shown 20 s, then quiet 10 min
+            alert = (spins.size() >= 3 ? "Wheels slipping" : "Loose surface") + ": tap for OFFROAD mode";
+            alertTapSwitches = true;
+            return;
+        }
+        adviceAt = 0;
+        alert = null; alertTapSwitches = false;
+    }
+
+    /** The header banner was tapped. */
+    void alertTapped(Car c) {
+        if (alertTapSwitches) c.controls.setting("Drive mode OFFROAD", Car.F_DRIVE_MODE, 10);
+        adviceHiddenUntil = System.currentTimeMillis() + 10 * 60000;
+        alert = null; alertTapSwitches = false;
+    }
+
+    static double wrap(double a) { a %= 360; if (a > 180) a -= 360; if (a < -180) a += 360; return a; }
+
+    private android.media.ToneGenerator tone;
+    private void beep() {
+        try {
+            if (tone == null) tone = new android.media.ToneGenerator(android.media.AudioManager.STREAM_NOTIFICATION, 90);
+            tone.startTone(android.media.ToneGenerator.TONE_PROP_BEEP, 200);
+        } catch (Throwable t) { Log.w(Pal.TAG, "road beep: " + t); }
+    }
+
+    // ---------------------------------------------------------------- potholes
+    private void notePothole(Car c, long now, double p) {
+        Pothole hit = null;
+        synchronized (potholes) {
+            for (Pothole q : potholes) if (TrackRecorder.metres(c.lat, c.lon, q.lat, q.lon) < MERGE_M && (Double.isNaN(c.headingDeg) || Math.abs(wrap(q.heading - c.headingDeg)) < 50)) { hit = q; break; }
+            if (hit == null) {
+                hit = new Pothole(); hit.lat = c.lat; hit.lon = c.lon; hit.heading = Double.isNaN(c.headingDeg) ? 0 : c.headingDeg;
+                if (potholes.size() >= MAX_POTHOLES) potholes.remove(0);
+                potholes.add(hit);
+            }
+            hit.hits++; hit.at = now;
+        }
+        Log.i(Pal.TAG, String.format(Locale.US, "road: pothole (%.1f m/s², %d hits)", p, hit.hits));
+        savePotholes();
+    }
+
+    void clearPotholes() { synchronized (potholes) { potholes.clear(); } savePotholes(); }
+
+    private File file(String name) { return new File(ctx.getFilesDir(), name); }
+
+    private void savePotholes() {
+        StringBuilder b = new StringBuilder();
+        synchronized (potholes) { for (Pothole q : potholes) b.append(q.line()).append('\n'); }
+        try (Writer w = new OutputStreamWriter(new FileOutputStream(file("potholes.txt")), "UTF-8")) { w.write(b.toString()); }
+        catch (Throwable t) { Log.w(Pal.TAG, "road: save " + t); }
+    }
+
+    private void load() {
+        try {
+            File f = file("potholes.txt");
+            if (f.exists()) for (String s : new String(java.nio.file.Files.readAllBytes(f.toPath()), "UTF-8").split("\n")) {
+                String[] a = s.split(",");
+                if (a.length < 6) continue;
+                Pothole q = new Pothole();
+                q.lat = Double.parseDouble(a[0]); q.lon = Double.parseDouble(a[1]); q.heading = Double.parseDouble(a[2]);
+                q.hits = Integer.parseInt(a[3]); q.misses = Integer.parseInt(a[4]); q.at = Long.parseLong(a[5]);
+                potholes.add(q);
+            }
+        } catch (Throwable t) { Log.w(Pal.TAG, "road: load " + t); }
+        SharedPreferences p = prefs();
+        tarLat = p.getFloat("road.tar.lat", Float.NaN); tarLon = p.getFloat("road.tar.lon", Float.NaN);
+        try {
+            JSONArray a = new JSONArray(p.getString("road.events", "[]"));
+            for (int i = 0; i < a.length(); i++) {
+                JSONObject o = a.getJSONObject(i);
+                Event e = new Event();
+                e.t = o.optLong("t"); e.kind = o.optString("k"); e.file = o.optString("f"); e.kmh = o.optDouble("v", Double.NaN);
+                e.peak = o.optDouble("g", Double.NaN); e.lat = o.optDouble("la", Double.NaN); e.lon = o.optDouble("lo", Double.NaN);
+                events.add(e);
+            }
+        } catch (Throwable t) { Log.w(Pal.TAG, "road: events " + t); }
+    }
+
+    private void saveTar() {
+        prefs().edit().putFloat("road.tar.lat", (float) tarLat).putFloat("road.tar.lon", (float) tarLon).apply();
+    }
+
+    // ---------------------------------------------------------------- snapshots (the 30 s before, 10 s after)
+    private static final int RING = 160;   // 40 s at 4 Hz
+    private final String[] ring = new String[RING];
+    private int ringAt;
+    private long lastSample;
+    private List<String> capture;
+    private long captureEnd;
+    private Event pending;
+    static final String HEADER = "time,kmh,g_along,g_across,steer_deg,rpm,gear,mode,lat,lon,shake";
+
+    private void sample(Car c, long now) {
+        if (now - lastSample < 230) return;
+        lastSample = now;
+        String row = String.format(Locale.US, "%s,%.1f,%.2f,%.2f,%.0f,%.0f,%d,%d,%.6f,%.6f,%.2f",
+                new SimpleDateFormat("HH:mm:ss.SSS", Locale.US).format(new Date(now)), c.speedKmh, c.gLon, c.gLat, c.steerDeg,
+                c.rpm, c.dctGear, c.driveMode, c.lat, c.lon, lastPeak);
+        ring[ringAt++ % RING] = row;
+        if (capture != null) capture.add(row);
+    }
+
+    private void beginEvent(Car c, long now, String kind, double g) {
+        List<String> pre = new ArrayList<String>();
+        for (int i = Math.max(0, ringAt - 120); i < ringAt; i++) if (ring[i % RING] != null) pre.add(ring[i % RING]);
+        capture = pre; captureEnd = now + 10000;
+        Event e = new Event();
+        e.t = now; e.kind = kind; e.kmh = c.speedKmh; e.peak = g;
+        if (!Double.isNaN(c.lat) && now - c.fixAt < 5000) { e.lat = c.lat; e.lon = c.lon; }
+        pending = e;
+        Log.i(Pal.TAG, String.format(Locale.US, "road: %s at %.0f km/h (%.2f g), saving the 40 s around it", kind, c.speedKmh, g));
+    }
+
+    private void eventStep(Car c, long now) {
+        if (capture == null || now < captureEnd) return;
+        Event e = pending;
+        List<String> rows = capture;
+        capture = null; pending = null;
+        try {
+            File dir = new File(baseDir(), "events");
+            dir.mkdirs();
+            File f = new File(dir, "event-" + new SimpleDateFormat("yyyyMMdd-HHmmss", Locale.US).format(new Date(e.t)) + ".csv");
+            try (Writer w = new OutputStreamWriter(new FileOutputStream(f), "UTF-8")) {
+                w.write("# " + e.kind + String.format(Locale.US, " at %.0f km/h, %.2f g", e.kmh, e.peak) + "\n" + HEADER + "\n");
+                for (String r : rows) w.write(r + "\n");
+            }
+            e.file = f.getName();
+        } catch (Throwable t) { Log.w(Pal.TAG, "road: event file " + t); }
+        synchronized (events) { events.add(0, e); while (events.size() > KEEP_EVENTS) events.remove(events.size() - 1); }
+        saveEvents();
+    }
+
+    private File baseDir() {
+        File b = null;
+        try { b = ctx.getExternalFilesDir(null); } catch (Throwable ignore) {}
+        return b == null ? ctx.getFilesDir() : b;
+    }
+
+    private void saveEvents() {
+        try {
+            JSONArray a = new JSONArray();
+            synchronized (events) {
+                for (Event e : events) {
+                    JSONObject o = new JSONObject().put("t", e.t).put("k", e.kind).put("f", e.file == null ? "" : e.file);
+                    if (!Double.isNaN(e.kmh)) o.put("v", e.kmh);
+                    if (!Double.isNaN(e.peak)) o.put("g", e.peak);
+                    if (!Double.isNaN(e.lat)) o.put("la", e.lat).put("lo", e.lon);
+                    a.put(o);
+                }
+            }
+            prefs().edit().putString("road.events", a.toString()).apply();
+        } catch (Throwable t) { Log.w(Pal.TAG, "road: save events " + t); }
+    }
+}
