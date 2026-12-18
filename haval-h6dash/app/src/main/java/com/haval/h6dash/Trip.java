@@ -19,7 +19,8 @@ final class Trip {
     double odoKm;                      // distance by odometer
     double integKm;                    // distance by speed
     double driveSec;
-    double fuelUsedPct;                // sum of drops in the fuel gauge, in % of the tank
+    double fuelUsedPct;                // sum of drops in the fuel gauge, in % of the tank (while no fuel flow)
+    double flowL;                      // litres added up from the engine's fuel flow (OBD dongle), when it gives one
     double lastFuel = Double.NaN;      // last fuel reading counted
     long startedAt;                    // wall clock, for "since …"
     long updatedAt;
@@ -27,12 +28,12 @@ final class Trip {
     Trip(String key) { this.key = key; }
 
     void reset(long now, double odo, double fuel) {
-        startOdo = odo; odoKm = 0; integKm = 0; driveSec = 0; fuelUsedPct = 0;
+        startOdo = odo; odoKm = 0; integKm = 0; driveSec = 0; fuelUsedPct = 0; flowL = 0;
         lastFuel = fuel; startedAt = now; updatedAt = now;
     }
 
-    /** One step, dt seconds since the last. speed km/h, odo km, fuel % (any may be NaN). */
-    void step(long now, double dt, double speed, double odo, double fuel) {
+    /** One step, dt seconds since the last. speed km/h, odo km, fuel %, engine fuel flow L/h (any may be NaN). */
+    void step(long now, double dt, double speed, double odo, double fuel, double flowLh) {
         if (dt <= 0 || dt > 10) dt = 0;                       // app asleep or clock jump: don't invent distance
         if (!Double.isNaN(speed) && speed > 3 && speed < 260) {
             integKm += speed * dt / 3600.0;
@@ -43,11 +44,19 @@ final class Trip {
             double d = odo - startOdo;
             if (d >= 0 && d < 5000) odoKm = d;
         }
-        if (!Double.isNaN(fuel)) {
+        // The engine's fuel flow, when the dongle gives it, counts every drop, idling included; the tank level
+        // only moves a whole litre at a time on this car (2026-12-17: idling never added any). While the flow
+        // counts, the gauge is only followed, so nothing is counted twice.
+        boolean flow = !Double.isNaN(flowLh) && flowLh >= 0 && flowLh < 100;
+        if (flow) flowL += flowLh * dt / 3600.0;
+        if (flow && !Double.isNaN(fuel)) lastFuel = fuel;
+        else if (!Double.isNaN(fuel)) {
             if (Double.isNaN(lastFuel)) lastFuel = fuel;
             double drop = lastFuel - fuel;
             // The gauge wobbles a step or two on slopes; count a drop once it holds, and never count a rise.
-            if (drop >= 0.5) { fuelUsedPct += drop; lastFuel = fuel; }
+            // ... and a drop of more than 3 % in one step (a second or two) is a reading changing, not fuel burnt
+            if (drop > 3) lastFuel = fuel;
+            else if (drop >= 0.5) { fuelUsedPct += drop; lastFuel = fuel; }
             else if (drop < -0.5) lastFuel = fuel;
         }
         updatedAt = now;
@@ -57,7 +66,10 @@ final class Trip {
 
     double avgKmh() { return driveSec < 60 ? Double.NaN : km() / (driveSec / 3600.0); }
 
-    double litres(double tankL) { return Double.isNaN(tankL) ? Double.NaN : fuelUsedPct / 100.0 * tankL; }
+    double litres(double tankL) {
+        if (Double.isNaN(tankL)) return flowL > 0 ? flowL : Double.NaN;
+        return flowL + fuelUsedPct / 100.0 * tankL;
+    }
 
     /** L/100 km, or NaN until there's enough distance and fuel for the gauge's steps not to dominate. */
     double perHundred(double tankL) {
@@ -70,7 +82,7 @@ final class Trip {
         String p = "trip." + key + ".";
         e.putFloat(p + "startOdo", (float) startOdo).putFloat(p + "odo", (float) odoKm).putFloat(p + "integ", (float) integKm)
          .putFloat(p + "drive", (float) driveSec).putFloat(p + "fuel", (float) fuelUsedPct).putFloat(p + "lastFuel", (float) lastFuel)
-         .putLong(p + "started", startedAt).putLong(p + "updated", updatedAt);
+         .putFloat(p + "flow", (float) flowL).putLong(p + "started", startedAt).putLong(p + "updated", updatedAt);
     }
 
     boolean load(SharedPreferences s) {
@@ -78,6 +90,7 @@ final class Trip {
         if (!s.contains(p + "started")) return false;
         startOdo = s.getFloat(p + "startOdo", Float.NaN); odoKm = s.getFloat(p + "odo", 0); integKm = s.getFloat(p + "integ", 0);
         driveSec = s.getFloat(p + "drive", 0); fuelUsedPct = s.getFloat(p + "fuel", 0); lastFuel = s.getFloat(p + "lastFuel", Float.NaN);
+        flowL = s.getFloat(p + "flow", 0);
         startedAt = s.getLong(p + "started", 0); updatedAt = s.getLong(p + "updated", 0);
         return true;
     }

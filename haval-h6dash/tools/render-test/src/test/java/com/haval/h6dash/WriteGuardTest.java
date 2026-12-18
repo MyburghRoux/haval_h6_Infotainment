@@ -21,7 +21,8 @@ public class WriteGuardTest {
         "setProperty|setVehicleFunction|setHvacFunction|setFunctionValue|\"set[A-Z]\\w*\"|Settings\\.(System|Global|Secure)\\.put|Runtime\\.getRuntime|ProcessBuilder|SystemProperties");
     /** The vendor setters, allowed in AptivBridge only. */
     static final java.util.Set<String> SETTERS = new java.util.HashSet<String>(java.util.Arrays.asList(
-        "setHvacFunctionAction", "setHvacFunctionValue", "setVehicleFunctionValue"));
+        "setHvacFunctionAction", "setHvacFunctionValue", "setVehicleFunctionValue",
+        "setGroupVolume"));   // media volume, driver's yes 2026-12-17 (sent only through Controls.volume)
 
     static File src() {
         File dir = new File(System.getProperty("src.dir", "src/main-java/com/haval/h6dash"));
@@ -48,7 +49,7 @@ public class WriteGuardTest {
         File[] files = src().listFiles();
         assertTrue("source not found at " + src().getAbsolutePath(), files != null && files.length > 5);
         StringBuilder hits = new StringBuilder();
-        int inBridge = 0, inCamera = 0, inTheme = 0, inExpert = 0, inPopup = 0, inProjection = 0;
+        int inBridge = 0, inCamera = 0, inTheme = 0, inExpert = 0, inPopup = 0, inProjection = 0, inVolPopup = 0;
         for (File f : files) {
             if (!f.getName().endsWith(".java")) continue;
             String[] lines = new String(Files.readAllBytes(f.toPath()), "UTF-8").split("\n");
@@ -64,6 +65,8 @@ public class WriteGuardTest {
                 // The phone projection switches: one write, of a key Controls checks against PROJECTION_KEYS.
                 if (f.getName().equals("Controls.java") && lines[i].contains("Settings.System.putInt(cr, key, on ? 1 : 0)")) { inProjection++; continue; }
                 if (f.getName().equals("PopupGuard.java") && lines[i].contains("Settings.System.putInt(cr, KEY,")) { inPopup++; continue; }
+                // The car's volume popup kept away for H6 Dash's own volume change: one key, set and put back (driver's ask 2026-12-17)
+                if (f.getName().equals("Controls.java") && lines[i].contains("Settings.System.putInt(") && lines[i].contains("AUDIO_HMI")) { inVolPopup++; continue; }
                 if (f.getName().equals("ThemeBridge.java") && lines[i].contains("\"setTheme\"") && !OTHER_WRITE.matcher(lines[i]).find()) { inTheme++; continue; }
                 hits.append(f.getName()).append(':').append(i + 1).append(' ').append(lines[i].trim()).append('\n');
             }
@@ -74,6 +77,7 @@ public class WriteGuardTest {
         assertTrue("the theme switch wasn't found, so the scan is broken", inTheme == 1);
         assertTrue("one Expert preset write, in Controls", inExpert == 1);
         assertTrue("the popup guard sets and restores one key", inPopup == 2);
+        assertTrue("the volume popup key is set and restored, in Controls", inVolPopup == 2);
         assertTrue("one head-unit switch write, in Controls (projection keys and the Test tab's listed keys)", inProjection == 1);
     }
 
@@ -85,7 +89,10 @@ public class WriteGuardTest {
         "getAptivAvmManager", "getAptivRvcManager", "isLiveFrameSupported", "getLatestLiveFrame",
         "getVehicleFunctionValueArray",
         "createInsecureRfcommSocket",   // Bluetooth: the dongle's channel-1 socket
-        "createThemeManager", "isConnected", "getLocalThemeList", "getCurrentTheme"));   // theme service reads   // Bluetooth: the dongle's channel-1 socket
+        "createThemeManager", "isConnected", "getLocalThemeList", "getCurrentTheme",
+        "getGroupVolume", "getGroupMaxVolume",                         // media volume reads
+        "getIPodManager", "getId3Info", "getTitle", "getArtist", "getAlbum", "getPlaybackStatus",
+        "getPlaybackDuration", "getPlaybackElapsedTime", "getArtwork"));   // CarPlay now playing   // theme service reads   // Bluetooth: the dongle's channel-1 socket
     static final Pattern LOOKUP = Pattern.compile("get(?:Declared)?Method\\(\\s*\"(\\w+)\"");
 
     @Test public void onlyKnownMethodsAreLookedUp() throws Exception {
@@ -100,6 +107,7 @@ public class WriteGuardTest {
                 if (READS.contains(n)) continue;
                 if (SETTERS.contains(n) && f.getName().equals("AptivBridge.java")) continue;
                 if (n.equals("setTheme") && f.getName().equals("ThemeBridge.java")) continue;   // the theme switch, driver's yes 2026-12-17
+                if (n.equals("playControl") && f.getName().equals("NowPlaying.java")) continue;   // next / previous / play-pause, driver's ask 2026-12-17
                 bad.append(f.getName()).append(": ").append(n).append('\n');
             }
         }
@@ -122,7 +130,7 @@ public class WriteGuardTest {
     }
 
     /** Only Controls calls the bridge's send methods, so every write passes its allow-list. */
-    static final Pattern SEND = Pattern.compile("\\.send(HvacAction|HvacValue|Setting)\\(");
+    static final Pattern SEND = Pattern.compile("\\.(send(HvacAction|HvacValue|Setting)|setMediaVolume)\\(");
 
     @Test public void onlyControlsSends() throws Exception {
         StringBuilder bad = new StringBuilder();

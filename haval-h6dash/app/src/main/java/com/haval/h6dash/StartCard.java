@@ -61,7 +61,7 @@ final class StartCard extends View {
         String puncture = TyreWatch.get(getContext()).worst();
         out.add(new Object[]{"Tyres", puncture != null ? puncture : tk ? t + "  (bar; FL FR RL RR)" : "not read yet", puncture != null ? Pal.WARN : Pal.TEXT});
         int warn = Car.warnings(car.telltales, 1);
-        out.add(new Object[]{"Warnings", warn == 0 ? "none" : warn + " warning light" + (warn == 1 ? "" : "s") + " (Cabin tab)",
+        out.add(new Object[]{"Warnings", warn == 0 ? "none" : warn + " warning light" + (warn == 1 ? "" : "s") + " (tap the header chip)",
                 warn == 0 ? Pal.GREEN : Car.warnings(car.telltales, 2) > 0 ? Pal.RED : Pal.WARN});
         String a = Auto.last;
         out.add(new Object[]{"Automatic", a == null || a.isEmpty() ? "nothing to do" : a, Pal.TEXT});

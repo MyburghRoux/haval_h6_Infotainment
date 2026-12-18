@@ -1,6 +1,5 @@
 package com.haval.h6dash;
 
-import android.app.AlertDialog;
 import android.bluetooth.BluetoothAdapter;
 import android.bluetooth.BluetoothDevice;
 import android.content.BroadcastReceiver;
@@ -54,7 +53,7 @@ final class ObdChooser {
         return n == null || n.trim().isEmpty() ? d.getAddress() : n.trim();
     }
 
-    private void toast(String s) { try { Toast.makeText(ctx, s, Toast.LENGTH_LONG).show(); } catch (Throwable ignore) {} }
+    private void toast(String s) { H6Dialog.toast(ctx, s, true); }
 
     void show() {
         if (car.moving()) { toast("You can do this once the car is parked"); return; }
@@ -76,7 +75,7 @@ final class ObdChooser {
         final int none = items.size();
         items.add("Don't use a dongle");
         try {
-            new AlertDialog.Builder(ctx, android.R.style.Theme_DeviceDefault_Dialog_Alert)
+            new H6Dialog.Builder(ctx)
                     .setTitle(title)
                     .setItems(items.toArray(new String[0]), new DialogInterface.OnClickListener() {
                         public void onClick(DialogInterface di, int w) {
@@ -95,7 +94,7 @@ final class ObdChooser {
         final BluetoothAdapter ad = BluetoothAdapter.getDefaultAdapter();
         if (ad == null || !ad.isEnabled()) { toast("Turn Bluetooth on in the car's settings first."); return; }
         final List<String[]> found = new ArrayList<String[]>();
-        final AlertDialog[] wait = new AlertDialog[1];
+        final android.app.Dialog[] wait = new android.app.Dialog[1];
         final BroadcastReceiver rx = new BroadcastReceiver() {
             @Override public void onReceive(Context c, Intent i) {
                 if (!BluetoothDevice.ACTION_FOUND.equals(i.getAction())) return;
@@ -115,7 +114,7 @@ final class ObdChooser {
         try {
             ctx.registerReceiver(rx, new IntentFilter(BluetoothDevice.ACTION_FOUND));
             ad.startDiscovery();
-            wait[0] = new AlertDialog.Builder(ctx, android.R.style.Theme_DeviceDefault_Dialog_Alert)
+            wait[0] = new H6Dialog.Builder(ctx)
                     .setTitle("Searching for 12 seconds…")
                     .setMessage("Plug the dongle into the OBD port under the dash, with the ignition on.")
                     .setNegativeButton("Stop", new DialogInterface.OnClickListener() {

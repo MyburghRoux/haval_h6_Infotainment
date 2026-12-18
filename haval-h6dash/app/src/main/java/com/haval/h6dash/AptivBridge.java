@@ -38,6 +38,7 @@ final class AptivBridge {
 
             final Object androidClient = androidClientCls.getConstructor(Context.class, Handler.class).newInstance(ctx, null);
             final Object aptivClient = aptivClientCls.getConstructor(Context.class, Handler.class).newInstance(ctx, null);
+            androidC = androidClient; aptivC = aptivClient;
 
             Constructor<?> sc = settingCls.getConstructor(androidClientCls, aptivClientCls);
             Throwable last = null;
@@ -82,6 +83,70 @@ final class AptivBridge {
         } catch (Throwable t) {
             return status = "vendor API failed: " + CarBridge.why(t);
         }
+    }
+
+    // ---- media volume: aptiv.support.car.AptivCarAudio, the class the car's own volume bar (systemui
+    // VolumePresenter) uses, group VG_MEDIA (car-audio group 0, 0..39; the knob's volume).
+    private volatile Object androidC, aptivC, audio, vgMedia;
+    private Method mGetVol, mSetVol, mMaxVol;
+    private long audioTriedAt;
+
+    private synchronized boolean audioReady() {
+        if (audio != null) return true;
+        if (androidC == null || aptivC == null) return false;
+        long now = System.currentTimeMillis();
+        if (now - audioTriedAt < 30000) return false;   // a failed try isn't repeated every tick
+        audioTriedAt = now;
+        try {
+            Class<?> ac = Class.forName("aptiv.support.car.AptivCarAudio");
+            Class<?> vg = Class.forName("aptiv.support.car.AptivCarAudio$VolumeGroup");
+            // This unit's library takes the connections themselves (android.car.Car first), not the client
+            // wrappers the system UI's copy takes: pull whatever each parameter wants out of the wrappers.
+            Object o = null;
+            for (Constructor<?> k : ac.getConstructors()) {
+                Class<?>[] pt = k.getParameterTypes();
+                if (pt.length != 2) continue;
+                Object a0 = adapt(pt[0]), a1 = adapt(pt[1]);
+                if (a0 == null || a1 == null) continue;
+                o = k.newInstance(a0, a1);
+                break;
+            }
+            if (o == null) { android.util.Log.w(Pal.TAG, "volume: no matching AptivCarAudio constructor"); return false; }
+            vgMedia = vg.getField("VG_MEDIA").get(null);
+            mGetVol = ac.getMethod("getGroupVolume", vg);
+            mSetVol = ac.getMethod("setGroupVolume", vg, int.class);
+            mMaxVol = ac.getMethod("getGroupMaxVolume", vg);
+            audio = o;
+            return true;
+        } catch (Throwable t) { android.util.Log.w(Pal.TAG, "volume: " + CarBridge.why(t)); return false; }
+    }
+
+    /** An object of the wanted type: one of the two clients, or what one of their getters returns. */
+    private Object adapt(Class<?> want) {
+        for (Object c : new Object[]{androidC, aptivC}) {
+            if (c == null) continue;
+            if (want.isInstance(c)) return c;
+            for (Method m : c.getClass().getMethods()) {
+                if (m.getParameterTypes().length != 0 || !want.isAssignableFrom(m.getReturnType())) continue;
+                try { Object r = m.invoke(c); if (r != null) return r; } catch (Throwable ignore) {}
+            }
+        }
+        return null;
+    }
+
+    /** Media volume, or null. */
+    Integer mediaVolume() {
+        if (!audioReady()) return null;
+        try { int v = (Integer) mGetVol.invoke(audio, vgMedia); return v < 0 ? null : v; } catch (Throwable t) { return null; }
+    }
+    int mediaVolumeMax() {
+        if (!audioReady()) return -1;
+        try { return (Integer) mMaxVol.invoke(audio, vgMedia); } catch (Throwable t) { return -1; }
+    }
+    /** Null when sent, else why not. Only through Controls.volume. */
+    String setMediaVolume(int v) {
+        if (!audioReady()) return "volume control not available";
+        try { mSetVol.invoke(audio, vgMedia, v); return null; } catch (Throwable t) { return CarBridge.why(t); }
     }
 
     final Backoff backoff = new Backoff();
@@ -175,6 +240,18 @@ final class AptivBridge {
     }
 
     boolean hasTempTable() { return tempByIdx != null; }
+
+    /**
+     * The step index setHvacFunctionValue(38 / 39) takes for a temperature in tenths: from the vendor's
+     * converter table when there is one, else (°C - 16) x 2 (18.0 °C = step 4, as FINDINGS saw).
+     * Sending tenths (205) did nothing on the car: "did not confirm" every time (2026-12-17).
+     */
+    int tempIndex(int tenths) {
+        double c = tenths / 10.0;
+        double[] t = tempByIdx;
+        if (t != null) for (int i = 0; i < t.length; i++) if (!Double.isNaN(t[i]) && Math.abs(t[i] - c) < 0.01) return i;
+        return (int) Math.round((c - 16.0) * 2);
+    }
 
     /**
      * Asks AptivCarHvacFunction.toTemperatureValue(°C, unit) (a pure converter, it sends

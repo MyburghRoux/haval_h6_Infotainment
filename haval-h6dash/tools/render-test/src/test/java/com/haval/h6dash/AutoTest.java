@@ -63,9 +63,9 @@ public class AutoTest {
 
     private MainActivity start(boolean mode, boolean heat, int below) {
         android.content.SharedPreferences p = RuntimeEnvironment.getApplication().getSharedPreferences("h6dash", 0);
-        p.edit().clear().putBoolean("demo", false).putBoolean(Auto.K_MODE, mode).putInt(Auto.K_MODE_SAVED, 1)
+        p.edit().clear().putBoolean("demo", false).putBoolean("controls.on", false).putBoolean(Auto.K_MODE, mode).putInt(Auto.K_MODE_SAVED, 1)
                 .putBoolean(Auto.K_HEAT, heat).putInt(Auto.K_HEAT_BELOW, below).commit();
-        Intent i = new Intent().putExtra("demo", false).putExtra("tab", 4);
+        Intent i = new Intent().putExtra("demo", false).putExtra("tab", 11);
         ac = Robolectric.buildActivity(MainActivity.class, i).setup();
         return ac.get();
     }
@@ -100,7 +100,7 @@ public class AutoTest {
         // the driver turns the seat off: it stays off
         AptivCarSettingFunction.VALUES.put(Car.F_SEAT_HEAT_D, 0);
         pump(7000);
-        assertEquals(1, AptivCarSettingFunction.SENT.size());
+        assertEquals(AptivCarSettingFunction.SENT.toString(), 1, AptivCarSettingFunction.SENT.size());
     }
 
     @Test public void warmEnoughDoesNothing() throws Exception {

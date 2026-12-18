@@ -22,6 +22,7 @@ public class AptivCarHvacFunction {
     public void setHvacFunctionValue(int fn, int value) {
         SENT.add("value " + fn + "=" + value);
         if (ignore) return;
+        if ((fn == 38 || fn == 39) && value == -10) return;   // the "finger lifted" marker: the car keeps the value before it
         if (fn == 38) VALUES.put(16, value); else if (fn == 39) VALUES.put(17, value); else VALUES.put(fn, value);
     }
 }

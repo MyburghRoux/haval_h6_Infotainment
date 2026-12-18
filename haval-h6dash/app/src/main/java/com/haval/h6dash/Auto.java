@@ -44,6 +44,9 @@ final class Auto {
     /** From the car's poll loop, about once a second. */
     static synchronized void tick(Car c) {
         if (c.demo) return;
+        // Only the newest Car runs the automations: while the screen and the background service hand over,
+        // a second one that can't see the ignition yet would read "engine off" and start the drive again.
+        if (owner != null && owner != c) return;
         long now = System.currentTimeMillis();
         if (!running(c)) { cycleOn = false; modeDone = heatDone = false; return; }
         if (!cycleOn) {
@@ -95,5 +98,11 @@ final class Auto {
     }
 
     /** For tests: forget the current drive. */
+    private static Car owner;
+    /** The Car that just started takes over the automations (the drive's state carries on). */
+    static synchronized void claim(Car c) { if (!c.demo) owner = c; }
+    /** A stopped Car lets go, so the next one to tick takes over. */
+    static synchronized void release(Car c) { if (owner == c) owner = null; }
+
     static synchronized void reset() { cycleOn = modeDone = heatDone = false; onAt = modeDoneAt = 0; last = ""; }
 }

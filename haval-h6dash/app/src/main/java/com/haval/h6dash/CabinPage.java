@@ -5,7 +5,7 @@ import android.graphics.RectF;
 
 /**
  * "Cabin": windows, sunroof and shade (with open all / close all), the comfort switches from the
- * car's side menu, and the cluster's warning lights. Everything that changes the car goes through
+ * car's side menu (the warning lights are on the header chip). Everything that changes the car goes through
  * Controls (its allow-list, the Controls on/off switch, and a read-back); with Controls off the
  * buttons only say so. Open all and Close all take a second tap within a few seconds.
  */
@@ -83,8 +83,7 @@ final class CabinPage extends Page {
     @Override void draw(Canvas c, Draw d, Car car) {
         boolean ctl = car.controls.enabled();
         openings(c, d, car, ctl);
-        comfort(c, d, car, ctl);
-        warnings(c, d, car);
+        comfort(c, d, car, ctl);   // warning lights: the header chip (not on Comfort, by request)
     }
 
     // ---------------------------------------------------------------- windows and roof
@@ -107,11 +106,8 @@ final class CabinPage extends Page {
         row(c, d, ry, "Sunroof", car.roofFitted ? Car.roofText(car.roof, false) : "not on this car", ROOF_LABELS, roofBtn, car.roofFitted, ctl);
         row(c, d, ry + 74, "Sunshade", car.shadeFitted ? Car.roofText(car.shade, true) : "not on this car", SHADE_LABELS, shadeBtn, car.shadeFitted, ctl);
         float by = BOT - 76;
-        boolean any = car.winFitted || car.roofFitted;
-        if (any) {
-            d.button(c, 64, by, 410, 58, armed(1) ? "Tap again to open all" : "Open all", armed(1), allOpen);
-            d.button(c, 506, by, 410, 58, armed(2) ? "Tap again to close all" : "Close all", armed(2), allClose);
-        } else { allOpen.setEmpty(); allClose.setEmpty(); }
+        d.button(c, 64, by, 410, 58, armed(1) ? "Tap again to open all" : "Open all", armed(1), allOpen);
+        d.button(c, 506, by, 410, 58, armed(2) ? "Tap again to close all" : "Close all", armed(2), allClose);
     }
 
     private void window(Canvas c, Draw d, float x, float y, int i, boolean ctl, Car car) {
@@ -145,14 +141,14 @@ final class CabinPage extends Page {
 
     // ---------------------------------------------------------------- comfort
     private void comfort(Canvas c, Draw d, Car car, boolean ctl) {
-        float x = 960, w = 440;
+        float x = 960, w = Pal.CX1 - 960;
         d.card(c, x, TOP, w, BOT - TOP, "COMFORT", null, 0);
-        pill(c, d, x + 24, TOP + 60, 190, "HUD", car.hudFitted ? car.hud : null, car.hudFitted, hudPill);
-        pill(c, d, x + 226, TOP + 60, 190, "Phone charger", car.wpcFitted ? car.wpc : null, car.wpcFitted, wpcPill);
-        pill(c, d, x + 24, TOP + 134, 190, "Ambient", car.ambStaticFitted ? car.ambStatic : null, car.ambStaticFitted, ambPill);
-        pill(c, d, x + 226, TOP + 134, 190, "Dynamic", car.ambDynFitted ? car.ambDyn : null, car.ambDynFitted, dynPill);
-        stepper(c, d, x + 24, TOP + 216, "HUD height", car.hudFitted ? car.hudHeight : null, ctl && car.hudFitted, hMinus, hPlus);
-        stepper(c, d, x + 24, TOP + 284, "HUD brightness", car.hudFitted ? car.hudBright : null, ctl && car.hudFitted, bMinus, bPlus);
+        float pw = (w - 48 - 12) / 2;
+        pill(c, d, x + 24, TOP + 60, pw, "HUD", car.hudFitted ? car.hud : null, car.hudFitted, hudPill);
+        pill(c, d, x + 36 + pw, TOP + 60, pw, "Phone charger", car.wpcFitted ? car.wpc : null, car.wpcFitted, wpcPill);
+        ambPill.setEmpty(); dynPill.setEmpty();   // ambient light taken off (this car's is a fixed red)
+        stepper(c, d, x + 24, TOP + 170, w - 48, "HUD height", car.hudFitted ? car.hudHeight : null, ctl && car.hudFitted, hMinus, hPlus);
+        stepper(c, d, x + 24, TOP + 250, w - 48, "HUD brightness", car.hudFitted ? car.hudBright : null, ctl && car.hudFitted, bMinus, bPlus);
         // Temperatures: outside from the car's sensor; this H6 sends no inside temperature to the head unit.
         d.line(c, x + 24, TOP + 352, x + w - 24, TOP + 352, Pal.EDGE, 1);
         d.text(c, x + 24, TOP + 378, "Outside", 16, Pal.DIM, Draw.MED, Draw.L);
@@ -162,12 +158,8 @@ final class CabinPage extends Page {
         d.text(c, x + 24, TOP + 426, "Inside", 16, Pal.DIM, Draw.MED, Draw.L);
         d.text(c, x + w - 24, TOP + 426, Double.isNaN(car.cabinC) ? "not sent by the car" : Draw.f1(car.cabinC) + " °C", 17,
                 Double.isNaN(car.cabinC) ? Pal.FAINT : Pal.TEXT, Draw.MED, Draw.R);
-        Controls k = car.controls;
-        if (k.lastAt != 0 && System.currentTimeMillis() - k.lastAt < 15000) {
-            int col = k.lastOk > 0 ? Pal.GREEN : k.lastOk == 0 ? Pal.AMB2 : Pal.RED;
-            d.textFit(c, x + w / 2, BOT - 96, k.last, 16, w - 40, col, Draw.MED, Draw.C);
-        }
-        d.button(c, x + 24, BOT - 76, w - 48, 58, ctl ? "Controls ON  (tap to turn off)" : "Controls OFF  (tap to turn on)", ctl, ctlBtn);
+        if (!ctl) d.textFit(c, x + w / 2, BOT - 40, "Controls are switched off on Data > Test bench", 16, w - 40, Pal.DIM, Draw.MED, Draw.C);
+        ctlBtn.setEmpty();   // no Controls on/off button any more (Data > Test bench still has the switch)
     }
 
     /** Each outside source side by side, so a wrong one shows. */
@@ -188,39 +180,11 @@ final class CabinPage extends Page {
         if (fitted) out.set(x, y, x + w, y + 60); else out.setEmpty();
     }
 
-    private static void stepper(Canvas c, Draw d, float x, float y, String label, Integer v, boolean on, RectF minus, RectF plus) {
+    private static void stepper(Canvas c, Draw d, float x, float y, float w, String label, Integer v, boolean on, RectF minus, RectF plus) {
         d.text(c, x, y + 4, label, 16, Pal.DIM, Draw.MED, Draw.L);
         d.text(c, x, y + 50, v == null ? Draw.DASH : String.valueOf(v), 34, v == null ? Pal.FAINT : Pal.TEXT, Draw.REG, Draw.L);
         if (!on) { minus.setEmpty(); plus.setEmpty(); return; }
-        d.button(c, x + 212, y - 6, 84, 60, "−", false, minus);
-        d.button(c, x + 308, y - 6, 84, 60, "+", false, plus);
-    }
-
-    // ---------------------------------------------------------------- warning lights
-    private void warnings(Canvas c, Draw d, Car car) {
-        float x = 1420, w = 460;
-        int word = car.telltales;
-        int n = Car.warnings(word, 1);
-        d.card(c, x, TOP, w, BOT - TOP, "WARNING LIGHTS", word < 0 ? "not reported" : n == 0 ? "none" : n + " on", n > 0 ? Pal.RED : 0);
-        if (word < 0) {
-            d.text(c, x + 24, TOP + 96, "The car isn't sending its warning lights.", 17, Pal.FAINT, Draw.MED, Draw.L);
-            return;
-        }
-        float y = TOP + 92;
-        if (n == 0) {
-            d.circle(c, x + 34, y - 6, 7, Pal.GREEN);
-            d.text(c, x + 52, y, "No warning lights on", 20, Pal.TEXT, Draw.MED, Draw.L);
-            y += 46;
-        }
-        for (int lvl = 2; lvl >= 0; lvl--) {
-            for (int i = 0; i < Car.TELLTALES.length && y < BOT - 30; i++) {
-                if ((word >> i & 1) == 0 || Car.TELLTALE_LEVEL[i] != lvl) continue;
-                int col = lvl == 2 ? Pal.RED : lvl == 1 ? Pal.WARN : Pal.GREEN;
-                d.circle(c, x + 34, y - 6, 7, col);
-                d.text(c, x + 52, y, Car.TELLTALES[i], 19, lvl > 0 ? Pal.TEXT : Pal.DIM, Draw.MED, Draw.L);
-                y += 40;
-            }
-        }
-        d.text(c, x + 24, BOT - 24, "Watching " + Car.TELLTALES.length + " cluster lights", 14, Pal.FAINT, Draw.MED, Draw.L);
+        d.button(c, x + w - 180, y - 6, 84, 60, "−", false, minus);
+        d.button(c, x + w - 84, y - 6, 84, 60, "+", false, plus);
     }
 }

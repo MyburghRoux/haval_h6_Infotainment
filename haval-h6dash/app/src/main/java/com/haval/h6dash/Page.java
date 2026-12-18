@@ -10,6 +10,10 @@ abstract class Page {
     void draw(Canvas c, Draw d, Car car) {}
     /** Tap in design units. Return true if handled. */
     boolean tap(float x, float y) { return false; }
+    /** A finger sliding (page units): true from dragStart takes the gesture (no tap at the end). */
+    boolean dragStart(float x, float y) { return false; }
+    void dragMove(float x, float y) {}
+    void dragEnd(float x, float y) {}
     /** Build (or return) the overlay view for view-based pages; ui carries the screen scale. */
     View view(Ui ui) { return null; }
     /** True for pages built from views (camera, lists); false for canvas pages. */

@@ -19,30 +19,37 @@ public class TripTest {
         long now = 1_000_000;
         t.reset(now, 1000, 80);
         // 10 minutes at 60 km/h, odometer only ticking in whole km
-        for (int s = 1; s <= 600; s++) t.step(now + s * 1000L, 1, 60, 1000 + Math.floor(s / 60.0), 80);
+        for (int s = 1; s <= 600; s++) t.step(now + s * 1000L, 1, 60, 1000 + Math.floor(s / 60.0), 80, Double.NaN);
         assertEquals("speed adds up before the odometer has moved 5 km", 10.0, t.km(), 0.05);
         assertEquals(600, t.driveSec, 0.01);
         assertEquals(60.0, t.avgKmh(), 0.1);
         // parked: no time, no distance; a 30 s gap in the data adds nothing
-        t.step(now + 700_000, 1, 0, 1010, 80);
-        t.step(now + 730_000, 30, 60, 1010, 80);
+        t.step(now + 700_000, 1, 0, 1010, 80, Double.NaN);
+        t.step(now + 730_000, 30, 60, 1010, 80, Double.NaN);
         assertEquals(600, t.driveSec, 0.01);
         // odometer takes over past 5 km
-        t.step(now + 731_000, 1, 60, 1032, 80);
+        t.step(now + 731_000, 1, 60, 1032, 80, Double.NaN);
         assertEquals(32.0, t.km(), 1e-9);
         // fuel: small wobble ignored, drops counted, a refill not counted
-        t.step(now + 732_000, 1, 60, 1032, 79.7);
+        t.step(now + 732_000, 1, 60, 1032, 79.7, Double.NaN);
         assertEquals(0, t.fuelUsedPct, 1e-9);
-        t.step(now + 733_000, 1, 60, 1032, 76);
-        assertEquals(4, t.fuelUsedPct, 1e-9);
-        t.step(now + 734_000, 1, 0, 1032, 95);
-        t.step(now + 735_000, 1, 60, 1032, 94);
-        assertEquals(5, t.fuelUsedPct, 1e-9);
-        assertEquals(3.05, t.litres(61), 1e-9);
+        t.step(now + 733_000, 1, 60, 1032, 77.5, Double.NaN);
+        assertEquals(2.5, t.fuelUsedPct, 1e-9);
+        t.step(now + 734_000, 1, 0, 1032, 95, Double.NaN);
+        t.step(now + 735_000, 1, 60, 1032, 94, Double.NaN);
+        assertEquals(3.5, t.fuelUsedPct, 1e-9);
+        assertEquals(2.135, t.litres(61), 1e-9);
         // economy shows only past 20 km and 2 L
-        assertEquals(3.05 / 32 * 100, t.perHundred(61), 1e-9);
+        assertEquals(2.135 / 32 * 100, t.perHundred(61), 1e-9);
+        // a jump of more than 3 % in one step is the reading changing, not fuel burnt
+        t.step(now + 736_000, 1, 60, 1032, 80, Double.NaN);
+        assertEquals(3.5, t.fuelUsedPct, 1e-9);
+        // with the engine's fuel flow, idling counts too (2 L/h for 30 min = 1 L), the gauge isn't counted twice
+        Trip f = new Trip("z"); f.reset(now, 0, 50);
+        for (int i = 1; i <= 1800; i++) f.step(now + i * 1000L, 1, 0, 0, i < 900 ? 50 : 49, 2.0);
+        assertEquals(1.0, f.litres(61), 1e-6);
         Trip s = new Trip("y"); s.reset(now, 0, 50);
-        s.step(now + 1000, 1, 60, 10, 45);
+        s.step(now + 1000, 1, 60, 10, 45, Double.NaN);
         assertTrue("too short for the fuel gauge", Double.isNaN(s.perHundred(61)));
         assertTrue(Double.isNaN(t.perHundred(Double.NaN)));
     }

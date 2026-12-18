@@ -209,7 +209,7 @@ final class OffRoadPage extends Page {
         return n[(int) Math.round(((b % 360) + 360) % 360 / 45) % 8];
     }
 
-    private static void arrow(Canvas c, Draw d, float cx, float cy, float r, float deg, int col) {
+    static void arrow(Canvas c, Draw d, float cx, float cy, float r, float deg, int col) {
         c.save();
         c.rotate(deg, cx, cy);
         Path p = new Path();

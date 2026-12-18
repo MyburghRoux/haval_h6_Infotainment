@@ -141,7 +141,7 @@ public class ThemeTest {
             a.onTab(tab);
             pump(1200);
             shoot(a, "night-" + tab + ".png");
-            int px = lastShot.getPixel(CarScreen.X0 + 4, 700);
+            int px = lastShot.getPixel(CarScreen.X0 + 4, 30);   // the page background (the bottom bar is dark anyway)
             assertEquals("tab " + tab + ": black edge", 0, (px & 0xFFFFFF) > 0x101010 ? 1 : 0);
         }
         // a view page rebuilt in the day look when the headlights go off
@@ -168,7 +168,7 @@ public class ThemeTest {
         while (System.currentTimeMillis() < until && !car.moving()) pump(200);
         a.onClock();
         pump(300);
-        assertNull("no dialog while moving", org.robolectric.shadows.ShadowAlertDialog.getLatestAlertDialog());
+        assertNull("no dialog while moving", Dlg.latest());
         CarPropertyManager.put(Car.P_SPEED, 0, (float) (0 / Car.CAN_STEP_KMH));
         pump(800);
         Field hf = MainActivity.class.getDeclaredField("host"); hf.setAccessible(true);
@@ -180,19 +180,18 @@ public class ThemeTest {
         for (int k = 0; k < picks.length; k++) {
             a.onClock();
             pump(300);
-            android.app.AlertDialog d = (android.app.AlertDialog) org.robolectric.shadows.ShadowAlertDialog.getLatestAlertDialog();
+            android.app.Dialog d = Dlg.latest();
             assertNotNull(d);
-            android.widget.ListView lv = d.getListView();
-            assertEquals(3, lv.getAdapter().getCount());
-            lv.performItemClick(lv.getAdapter().getView(picks[k], null, lv), picks[k], picks[k]);
+            assertEquals(3, Dlg.count(d));
+            Dlg.item(d, picks[k]);
             pump(300);
             assertEquals(picks[k], car.theme());
             assertEquals("pick " + picks[k], want[k], Pal.night);
             shoot(a, null);   // the Vehicle tab rebuilds cleanly in each look
         }
         a.onClock(); pump(300);
-        android.app.AlertDialog d0 = (android.app.AlertDialog) org.robolectric.shadows.ShadowAlertDialog.getLatestAlertDialog();
-        d0.getListView().performItemClick(d0.getListView().getAdapter().getView(2, null, d0.getListView()), 2, 2);   // Night
+        android.app.Dialog d0 = Dlg.latest();
+        Dlg.item(d0, 2);   // Night
         pump(300);
         assertTrue(Pal.night);
         a.onTab(5); pump(300); a.onTab(4); pump(300);
@@ -211,7 +210,7 @@ public class ThemeTest {
         dv.dispatchTouchEvent(android.view.MotionEvent.obtain(t0, t0, android.view.MotionEvent.ACTION_DOWN, 60, 44, 0));
         dv.dispatchTouchEvent(android.view.MotionEvent.obtain(t0, t0 + 50, android.view.MotionEvent.ACTION_UP, 60, 44, 0));
         pump(300);
-        android.app.AlertDialog d = (android.app.AlertDialog) org.robolectric.shadows.ShadowAlertDialog.getLatestAlertDialog();
+        android.app.Dialog d = Dlg.latest();
         assertTrue(d.isShowing());
         ac.pause().stop().destroy();
     }

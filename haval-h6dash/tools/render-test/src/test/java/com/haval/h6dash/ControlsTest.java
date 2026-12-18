@@ -99,21 +99,20 @@ public class ControlsTest {
         car.controls.verifyMs = 1500;
         render(a, null);
 
-        // off by default: the A/C tile does nothing
-        assertFalse(car.controls.enabled());
-        p.tap(840, 170);
+        // switched off: the A/C tile does nothing
+        car.controls.setEnabled(false);
+        p.tap(1117, 235);
         assertTrue(AptivCarHvacFunction.SENT.isEmpty());
 
         // a refused call never reaches the car, even with controls on
-        p.tap(1200, 688);
-        assertTrue(car.controls.enabled());
+        car.controls.setEnabled(true);   // the Climate page's on/off button is gone: Controls are on unless switched off
         car.controls.toggle("Drive mode", Car.F_DRIVE_MODE, true);
         assertTrue(car.controls.last, car.controls.last.contains("not allowed"));
         assertTrue(AptivCarHvacFunction.SENT.isEmpty());
 
         // A/C (on) -> off, confirmed by the car
         render(a, null);
-        p.tap(840, 170);
+        p.tap(1117, 235);
         waitDone(car);
         assertEquals("a press and a release, like the car's own button", "[action 2=1, action 2=0]", AptivCarHvacFunction.SENT.toString());
         assertEquals(1, car.controls.lastOk);
@@ -127,38 +126,39 @@ public class ControlsTest {
         waitDone(car);
         assertEquals(n0, AptivCarHvacFunction.SENT.size());
         // fan bar 5 from 3: two presses of fan up
-        p.tap(1030, 340);
+        p.tap(1290, 160);
         waitDone(car);
         assertEquals(Integer.valueOf(5), AptivCarHvacFunction.VALUES.get(Car.H_FAN8));
         assertEquals(2, java.util.Collections.frequency(AptivCarHvacFunction.SENT, "action 36=1"));
         assertEquals(1, car.controls.lastOk);
         // driver +: 20.0 -> 20.5 °C, sent in tenths
         pump(1200);
-        p.tap(1820, 340);
+        tapAt(p, "plus", 0);
+        pump(1300);                            // sent once no tap has come for a second
         waitDone(car);
         assertTrue(AptivCarHvacFunction.SENT.toString(), AptivCarHvacFunction.SENT.contains("value 38=205"));
-        assertEquals(1, car.controls.lastOk);
+        assertEquals(car.controls.last, 1, car.controls.lastOk);
         // air direction: face and feet -> feet
-        p.tap(960, 550);     // the "feet" picture
+        tapAt(p, "airTiles", 2);   // the "feet" picture
         waitDone(car);
         assertTrue(AptivCarHvacFunction.SENT.contains("value 19=2"));
         // driver seat heat: level 2 -> tap the third bar -> 3; tap it again -> off
         pump(1200);
-        p.tap(1790, 480);
+        tapAt(p, "heatTile", 0);
         waitDone(car);
         assertTrue(AptivCarSettingFunction.SENT.contains("setting 64=3"));
         pump(1200);
-        p.tap(1790, 480);
+        tapAt(p, "heatTile", 0);
         waitDone(car);
         assertTrue(AptivCarSettingFunction.SENT.toString(), AptivCarSettingFunction.SENT.contains("setting 64=0"));
         // wheel heat tile
-        p.tap(1300, 250);
+        tapAt(p, "wheelTile", -1);
         waitDone(car);
         assertTrue(AptivCarSettingFunction.SENT.contains("setting 149=1"));
 
         // the car takes the call but nothing changes: say so
         AptivCarHvacFunction.ignore = true;
-        p.tap(1070, 250);   // rear defrost
+        tapAt(p, "pills", 6);   // rear defrost
         waitDone(car);
         assertEquals(0, car.controls.lastOk);
         assertTrue(car.controls.last, car.controls.last.contains("didn't confirm"));
@@ -167,7 +167,8 @@ public class ControlsTest {
         // swapped sides: the right panel shows (and now sets) the car's passenger zone
         car.setClimateSidesSwapped(true);
         pump(1200);
-        p.tap(1820, 340);
+        tapAt(p, "plus", 0);
+        pump(1300);                            // sent once no tap has come for a second
         waitDone(car);
         assertTrue(AptivCarHvacFunction.SENT.toString(), AptivCarHvacFunction.SENT.contains("value 39=215"));
         car.setClimateSidesSwapped(false);
@@ -183,8 +184,8 @@ public class ControlsTest {
         assertEquals(before, AptivCarHvacFunction.SENT.size());
         car.demo = false;
 
-        // off again: kept across restarts
-        p.tap(1200, 688);
+        // off again (the switch is on the Cabin and Test tabs now): kept across restarts
+        car.controls.setEnabled(false);
         assertFalse(car.controls.enabled());
         assertFalse(new Car(a).controls.enabled());
         ac.pause().stop().destroy();
@@ -209,6 +210,7 @@ public class ControlsTest {
         assertTrue("the drive mode caption opens the panel", p.tap(1800, 110));
         render(a, "live-drive-settings.png");
         // controls off: nothing sent
+        car.controls.setEnabled(false);
         p.tap(390, 250);
         assertTrue(AptivCarSettingFunction.SENT.isEmpty());
         car.controls.setEnabled(true);
@@ -223,11 +225,22 @@ public class ControlsTest {
         waitDone(car);
         assertTrue(AptivCarSettingFunction.SENT.contains("setting 52=0"));
         assertEquals(1, car.controls.lastOk);
-        // ESP is an Expert Mode value: refused while Expert Mode is off
+        // ESP is an Expert Mode value: with Expert Mode off, it is switched on first (driver's yes 2026-12-17)
         p.tap(1079, 381);                      // Traction off
-        assertFalse(AptivCarSettingFunction.SENT.toString().contains("setting 213="));
-        assertTrue(car.controls.last, car.controls.last.contains("Expert Mode"));
-        // the console's Expert key turned it on; preset 2 as the car's Expert Mode screen stored it
+        waitDone(car);
+        String esp = AptivCarSettingFunction.SENT.toString();
+        assertTrue(esp, esp.indexOf("setting 210=1") >= 0 && esp.indexOf("setting 210=1") < esp.indexOf("setting 213=1"));
+        assertTrue(car.expertOn);
+        // never in 4L, as the car refuses
+        AptivCarSettingFunction.VALUES.put(Car.F_EXPERT_ON, 0); car.expertOn = false;
+        AptivCarSettingFunction.VALUES.put(Controls.F_EXPERT_SYS, Controls.EXPERT_SYS_4L);
+        AptivCarSettingFunction.SENT.clear();
+        p.tap(1290, 381); p.tap(1290, 381);    // All off (two taps)
+        waitDone(car);
+        assertFalse(AptivCarSettingFunction.SENT.toString(), AptivCarSettingFunction.SENT.toString().contains("setting 210=1"));
+        assertTrue(car.controls.last, car.controls.last.contains("4L"));
+        AptivCarSettingFunction.VALUES.remove(Controls.F_EXPERT_SYS);
+        // Expert Mode on; preset 2 as the car's Expert Mode screen stored it
         android.content.ContentResolver cr = a.getContentResolver();
         android.provider.Settings.System.putInt(cr, "def_expert_mode_2_drive_mode", 1);
         android.provider.Settings.System.putInt(cr, "def_expert_mode_2_steer_mode", 1);
@@ -237,6 +250,7 @@ public class ControlsTest {
         while (System.currentTimeMillis() < until && (!car.expertOn || car.expertPresets[1][0] != 1)) pump(200);
         assertTrue(car.expertOn);
         render(a, "live-drive-settings-expert.png");
+        AptivCarSettingFunction.SENT.clear();
         p.tap(1079, 243);                      // Preset 2
         waitDone(car);
         String sent = AptivCarSettingFunction.SENT.toString();
@@ -255,7 +269,7 @@ public class ControlsTest {
         a.runOnUiThread(new Runnable() { public void run() {} });
         selectTab(a, 2);
         render(a, "live-trail-terrain.png");
-        assertTrue(trail.tap(1380, 548));      // OFFROAD
+        assertTrue(trail.tap(1200, 170));      // OFFROAD
         waitDone(car);
         assertTrue(AptivCarSettingFunction.SENT.toString(), AptivCarSettingFunction.SENT.contains("setting 57=10"));
         selectTab(a, 0);
@@ -283,9 +297,9 @@ public class ControlsTest {
         assertFalse("wheel heat not fitted", car.wheelHeatFitted);
         car.controls.setEnabled(true);
         render(a, "live-climate-controls-h6.png");
-        p.tap(1300, 250);    // where the Wheel heat tile would be
-        p.tap(1790, 550);    // where the driver's ventilation bars would be
-        p.tap(1790, 470);    // seat heat still works
+        // nothing fitted but seat heat: the driver's panel has the one tile, across the panel
+        p.tap(1825, 470);    // above the tiles, where nothing is
+        tapAt(p, "heatTile", 0);    // the seat heat tile (vent and wheel heat would share this row)
         waitDone(car);
         assertEquals(AptivCarSettingFunction.SENT.toString(), 1, AptivCarSettingFunction.SENT.size());
         assertTrue(AptivCarSettingFunction.SENT.get(0).startsWith("setting 64="));
@@ -337,5 +351,13 @@ public class ControlsTest {
 
     private static void pump(long ms) throws Exception {
         for (long t = 0; t < ms; t += 100) { Thread.sleep(100); ShadowLooper.idleMainLooper(100, java.util.concurrent.TimeUnit.MILLISECONDS); }
+    }
+
+    /** Taps the middle of one of the page's own buttons (by field name; index -1 for a single one). */
+    static boolean tapAt(Page p, String name, int i) throws Exception {
+        java.lang.reflect.Field f = p.getClass().getDeclaredField(name); f.setAccessible(true);
+        Object o = f.get(p);
+        android.graphics.RectF r = i < 0 ? (android.graphics.RectF) o : ((android.graphics.RectF[]) o)[i];
+        return p.tap(r.centerX(), r.centerY());
     }
 }

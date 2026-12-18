@@ -61,8 +61,9 @@ final class Pal {
      * Pages draw in "page units": cards from x 40 to 1880 and y 80 to CY1. DashView fits that onto
      * the screen left of the navigation rail and under the header: screen = page * PS + (0, PTY).
      */
-    static final float CX0 = 40f, CY0 = 80f, CX1 = 1880f, CY1 = 738f;
-    /** Header height and the rail's left edge, in design units. */
-    static final float HEAD = 76f, RAIL_X = 1808f;
-    static final float PS = RAIL_X / W, PTY = 84f - CY0 * PS;
+    // Concept B layout (driver's choice, 2026-12-17), day and night: header on top, the navigation
+    // bar along the bottom, pages across the full width between them, in screen design units.
+    static final float CX0 = 32f, CY0 = 80f, CX1 = 1888f, CY1 = 612f;
+    static final float HEAD = 76f, RAIL_Y = 642f, RAIL_X = W, HAVAL_X = 1732f;
+    static final float PS = 1f, PTY = 0f;
 }

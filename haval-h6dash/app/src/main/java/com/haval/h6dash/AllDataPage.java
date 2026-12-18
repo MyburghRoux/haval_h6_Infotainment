@@ -1,6 +1,5 @@
 package com.haval.h6dash;
 
-import android.app.AlertDialog;
 import android.content.Context;
 import android.content.DialogInterface;
 import android.os.Handler;
@@ -122,7 +121,7 @@ final class AllDataPage extends Page {
         LinearLayout r1b = ui.row();
         r1b.setPadding(0, ui.px(10), 0, 0);
         tPitch = toggle(r1b, "");
-        tPitch.setOnClickListener(new View.OnClickListener() { public void onClick(View v) { flip("invert.pitch"); } });
+        tPitch.setOnClickListener(new View.OnClickListener() { public void onClick(View v) { car.flipForward(); syncToggles(); } });
         tRoll = toggle(r1b, "");
         tRoll.setOnClickListener(new View.OnClickListener() { public void onClick(View v) { flip("invert.roll"); } });
         tSwap = toggle(r1b, "");
@@ -248,7 +247,7 @@ final class AllDataPage extends Page {
     private void readCodes() {
         if (car.demo) return;
         if (car.moving()) {
-            try { android.widget.Toast.makeText(ctx, "You can do this once the car is parked", android.widget.Toast.LENGTH_SHORT).show(); } catch (Throwable ignore) {}
+            try { H6Dialog.toast(ctx, "You can do this once the car is parked", false); } catch (Throwable ignore) {}
             return;
         }
         car.obd.requestCodes();
@@ -259,7 +258,7 @@ final class AllDataPage extends Page {
         syncObd();
         if (tDemo == null) return;
         style(tDemo, car.demo ? "Demo data: on" : "Demo data: off", car.demo);
-        style(tPitch, car.prefs.getBoolean("invert.pitch", false) ? "Pitch inverted" : "Invert pitch", car.prefs.getBoolean("invert.pitch", false));
+        style(tPitch, "Invert pitch", false);   // a one-off: turns the stored forward direction round
         style(tRoll, car.prefs.getBoolean("invert.roll", false) ? "Roll inverted" : "Invert roll", car.prefs.getBoolean("invert.roll", false));
         style(tSwap, car.prefs.getBoolean("swap.tilt", false) ? "Pitch/roll swapped" : "Swap pitch/roll", car.prefs.getBoolean("swap.tilt", false));
         style(tChanged, changedOnly ? "Changed only: on" : "Changed only: off", changedOnly);
@@ -508,13 +507,13 @@ final class AllDataPage extends Page {
     // ------------------------------------------------------------------ assign dialog
     private void assign(final Entry e) {
         if (car.moving()) {
-            try { android.widget.Toast.makeText(ctx, "You can do this once the car is parked", android.widget.Toast.LENGTH_SHORT).show(); } catch (Throwable ignore) {}
+            try { H6Dialog.toast(ctx, "You can do this once the car is parked", false); } catch (Throwable ignore) {}
             return;
         }
         final String[] items = new String[Slots.LABELS.length];
         for (int i = 0; i < items.length; i++) items[i] = Slots.LABELS[i] + " (" + Slots.UNITS[i] + ")";
         try {
-            new AlertDialog.Builder(ctx, android.R.style.Theme_DeviceDefault_Dialog_Alert)
+            new H6Dialog.Builder(ctx)
                     .setTitle("Use " + e.name + " for")
                     .setItems(items, new DialogInterface.OnClickListener() {
                         public void onClick(DialogInterface d, int which) { scale(e, which); }
@@ -541,7 +540,7 @@ final class AllDataPage extends Page {
         o.setInputType(InputType.TYPE_CLASS_NUMBER | InputType.TYPE_NUMBER_FLAG_DECIMAL | InputType.TYPE_NUMBER_FLAG_SIGNED);
         box.addView(o);
         try {
-            new AlertDialog.Builder(ctx, android.R.style.Theme_DeviceDefault_Dialog_Alert)
+            new H6Dialog.Builder(ctx)
                     .setTitle(Slots.LABELS[slot] + " from " + e.name)
                     .setView(box)
                     .setPositiveButton("Use it", new DialogInterface.OnClickListener() {

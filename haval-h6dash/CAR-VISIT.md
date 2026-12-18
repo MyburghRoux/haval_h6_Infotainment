@@ -119,3 +119,19 @@ Writes need Controls ON plus Test writes ON (off at every app start), a second t
 - Gear: Drive tab speed dial shows D1…D7 while driving in D. Check against the cluster if it shows the gear.
 - G-meter: Drive › Performance subtitle should say "head unit motion sensor". Brake firmly from 60 km/h: peak about 0.6–0.9 g. Steady 50 km/h cruise: close to 0.
 - Fast recording: Data › Test bench › "Fast drivetrain recording", 10 minutes of mixed driving with a few hard pull-aways from a stop and one tight turn on gravel if possible. This decodes the AWD coupling (haldex1) and the airbag module's accelerometer (abm2).
+
+## Learned on 2026-12-17 (late session)
+- Steering wheel angle: vendor prop 0x2170389a, bytes 0-1 little-endian in 0.1°, byte 2 the side (0 left, 1 right), about 465° at lock. Shown on Off-road › Trail; read "straight" on the car.
+- No gearbox temperature on this car: dct3 is shift/clutch data, dct7 is zeros, the TCU (7E1) answers NO DATA to 22 D126 / 6A0A / 6934, and the Aptiv "gearbox oil" getter is the RE300 hybrid's.
+- 12 V battery from the car: function 225 charge %, 226 health %, 227 volts x 10 (12.3 V, 78 % on the car).
+- Media volume = car-audio group 0 (0-39), through aptiv.support.car.AptivCarAudio VG_MEDIA. The car's volume popup is skipped while Settings.System def_audio_focused_hmi = 1 (H6 Dash sets it for 1.5 s and puts it back).
+- HUD brightness is function 131 (1-9).
+- Expert Mode: function 210 (1 on, 0 off) is what the car's own notice sends; 211 reads 6 in 4L, where the car refuses it. H6 Dash switches it on before a preset or ESP choice (driver's yes, no notice), never in 4L.
+- Fuel used at idle: the tank level moves in whole litres, so trips now add up the engine's fuel flow (estimated from load and rpm, the car has no MAF) when the dongle is live.
+
+## Next visit: the 2026-12-18 build
+- Header: VOL − / + changes the knob volume with no car popup. The ⊞ button opens CarPlay, Bluetooth audio, Radio, Phone, the 360 view and HUD brightness.
+- Vehicle › Settings: Preset 1-3 and ESP with Expert Mode off should switch it on, then apply ("car confirmed"). Expert mode On / Off buttons on the same row.
+- Trips › Fuel: after a fill-up, once parked, it asks for litres and price. Check range against the cluster.
+- Vehicle › Health: open it with the engine running and the dongle live; all 12 health rows should fill within a minute.
+- Header chips: "Warming up · oil N°" after a cold start; "Battery N V" only below 12.0 V with the engine off.

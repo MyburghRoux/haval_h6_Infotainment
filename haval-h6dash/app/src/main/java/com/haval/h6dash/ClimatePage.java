@@ -2,6 +2,7 @@ package com.haval.h6dash;
 
 import android.graphics.Canvas;
 import android.graphics.RectF;
+import android.util.Log;
 
 /**
  * "Climate": live climate state, and with Controls on, the same tiles change the car:
@@ -12,9 +13,20 @@ import android.graphics.RectF;
 final class ClimatePage extends Page {
     private final Car car;
     private final Launcher launcher;
-    private final RectF openBtn = new RectF(), ctlBtn = new RectF();
+    private final RectF openBtn = new RectF(), ctlBtn = new RectF(), closeAllBtn = new RectF(), openAllBtn = new RectF();
+    private long closeArmed, openArmed;
+    // Temperature: taps add up on screen and go to the car one second after the last one (the car is
+    // slow to answer, so stepping from its read-back made fast taps fight it).
+    static final long TEMP_SETTLE_MS = 1000;
+    private final int[] pend = {-1, -1};          // tenths of a degree waiting to go, per panel
+    private final int[] shown = {-1, -1};         // last sent, shown until the car reads it back
+    private final long[] shownUntil = new long[2];
+    private final Runnable[] sendTemp = new Runnable[2];
+    private final android.os.Handler ui = new android.os.Handler(android.os.Looper.getMainLooper());
     private final Runnable askSides;
-    static final RectF LEFT_ZONE = new RectF(40, 80, 460, Pal.CY1), RIGHT_ZONE = new RectF(1460, 80, 1880, Pal.CY1);
+    // Concept board layout (2026-12-17): cabin | passenger | climate | driver (right-hand drive).
+    static final float CAB_X = 32, CAB_W = 468, PAS_X = 520, ZONE_W = 300, CLI_X = 840, CLI_W = 728, DRV_X = 1588;
+    static final RectF LEFT_ZONE = new RectF(PAS_X, 80, PAS_X + ZONE_W, Pal.CY1), RIGHT_ZONE = new RectF(DRV_X, 80, DRV_X + ZONE_W, Pal.CY1);
     static final float TOP = 80, BOT = Pal.CY1;
 
     // Hit areas, filled in by draw() (design units).
@@ -25,7 +37,9 @@ final class ClimatePage extends Page {
     private final android.graphics.Path ip = new android.graphics.Path();
     // [0] right (driver) panel, [1] left (passenger) panel
     private final RectF[] minus = { new RectF(), new RectF() }, plus = { new RectF(), new RectF() };
-    private final RectF[][] heatSeg = new RectF[2][3], ventSeg = new RectF[2][3];
+    // seat heat, seat ventilation and (if fitted) wheel heat tiles: [0] driver panel, [1] passenger panel
+    private final RectF[] heatTile = { new RectF(), new RectF() }, ventTile = { new RectF(), new RectF() };
+    private final RectF wheelTile = new RectF();
 
     static final String[] PILL_NAMES = {"Power", "A/C", "Auto", "Recirculate", "Dual zone", "Front defrost", "Rear defrost", "Wheel heat"};
     static final int[] PILL_ACTIONS = {Car.H_POWER, Car.H_AC, Car.H_AUTO, Car.H_RECIRC, Car.H_DUAL, Car.H_FRONT_DEF, Car.H_REAR_DEF, -1};
@@ -34,7 +48,74 @@ final class ClimatePage extends Page {
         super("Climate"); this.car = car; this.launcher = launcher; this.askSides = askSides;
         for (int i = 0; i < pills.length; i++) pills[i] = new RectF();
         for (int i = 0; i < fanBars.length; i++) fanBars[i] = new RectF();
-        for (int s = 0; s < 2; s++) for (int i = 0; i < 3; i++) { heatSeg[s][i] = new RectF(); ventSeg[s][i] = new RectF(); }
+    }
+
+
+    /** Show a temperature on a panel now and send it once no tap or slide has come for a second. */
+    private void queueTemp(final int s, int next) {
+        final Controls k = car.controls;
+        final boolean carDriver = (s == 0) != car.climateSidesSwapped();
+        final String who = s == 0 ? "Driver" : "Passenger";
+        // Dual zone off (or not reported): one temperature for the whole car, both sides move together
+        final boolean both = car.dual == null || car.dual == 0;
+        pend[s] = next;
+        if (both) pend[1 - s] = next;
+        final int ps = s; final String fwho = who; final int fn = carDriver ? Car.H_T_DRIVER : Car.H_T_PASS;
+        final Controls fk = k;
+        for (int o = 0; o < 2; o++) if (sendTemp[o] != null) ui.removeCallbacks(sendTemp[o]);
+        sendTemp[s] = new Runnable() { public void run() {
+            int v = pend[ps];
+            if (v < 0) return;
+            long until = System.currentTimeMillis() + 6000;
+            pend[ps] = -1; shown[ps] = v; shownUntil[ps] = until;
+            String t = String.format(java.util.Locale.US, "%.1f", v / 10.0) + " °C";
+            Log.i(Pal.TAG, "climate: send " + t + (both ? " both sides" : " " + fwho));
+            if (both) {
+                // dual zone off: the car runs one temperature, set from the driver's side; sending the
+                // passenger's could switch dual zone on
+                pend[1 - ps] = -1; shown[1 - ps] = v; shownUntil[1 - ps] = until;
+                fk.temp("Temperature " + t, car.climateSidesSwapped() ? Car.H_T_PASS : Car.H_T_DRIVER, v);
+            } else fk.temp(fwho + " temperature " + t, fn, v);
+        }};
+        ui.postDelayed(sendTemp[s], TEMP_SETTLE_MS);
+    }
+
+    // ---- slide on a temperature card: the card's full height is the full range, so the fill follows the finger
+    private int dragSide = -1;
+    private float dragY0;
+    private int dragT0;
+
+    @Override boolean dragStart(float x, float y) {
+        if (car == null || !car.controls.enabled()) return false;
+        int s = x >= PAS_X && x <= PAS_X + ZONE_W ? 1 : x >= DRV_X && x <= DRV_X + ZONE_W ? 0 : -1;
+        if (s < 0 || y < TOP || y > BOT) return false;
+        boolean sw = car.climateSidesSwapped();
+        boolean carDriver = (s == 0) != sw;
+        double cur = shownTemp(s, carDriver ? car.tDriver : car.tPass);
+        if (Double.isNaN(cur)) return false;
+        dragSide = s; dragY0 = y; dragT0 = (int) Math.round(cur * 2) * 5;
+        return true;
+    }
+
+    @Override void dragMove(float x, float y) {
+        if (dragSide < 0 || Float.isNaN(y)) return;
+        float perStep = (BOT - TOP) / ((Controls.TEMP_MAX - Controls.TEMP_MIN) / 5f);   // card height per half degree
+        int next = dragT0 + Math.round((dragY0 - y) / perStep) * 5;
+        next = Math.max(Controls.TEMP_MIN, Math.min(Controls.TEMP_MAX, next));
+        if (next != pend[dragSide]) queueTemp(dragSide, next);
+    }
+
+    @Override void dragEnd(float x, float y) { dragMove(x, y); dragSide = -1; }
+
+    /** What a temperature panel shows: taps not sent yet, then the value sent until the car reads it back. */
+    private double shownTemp(int s, double car) {
+        if (pend[s] >= 0) return pend[s] / 10.0;
+        if (this.car != null && this.car.quick.tempPending()
+                && (s == 0 || this.car.dual == null || this.car.dual == 0)) return this.car.quick.temp();   // the header's taps
+        if (shown[s] >= 0 && System.currentTimeMillis() < shownUntil[s]
+                && (Double.isNaN(car) || Math.abs(car - shown[s] / 10.0) > 0.01)) return shown[s] / 10.0;
+        shown[s] = -1;
+        return car;
     }
 
     private boolean on() { return car != null && car.controls.enabled(); }
@@ -42,6 +123,15 @@ final class ClimatePage extends Page {
     @Override boolean tap(float x, float y) {
         if (openBtn.contains(x, y)) { launcher.openClimate(); return true; }
         if (car != null && ctlBtn.contains(x, y)) { car.controls.setEnabled(!car.controls.enabled()); return true; }
+        if (car != null && (closeAllBtn.contains(x, y) || openAllBtn.contains(x, y))) {
+            // as on the Cabin tab: a second tap within 5 s, so a stray tap can't open or shut every window
+            boolean open = openAllBtn.contains(x, y);
+            long now = System.currentTimeMillis();
+            if (!car.controls.enabled()) { car.controls.allOpenings(open); return true; }   // reports "Controls are off"
+            if (open) { closeArmed = 0; if (now - openArmed <= 5000) { openArmed = 0; car.controls.allOpenings(true); } else openArmed = now; }
+            else { openArmed = 0; if (now - closeArmed <= 5000) { closeArmed = 0; car.controls.allOpenings(false); } else closeArmed = now; }
+            return true;
+        }
         if (on() && control(x, y)) return true;
         // Tap a seat panel to say which side the car calls "driver" (asked only while parked).
         // With controls on, only the panel's title row asks, so the controls below it stay free.
@@ -74,24 +164,28 @@ final class ClimatePage extends Page {
             boolean carDriver = driverPanel != sw;
             String who = driverPanel ? "Driver" : "Passenger";
             if (minus[s].contains(x, y) || plus[s].contains(x, y)) {
-                // Half a degree from what the car reads now; nothing is sent if that isn't known.
-                double cur = carDriver ? car.tDriver : car.tPass;
+                // Half a degree per tap from what's on screen; sent once no tap has come for a second.
+                double cur = shownTemp(s, carDriver ? car.tDriver : car.tPass);
                 if (Double.isNaN(cur)) return true;
                 int next = (int) Math.round(cur * 2) * 5 + (plus[s].contains(x, y) ? 5 : -5);
                 if (next < Controls.TEMP_MIN || next > Controls.TEMP_MAX) return true;
-                k.temp(who + " temperature " + String.format(java.util.Locale.US, "%.1f", next / 10.0) + " °C",
-                        carDriver ? Car.H_T_DRIVER : Car.H_T_PASS, next);
+                queueTemp(s, next);
                 return true;
             }
-            for (int i = 0; i < 3; i++) {
-                boolean heat = heatSeg[s][i].contains(x, y), vent = car.ventFitted && ventSeg[s][i].contains(x, y);
-                if (!heat && !vent) continue;
+            boolean heat = heatTile[s].contains(x, y), vent = car.ventFitted && ventTile[s].contains(x, y);
+            if (heat || vent) {
+                // each tap steps the level up, and past 3 back to off (as the car's own seat buttons do)
                 Integer cur = heat ? (carDriver ? car.seatHeatD : car.seatHeatP) : (carDriver ? car.seatVentD : car.seatVentP);
-                int lvl = cur != null && cur == i + 1 ? 0 : i + 1;   // tapping the current level turns it off
+                int lvl = cur == null ? 1 : (cur + 1) % 4;
                 int fn = heat ? (carDriver ? Car.F_SEAT_HEAT_D : Car.F_SEAT_HEAT_P) : (carDriver ? Car.F_SEAT_VENT_D : Car.F_SEAT_VENT_P);
                 k.setting(who + " seat " + (heat ? "heat " : "ventilation ") + (lvl == 0 ? "off" : "level " + lvl), fn, lvl);
                 return true;
             }
+        }
+        if (car.wheelHeatFitted && wheelTile.contains(x, y)) {
+            boolean to = car.wheelHeat == null || car.wheelHeat == 0;
+            k.setting("Wheel heat " + (to ? "on" : "off"), Car.F_WHEEL_HEAT, to ? 1 : 0);
+            return true;
         }
         return false;
     }
@@ -103,117 +197,167 @@ final class ClimatePage extends Page {
         }
     }
 
+    /** Toggles in the board's order; the last tile opens the car's own climate screen. */
+    static final int[] ORDER = {0, 1, 2, 4, 3, 5, 6};   // Power, A/C, Auto, Dual zone, then the rest (the user's order, 2026-12-17)
+
     @Override void draw(Canvas c, Draw d, Car car) {
         float top = TOP, bot = BOT;
         boolean ctl = car.controls.enabled();
         // Right-hand drive: the driver's panel is on the right. If the car's "driver" zone turned
         // out to be the left seat on this unit, the driver swapped them on this page.
         boolean sw = car.climateSidesSwapped();
-        zone(c, d, 0, 1460, top, bot, "DRIVER", sw ? car.tPass : car.tDriver, sw ? car.seatHeatP : car.seatHeatD, sw ? car.seatVentP : car.seatVentD, ctl, car.ventFitted);
-        zone(c, d, 1, 40, top, bot, "PASSENGER", sw ? car.tDriver : car.tPass, sw ? car.seatHeatD : car.seatHeatP, sw ? car.seatVentD : car.seatVentP, ctl, car.ventFitted);
+        cabin(c, d, CAB_X, top, CAB_W, bot - top);
+        zone(c, d, 1, PAS_X, top, bot, "PASSENGER", shownTemp(1, sw ? car.tDriver : car.tPass), sw ? car.seatHeatD : car.seatHeatP, sw ? car.seatVentD : car.seatVentP, ctl, car.ventFitted, false);
+        zone(c, d, 0, DRV_X, top, bot, "DRIVER", shownTemp(0, sw ? car.tPass : car.tDriver), sw ? car.seatHeatP : car.seatHeatD, sw ? car.seatVentP : car.seatVentD, ctl, car.ventFitted, car.wheelHeatFitted);
 
-        // centre card
-        d.card(c, 476, top, 968, bot - top, "CLIMATE", car.hvacPower == null ? "not reported" : car.hvacPower == 1 ? "on" : "off", 0);
-        // Wheel heat only when the car has it (this H6 doesn't).
-        int n = car.wheelHeatFitted ? 8 : 7;
-        for (int i = 0; i < 8; i++) {
-            if (i >= n) { pills[i].setEmpty(); continue; }
-            float x = 500 + (i % 4) * 232, y = top + 60 + (i / 4) * 80;
-            pill(c, d, x, y, 220, 66, PILL_NAMES[i], pillValue(i), ctl, pills[i]);
-        }
-        // fan
-        float fy = top + 250;
-        d.text(c, 500, fy + 28, "Fan", 19, Pal.TEXT, Draw.MED, Draw.L);
+        float x = CLI_X, w = CLI_W, ix = x + 24, iw = w - 48;
+        d.card(c, x, top, w, bot - top, "CLIMATE", null, 0);
+        DrivePage.caps(c, d, x + w - 24, top + 38, "OUTSIDE " + (Double.isNaN(car.outsideC) ? Draw.DASH : Math.round(car.outsideC) + "°")
+                + (Double.isNaN(car.cabinC) ? " · INSIDE NOT SENT BY THE CAR" : " · INSIDE " + Math.round(car.cabinC) + "°"), Pal.DIM);
+        // fan: seven steps, tap one to set it
         double fan = car.fan;
-        d.text(c, 1420, fy + 28, Double.isNaN(fan) ? Draw.DASH : (fan <= 0 ? "off" : "speed " + Math.round(fan)), 19,
-                Double.isNaN(fan) ? Pal.FAINT : Pal.TEXT, Draw.MED, Draw.R);
+        float fy = top + 62;
+        d.text(c, ix, fy + 26, "Fan", 19, Pal.SILVER, Draw.MED, Draw.L);
+        float bw = (iw - 90 - 70 - 6 * 6) / 7f;
         for (int i = 0; i < 7; i++) {
-            float bx = 640 + i * 90, bh = 14 + i * 5;
+            float bx = ix + 90 + i * (bw + 6);
             boolean lit = !Double.isNaN(fan) && fan >= i + 1;
-            d.rect(c, bx, fy + 34 - bh, 74, bh, 5, lit ? Pal.AMB : Pal.TRACK);
-            fanBars[i].set(bx - 8, fy - 30, bx + 82, fy + 52);
+            d.rect(c, bx, fy, bw, 38, 6, lit ? Pal.AMB : Pal.CARD2);
+            fanBars[i].set(bx - 3, fy - 14, bx + bw + 3, fy + 52);
         }
-        // temps
-        float ty = top + 316;
-        d.line(c, 500, ty - 20, 1420, ty - 20, Pal.EDGE, 1);
-        mini(c, d, 500, ty, "Outside", Draw.f0(car.outsideC), "°C");
-        // This H6 sends no cabin temperature to the head unit (2026-12-17); say so rather than show a dash.
-        mini(c, d, 800, ty, "Inside", Double.isNaN(car.cabinC) ? "not sent" : Draw.f1(car.cabinC), Double.isNaN(car.cabinC) ? "" : "°C");
-
+        d.text(c, ix + iw, fy + 34, Double.isNaN(fan) ? Draw.DASH : fan <= 0 ? "off" : String.valueOf(Math.round(fan)), 40,
+                Double.isNaN(fan) ? Pal.FAINT : Pal.TEXT, Draw.COND, Draw.R);
+        // toggles, two rows of four (the eighth opens the car's climate screen)
+        float tw = (iw - 3 * 12) / 4f, th = 62;
+        for (RectF r : pills) r.setEmpty();
+        for (int n = 0; n < 8; n++) {
+            float tx = ix + (n % 4) * (tw + 12), ty = top + 124 + (n / 4) * (th + 12);
+            if (n == 7) { tile(c, d, tx, ty, tw, th, "Open car climate", null, false); openBtn.set(tx, ty, tx + tw, ty + th); continue; }
+            int i = ORDER[n];
+            tile(c, d, tx, ty, tw, th, PILL_NAMES[i], pillValue(i), true);
+            pills[i].set(tx, ty, tx + tw, ty + th);
+        }
         // Air direction as pictures, not words (the driver's ask, 2026-12-17): a seated person and red
         // arrows for where the air goes. The car's setting is lit; with controls on, a tap picks one.
         // Where the air goes means nothing while the fan is off, so nothing is lit then.
         boolean fanOff = !Double.isNaN(fan) && fan <= 0;
         int af = fanOff ? -1 : car.airflow;
-        float ay = ty + 96;
-        d.text(c, 500, ay, "AIR DIRECTION", 14, Pal.DIM, Draw.MED, Draw.L, 2.5f);
-        String note = fanOff ? "fan off" : af == 7 ? "automatic" : af < 0 ? "not reported" : ctl ? "tap one to change" : null;
-        if (note != null) d.text(c, 1420, ay, note, 15, af == 7 ? Pal.AMB2 : Pal.DIM, Draw.MED, Draw.R);
-        float tw = (920 - 4 * 12) / 5f, th = 92, tyy = ay + 14;
+        float ay = top + 290;
+        d.text(c, ix, ay, "AIR DIRECTION", 14, Pal.DIM, Draw.MED, Draw.L, 2.5f);
+        String note = fanOff ? "fan off" : af == 7 ? "automatic" : af < 0 ? "not reported" : null;
+        if (note != null) DrivePage.caps(c, d, ix + iw, ay, note, af == 7 ? Pal.AMB2 : Pal.DIM);
+        float aw = (iw - 4 * 10) / 5f, ah = 84, tyy = ay + 14;
         for (int i = 0; i <= Controls.AIRFLOW_MAX; i++) {
-            float tx = 500 + i * (tw + 12);
+            float tx = ix + i * (aw + 10);
             boolean on = af == i;
-            d.rect(c, tx, tyy, tw, th, 14, on ? Pal.AMB_FILL : Pal.CARD2);
-            d.rectS(c, tx, tyy, tw, th, 14, 0, on ? Pal.AMB : Pal.EDGE, on ? 1.5f : 1);
-            airIcon(c, d, tx + tw / 2, tyy + th / 2, i, on);
-            airTiles[i].set(tx, tyy, tx + tw, tyy + th);
+            d.rect(c, tx, tyy, aw, ah, 14, on ? Pal.AMB_FILL : Pal.CARD2);
+            if (on) d.rectS(c, tx, tyy, aw, ah, 14, 0, Pal.AMB, 1.5f);
+            airIcon(c, d, tx + aw / 2, tyy + ah / 2, i, on);
+            airTiles[i].set(tx, tyy, tx + aw, tyy + ah);
         }
         airBtn.setEmpty();
-
-        // last control result
+        // bottom line: the last control result (or the hint), and the Controls switch
         Controls k = car.controls;
-        if (k.lastAt != 0 && System.currentTimeMillis() - k.lastAt < 15000) {
-            int col = k.lastOk > 0 ? Pal.GREEN : k.lastOk == 0 ? Pal.AMB2 : Pal.RED;
-            d.text(c, 960, bot - 98, k.last, 17, col, Draw.MED, Draw.C);
-        }
-        d.button(c, 500, bot - 80, 448, 60, "Open climate controls", false, openBtn);
-        d.button(c, 972, bot - 80, 448, 60, ctl ? "Controls ON  (tap to turn off)" : "Controls OFF  (tap to turn on)", ctl, ctlBtn);
+        float by = bot - 58;
+        // no "sending / car confirmed" line (removed by request, 2026-12-17): the numbers show what the car has
+        float cw = 220;
+        ctlBtn.setEmpty();   // no Controls on/off button any more
+        if (!ctl) d.wrap(c, ix, by + 16, iw, "Controls are switched off on Data > Test bench: taps don't change the car.", 15, Pal.DIM, Draw.MED, 20);
     }
 
-    private void zone(Canvas c, Draw d, int s, float x, float top, float bot, String title, double t, Integer heat, Integer vent, boolean ctl, boolean ventFitted) {
-        d.card(c, x, top, 420, bot - top, title, null, 0);
-        float cx = x + 210;
-        d.glow(c, cx, top + 200, 170, 140, Pal.GLOW, Double.isNaN(t) ? 0.2f : 0.55f);
-        String v = Double.isNaN(t) ? Draw.DASH : String.format(java.util.Locale.US, "%.1f", t);
-        float w = d.text(c, cx, top + 232, v, 120, Double.isNaN(t) ? Pal.FAINT : Pal.TEXT, Draw.LIGHT, Draw.C);
-        if (!Double.isNaN(t)) d.text(c, cx + w / 2 + 6, top + 170, "°C", 22, Pal.DIM, Draw.MED, Draw.L);
-        d.text(c, cx, top + 272, "set temperature", 15, Pal.DIM, Draw.MED, Draw.C, 1);
+    /** The cabin at a glance (the board's left card): windows, roof, comfort switches, warning lights. */
+    private void cabin(Canvas c, Draw d, float x, float y, float w, float h) {
+        d.card(c, x, y, w, h, "CABIN", null, 0);
+        DrivePage.caps(c, d, x + w - 24, y + 38, "DETAILS ON CABIN", Pal.DIM);
+        float ix = x + 24, cw = (w - 48 - 24) / 2;
+        int[] wo = {1, 0, 2, 3};   // as seen from above: passenger, driver / rear left, rear right
+        for (int i = 0; i < 6; i++) {
+            float cx = ix + (i % 2) * (cw + 24), ry = y + 76 + (i / 2) * 34;
+            String lab, st;
+            if (i < 4) { lab = Car.WIN_NAMES[wo[i]]; st = car.winFitted ? Car.windowText(car.winPos[wo[i]]) : "—"; }
+            else if (i == 4) { lab = "Sunroof"; st = car.roofFitted ? Car.roofText(car.roof, false) : "—"; }
+            else { lab = "Sunshade"; st = car.shadeFitted ? Car.roofText(car.shade, true) : "—"; }
+            if (st == null) st = Draw.DASH;
+            boolean open = !"Closed".equals(st) && !Draw.DASH.equals(st) && !"—".equals(st);
+            d.text(c, cx, ry, lab, 17, Pal.SILVER, Draw.MED, Draw.L);
+            d.text(c, cx + cw, ry, st.toLowerCase(java.util.Locale.ROOT), 19, open ? Pal.AMB : Pal.TEXT, Draw.BOLD, Draw.R);
+        }
+        float by = y + 186;
+        long now = System.currentTimeMillis();
+        boolean oArmed = openArmed != 0 && now - openArmed <= 5000, cArmed = closeArmed != 0 && now - closeArmed <= 5000;
+        float bw2 = (w - 48 - 12) / 2;
+        TrailPage.flatButton(c, d, ix, by, bw2, 44, oArmed ? "Tap again" : "Open all", oArmed, openAllBtn);
+        TrailPage.flatButton(c, d, ix + bw2 + 12, by, bw2, 44, cArmed ? "Tap again" : "Close all", cArmed, closeAllBtn);
+        d.line(c, ix, by + 64, ix + w - 48, by + 64, Pal.EDGE, 1);
+        String[][] rows = {
+                {"Head-up display", !car.hudFitted ? "not fitted" : car.hud == null ? Draw.DASH : car.hud != 0
+                        ? "on" + (car.hudBright == null ? "" : " · " + car.hudBright + (car.hudHeight == null ? "" : " · " + car.hudHeight)) : "off"},
+                {"Phone charger", !car.wpcFitted ? "not fitted" : car.wpc == null ? Draw.DASH : car.wpc != 0 ? "on" : "off"}};
+        for (int i = 0; i < rows.length; i++) {
+            float ry = by + 104 + i * 36;
+            d.text(c, ix, ry, rows[i][0], 17, Pal.SILVER, Draw.MED, Draw.L);
+            d.text(c, ix + w - 48, ry, rows[i][1], 19, Pal.TEXT, Draw.BOLD, Draw.R);
+        }
+    }
+
+    /**
+     * The set temperature's colour: cold blue at 16 °C running to the interface's own red (Pal.AMB, the
+     * fan bars and lit tiles) at 30 °C and above. Used on the seat cards and the header's quick climate.
+     */
+    static int tempColour(double t) {
+        if (Double.isNaN(t)) return Pal.FAINT;
+        int cold = Pal.night ? 0xFF4D8FEA : 0xFF1F5FC8, hot = Pal.AMB;
+        float f = (float) Math.max(0, Math.min(1, (t - 16.0) / 14.0));
+        return 0xFF000000
+                | Math.round(((cold >> 16) & 0xFF) + f * (((hot >> 16) & 0xFF) - ((cold >> 16) & 0xFF))) << 16
+                | Math.round(((cold >> 8) & 0xFF) + f * (((hot >> 8) & 0xFF) - ((cold >> 8) & 0xFF))) << 8
+                | Math.round((cold & 0xFF) + f * ((hot & 0xFF) - (cold & 0xFF)));
+    }
+
+    private void zone(Canvas c, Draw d, int s, float x, float top, float bot, String title, double t, Integer heat, Integer vent, boolean ctl, boolean ventFitted, boolean wheel) {
+        float w = ZONE_W, cx = x + w / 2;
+        d.card(c, x, top, w, bot - top, title, null, 0);
         if (ctl) {
-            stepBtn(c, d, x + 16, top + 284, "−", minus[s]);
-            stepBtn(c, d, x + 420 - 16 - 84, top + 284, "+", plus[s]);
+            stepBtn(c, d, cx - 32, top + 64, "+", plus[s]);
+            stepBtn(c, d, cx - 32, top + 300, "−", minus[s]);
         } else { minus[s].setEmpty(); plus[s].setEmpty(); }
-        levels(c, d, x + 24, top + 380, "Seat heat", heat, Pal.WARN, heatSeg[s]);
-        // Seat ventilation only when the car has it (this H6 doesn't).
-        if (ventFitted) levels(c, d, x + 24, top + 460, "Seat ventilation", vent, Pal.BLUE, ventSeg[s]);
-        else for (RectF r : ventSeg[s]) r.setEmpty();
+        String v = Double.isNaN(t) ? Draw.DASH : String.format(java.util.Locale.US, "%.1f", t);
+        float tw = d.text(c, cx, top + 260, v, 110, tempColour(t), Draw.COND, Draw.C);
+        if (!Double.isNaN(t)) d.text(c, cx + tw / 2 + 4, top + 200, "°", 30, Pal.SILVER, Draw.MED, Draw.L);
+        if (!ctl) d.text(c, cx, top + 300, "set temperature", 15, Pal.DIM, Draw.MED, Draw.C);
+        // seat tiles along the bottom: heat, ventilation (when fitted), wheel heat (when fitted)
+        int n = 1 + (ventFitted ? 1 : 0) + (wheel ? 1 : 0);
+        float gap = 10, bw = (w - 48 - gap * (n - 1)) / n, by = bot - 96, bh = 72;
+        int i = 0;
+        seatTile(c, d, x + 24 + i++ * (bw + gap), by, bw, bh, "Seat heat", heat, heatTile[s]);
+        if (ventFitted) seatTile(c, d, x + 24 + i++ * (bw + gap), by, bw, bh, "Seat vent", vent, ventTile[s]);
+        else ventTile[s].setEmpty();
+        if (wheel) seatTile(c, d, x + 24 + i * (bw + gap), by, bw, bh, "Wheel heat", car.wheelHeat, wheelTile);
+        else if (s == 0) wheelTile.setEmpty();
+    }
+
+    private static void seatTile(Canvas c, Draw d, float x, float y, float w, float h, String label, Integer lvl, RectF out) {
+        boolean lit = lvl != null && lvl > 0;
+        d.rect(c, x, y, w, h, 16, lit ? Pal.AMB_FILL : Pal.CARD2);
+        if (lit) d.rectS(c, x, y, w, h, 16, 0, Pal.AMB, 1.5f);
+        d.text(c, x + w / 2, y + 28, label, 16, Pal.TEXT, Draw.MED, Draw.C);
+        d.text(c, x + w / 2, y + 58, lvl == null ? Draw.DASH : lvl == 0 ? "off" : String.valueOf(lvl), 26, lvl == null ? Pal.FAINT : Pal.TEXT, Draw.COND, Draw.C);
+        out.set(x, y, x + w, y + h);
     }
 
     private static void stepBtn(Canvas c, Draw d, float x, float y, String label, RectF out) {
-        d.rect(c, x, y - 48, 84, 64, 20, Pal.CARD2);
-        d.rectS(c, x, y - 48, 84, 64, 20, 0, Pal.EDGE, 1);
-        d.text(c, x + 42, y - 4, label, 40, Pal.TEXT, Draw.MED, Draw.C);
-        out.set(x - 8, y - 56, x + 92, y + 24);
+        d.rect(c, x, y, 64, 64, 18, Pal.CARD);
+        d.rectS(c, x, y, 64, 64, 18, 0, Pal.EDGE, 1.2f);
+        d.text(c, x + 32, y + 44, label, 34, Pal.TEXT, Draw.MED, Draw.C);
+        out.set(x - 14, y - 10, x + 78, y + 74);
     }
 
-    private void levels(Canvas c, Draw d, float x, float y, String label, Integer lvl, int col, RectF[] segs) {
-        d.text(c, x, y, label, 17, Pal.DIM, Draw.MED, Draw.L);
-        d.text(c, x + 372, y, lvl == null ? Draw.DASH : lvl == 0 ? "off" : "level " + lvl, 17,
-                lvl == null ? Pal.FAINT : Pal.TEXT, Draw.MED, Draw.R);
-        for (int i = 0; i < 3; i++) {
-            boolean lit = lvl != null && lvl >= i + 1;
-            d.rect(c, x + i * 126, y + 18, 120, 12, 6, lit ? col : Pal.TRACK);
-            segs[i].set(x + i * 126, y - 24, x + i * 126 + 120, y + 52);
-        }
-    }
-
-    private static void pill(Canvas c, Draw d, float x, float y, float w, float h, String name, Integer v, boolean ctl, RectF out) {
+    /** A climate toggle as on the board: lit tiles red-edged; null value = not reported. */
+    private static void tile(Canvas c, Draw d, float x, float y, float w, float h, String name, Integer v, boolean state) {
         boolean lit = v != null && v != 0;
-        d.rect(c, x, y, w, h, 18, lit ? Pal.AMB_FILL : Pal.CARD2);
-        d.rectS(c, x, y, w, h, 18, 0, lit ? Pal.AMB : Pal.EDGE, lit ? 1.5f : 1f);
-        d.circle(c, x + 24, y + h / 2, 6, v == null ? Pal.FAINT : lit ? Pal.AMB2 : Pal.TRACK);
-        d.text(c, x + 40, y + h / 2 + 7, name, 18, lit ? Pal.AMB2 : v == null ? Pal.FAINT : Pal.TEXT, Draw.MED, Draw.L);
-        if (!ctl) d.text(c, x + w - 14, y + h - 10, v == null ? "—" : lit ? "ON" : "OFF", 12, lit ? Pal.AMB : Pal.DIM, Draw.MED, Draw.R, 2);
-        out.set(x, y, x + w, y + h);
+        d.rect(c, x, y, w, h, 14, lit ? Pal.AMB_FILL : Pal.CARD2);
+        if (lit) d.rectS(c, x, y, w, h, 14, 0, Pal.AMB, 1.5f);
+        d.textFit(c, x + w / 2, y + h / 2 + 7, name, 18, w - 16, state && v == null ? Pal.FAINT : Pal.TEXT, Draw.MED, Draw.C);
     }
 
     /**
