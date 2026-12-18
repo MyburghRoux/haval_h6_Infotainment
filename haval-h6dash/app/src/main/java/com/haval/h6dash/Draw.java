@@ -84,6 +84,9 @@ final class Draw {
     }
 
     /** The value to show now for a target, gliding from what was shown last; eps: close enough to stop. */
+    /** A glide keyed by the caller's own number (on the current page). */
+    float glide(int id, float target, float eps) { return glide(key(5, id, 0, 0), target, eps); }
+
     float glide(long key, float target, float eps) {
         if (!animate || Float.isNaN(target) || frameT == 0) return target;
         float[] g = glides.get(key);

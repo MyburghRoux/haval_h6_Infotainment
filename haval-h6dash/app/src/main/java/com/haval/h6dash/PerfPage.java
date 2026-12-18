@@ -28,10 +28,50 @@ final class PerfPage extends Page {
     @Override void draw(Canvas c, Draw d, Car car) {
         float top = 80, bot = Pal.CY1;
         long now = System.currentTimeMillis();
-        timers(c, d, 1408, top, 472, bot - top, now);
-        peaks(c, d, 932, top, 460, bot - top);
-        gmeter(c, d, 496, top, 420, bot - top);
-        engine(c, d, 40, top, 440, bot - top);
+        timers(c, d, 1516, top, 364, bot - top, now);
+        peaks(c, d, 1128, top, 372, bot - top);
+        gmeter(c, d, 732, top, 380, bot - top);
+        engine(c, d, 316, top, 400, bot - top);
+        pedals(c, d, 40, top, 260, bot - top);
+    }
+
+    /**
+     * Pedals and torque (2026-12-18, decoded from the car's own engine messages): brake, accelerator and the
+     * engine's torque as three upright bars, power (needs the dongle's rpm) and the front brakes' heat estimate.
+     */
+    private void pedals(Canvas c, Draw d, float x, float top, float w, float h) {
+        d.card(c, x, top, w, h, "PEDALS", car.demo ? "demo" : null, 0);
+        float by = top + 74, bh = 250, bw = 44, gap = (w - 48 - 3 * bw) / 2;
+        boolean brake = car.brakeOn == 1;
+        double tq = car.torqueNm;
+        String[] lab = {"BRAKE", "PEDAL", "TORQUE"};
+        double[] frac = {car.brakeOn < 0 ? Double.NaN : brake ? 1 : 0, car.pedalPct / 100, Double.isNaN(tq) ? Double.NaN : Math.max(0, tq) / 385};
+        int[] col = {Pal.RED, Pal.AMB, Pal.BLUE};
+        String[] val = {car.brakeOn < 0 ? Draw.DASH : brake ? "ON" : "off", Double.isNaN(car.pedalPct) ? Draw.DASH : String.valueOf(Math.round(car.pedalPct)),
+                Double.isNaN(tq) ? Draw.DASH : String.valueOf(Math.round(tq))};
+        String[] unit = {"", "%", "≈Nm"};
+        for (int i = 0; i < 3; i++) {
+            float bx = x + 24 + i * (bw + gap);
+            d.rect(c, bx, by, bw, bh, 12, Pal.TRACK);
+            if (!Double.isNaN(frac[i])) {
+                float f = (float) Math.max(0, Math.min(1, frac[i]));
+                float fh = d.glide(9000 + i, f, 0.002f) * bh;
+                if (fh > 2) d.rect(c, bx, by + bh - fh, bw, fh, 12, col[i]);
+            }
+            float cx = bx + bw / 2;
+            d.text(c, cx, by + bh + 34, val[i], 26, Draw.DASH.equals(val[i]) ? Pal.FAINT : i == 0 && brake ? Pal.RED : Pal.TEXT, Draw.COND, Draw.C);
+            if (!unit[i].isEmpty()) d.text(c, cx, by + bh + 54, unit[i], 12, Pal.DIM, Draw.MED, Draw.C, 1.5f);
+            d.text(c, cx, by - 12, lab[i], 12, Pal.DIM, Draw.MED, Draw.C, 1.5f);
+        }
+        float ly = by + bh + 92;
+        double kw = car.powerKw(), bc = car.brakeC;
+        d.text(c, x + 24, ly, "Power", 16, Pal.SILVER, Draw.MED, Draw.L);
+        d.text(c, x + w - 24, ly + 2, Double.isNaN(kw) ? Draw.DASH : "≈" + Math.round(Math.max(0, kw)) + " kW", 22, Double.isNaN(kw) ? Pal.FAINT : Pal.TEXT, Draw.COND, Draw.R);
+        d.line(c, x + 24, ly + 16, x + w - 24, ly + 16, Pal.EDGE, 1);
+        d.text(c, x + 24, ly + 48, "Front brakes", 16, Pal.SILVER, Draw.MED, Draw.L);
+        d.text(c, x + w - 24, ly + 50, Double.isNaN(bc) ? Draw.DASH : "≈" + Math.round(bc / 5) * 5 + " °C", 22,
+                Double.isNaN(bc) ? Pal.FAINT : bc >= Car.BRAKES_VERY_HOT_C ? Pal.RED : bc >= Car.BRAKES_HOT_C ? Pal.WARN2 : Pal.TEXT, Draw.COND, Draw.R);
+        if (car.tcCut > 0) DrivePage.caps(c, d, x + w - 24, top + 38, "TC −" + Math.round(car.tcCut * 100) + "%", Pal.RED);
     }
 
     /**

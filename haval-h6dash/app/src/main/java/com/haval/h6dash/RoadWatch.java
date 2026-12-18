@@ -185,7 +185,36 @@ final class RoadWatch {
 
     static boolean roadMode(int m) { return m == 0 || m == 1 || m == 6; }   // NORMAL, SPORT, ECO
 
+    // Handbrake on while driving, and hot brakes (2026-12-18): above potholes in the header, one beep each time.
+    /** The header shows the alert in red (handbrake, hot brakes). */
+    volatile boolean alertUrgent;
+    private long hbSince;
+    private boolean hbWarned, hotWarned;
+
+    /** The warnings that outrank the rest; true when one is showing. */
+    private boolean carAlert(Car c, long now) {
+        double v = c.speedKmh;
+        boolean hb = (c.handbrake == 1 || c.handbrake == 2) && !Double.isNaN(v) && v > 8;
+        if (hb) { if (hbSince == 0) hbSince = now; } else { hbSince = 0; hbWarned = false; }
+        if (hb && now - hbSince > 2000) {
+            if (!hbWarned) { hbWarned = true; if (soundOn()) beep(); Log.i(Pal.TAG, "road: handbrake on at " + Math.round(v) + " km/h"); }
+            alert = "Handbrake is on"; alertTapSwitches = false; alertUrgent = true;
+            return true;
+        }
+        double t = c.brakeC;
+        if (!Double.isNaN(t) && t >= Car.BRAKES_HOT_C) {
+            if (!hotWarned) { hotWarned = true; if (soundOn()) beep(); Log.i(Pal.TAG, "road: brakes hot, about " + Math.round(t) + " C"); }
+            alert = (t >= Car.BRAKES_VERY_HOT_C ? "Brakes very hot" : "Brakes hot") + " ≈" + Math.round(t / 10) * 10 + " °C · shift down, let the engine brake";
+            alertTapSwitches = false; alertUrgent = true;
+            return true;
+        }
+        if (Double.isNaN(t) || t < Car.BRAKES_HOT_C - 50) hotWarned = false;
+        alertUrgent = false;
+        return false;
+    }
+
     private void updateAlert(Car c, long now, boolean fix) {
+        if (carAlert(c, now)) return;
         // pothole ahead, in the direction of travel and on this side of the road
         Pothole best = null; double bestD = Double.NaN;
         double v = c.speedKmh, hd = c.headingDeg;
@@ -323,14 +352,14 @@ final class RoadWatch {
     private List<String> capture;
     private long captureEnd;
     private Event pending;
-    static final String HEADER = "time,kmh,g_along,g_across,steer_deg,rpm,gear,mode,lat,lon,shake";
+    static final String HEADER = "time,kmh,g_along,g_across,steer_deg,rpm,gear,mode,lat,lon,shake,brake,pedal_pct,torque_nm,handbrake";
 
     private void sample(Car c, long now) {
         if (now - lastSample < 230) return;
         lastSample = now;
-        String row = String.format(Locale.US, "%s,%.1f,%.2f,%.2f,%.0f,%.0f,%d,%d,%.6f,%.6f,%.2f",
+        String row = String.format(Locale.US, "%s,%.1f,%.2f,%.2f,%.0f,%.0f,%d,%d,%.6f,%.6f,%.2f,%d,%.0f,%.0f,%d",
                 new SimpleDateFormat("HH:mm:ss.SSS", Locale.US).format(new Date(now)), c.speedKmh, c.gLon, c.gLat, c.steerDeg,
-                c.rpm, c.dctGear, c.driveMode, c.lat, c.lon, lastPeak);
+                c.rpm, c.dctGear, c.driveMode, c.lat, c.lon, lastPeak, c.brakeOn, c.pedalPct, c.torqueNm, c.handbrake);
         ring[ringAt++ % RING] = row;
         if (capture != null) capture.add(row);
     }

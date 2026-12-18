@@ -138,6 +138,14 @@ Writes need Controls ON plus Test writes ON (off at every app start), a second t
 
 ## Next visit: road watch, trail log, hot-day air dump (2026-12-18 build)
 
+Decoded car messages in use (2026-12-18; check each against reality):
+- Drive › Performance › PEDALS card: BRAKE bar fills when you press the brake; PEDAL % follows the accelerator (0 at rest, ~100 floored); TORQUE ≈Nm rises with throttle, near 0 idling (scale is an estimate: note the figure at full throttle).
+- Handbrake: drive off with it on (slowly, > 8 km/h) -> red "Handbrake is on" in the header + one beep.
+- Brakes: "Front brakes ≈ °C" on the Pedals card climbs with each stop and cools while driving. A long pass descent on the brakes should reach 300 -> red "Brakes hot" header warning. Too early/late? say so.
+- Gravel/sand with a wheel spinning on full throttle: Trail tab DRIVELINE may show red "TRACTION CONTROL −xx% POWER".
+- Road watch snapshot CSVs now have brake, pedal_pct, torque_nm, handbrake columns.
+- Test bench: run one signal recording to catch the CCO_* body frames (0x217038d3..d7) for decoding.
+
 Comfort › Auto climate (new, 2026-12-18; each has a switch, all default on):
 - Arrive cool: start above 28 °C -> A/C on, 16 °C, fan 6 for 2 min, then your temp/fan back (log "climate auto:"). Change temp or fan during the 2 min: it must leave yours.
 - Tunnels: GPS lost > 4 s above 30 km/h -> recirculate; fresh air 5 s after the fix returns. Try "Save this spot" and drive past it.

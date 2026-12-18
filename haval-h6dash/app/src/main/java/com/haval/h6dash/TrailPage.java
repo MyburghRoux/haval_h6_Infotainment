@@ -222,7 +222,9 @@ final class TrailPage extends Page {
         String[] wn = {"FL", "FR", "RL", "RR"};
         int worst = -1;
         for (int i = 0; i < 4; i++) if (spin[i] > 0 && (worst < 0 || spin[i] > spin[worst])) worst = i;
-        if (worst >= 0) DrivePage.caps(c, d, x + w - 24, y + 38, wn[worst] + " SPINNING +" + Math.round(spin[worst]), Pal.AMB);
+        // traction control taking power away (2026-12-18: the engine asks for more torque than it gives while a wheel spins)
+        if (car.tcCut > 0) DrivePage.caps(c, d, x + w - 24, y + 38, "TRACTION CONTROL −" + Math.round(car.tcCut * 100) + "% POWER", Pal.RED);
+        else if (worst >= 0) DrivePage.caps(c, d, x + w - 24, y + 38, wn[worst] + " SPINNING +" + Math.round(spin[worst]), Pal.AMB);
         String[][] rows = {
                 {"Terrain mode", cur >= 0 ? cap(Car.MODE_NAMES[cur]) : car.driveMode >= 0 ? car.modeName(car.driveMode) : Draw.DASH},
                 {!Double.isNaN(fsh) ? "Split front / rear" : "All-wheel drive", split}};
