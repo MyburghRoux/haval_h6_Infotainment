@@ -22,6 +22,8 @@ import java.util.Locale;
 final class ClimateAuto {
     private ClimateAuto() {}
 
+    /** Kept across engine off and restarts: recirculation was switched on here and is still to be switched back. */
+    static final String K_OWN = "clim.own";
     static final String K_COOL = "clim.cool", K_TUNNEL = "clim.tunnel", K_DUST = "clim.dust", K_SHADE = "clim.shade", K_SPOTS = "clim.spots";
     static boolean on(SharedPreferences p, String k) { return p.getBoolean(k, true); }
 
@@ -58,6 +60,10 @@ final class ClimateAuto {
         long now = System.currentTimeMillis();
         if (!Auto.running(c)) {
             if (coolAt > 0) coolBack(c, "engine off");
+            if (ownRecirc && c.recirc != null && c.recirc == 1) {
+                c.controls.toggle("Engine off: fresh air", Car.H_RECIRC, false, true);
+                lastRecirc = "Engine off: back to fresh air";
+            }
             cycleOn = false; coolDone = shadeDone = false; reasons = 0; ownRecirc = overridden = false; lostAt = backAt = tunnelAt = smoothAt = 0;
             return;
         }
@@ -150,20 +156,32 @@ final class ClimateAuto {
         return now - smoothAt < DUST_CLEAR_MS ? R_DUST : 0;
     }
 
+    private static void own(Car c, boolean on) {
+        ownRecirc = on;
+        if (c.prefs.getBoolean(K_OWN, false) != on) c.prefs.edit().putBoolean(K_OWN, on).apply();
+    }
+
     private static void recirc(Car c, int want, long now) {
         Integer r = c.recirc;   // 1: recirculating
+        // The engine went off while this held recirculation (or the app was closed): sort it out now.
+        if (reasons == 0 && !ownRecirc && c.prefs.getBoolean(K_OWN, false) && r != null) {
+            if (r == 1 && want != 0) { own(c, true); reasons = want; recircAt = now; lastRecirc = why(want) + ": still recirculating"; return; }
+            if (r == 1) { c.controls.toggle("Recirculation from the last drive: fresh air", Car.H_RECIRC, false, true); lastRecirc = "Back to fresh air after the last drive"; }
+            own(c, false);
+            Log.i(Pal.TAG, "climate auto: recirculation from the last drive " + (r == 1 ? "switched back" : "already off"));
+        }
         if (want != 0 && reasons == 0) {
             overridden = false;
-            if (r != null && r == 1) { ownRecirc = false; lastRecirc = why(want) + ": already recirculating"; }
+            if (r != null && r == 1) { own(c, false); lastRecirc = why(want) + ": already recirculating"; }
             else {
                 c.controls.toggle(why(want) + ": recirculate", Car.H_RECIRC, true, true);
-                ownRecirc = true; recircAt = now;
+                own(c, true); recircAt = now;
                 lastRecirc = why(want) + ": switched to recirculate";
             }
             Log.i(Pal.TAG, "climate auto: " + lastRecirc);
         } else if (want != 0 && ownRecirc && !overridden && now - recircAt > 15000 && r != null && r == 0) {
             overridden = true;   // the driver went back to fresh air: leave it
-            ownRecirc = false;
+            own(c, false);
             lastRecirc = "You switched to fresh air: left as you set it";
             Log.i(Pal.TAG, "climate auto: driver chose fresh air");
         } else if (want == 0 && reasons != 0) {
@@ -171,7 +189,7 @@ final class ClimateAuto {
                 c.controls.toggle(why(reasons) + " passed: fresh air", Car.H_RECIRC, false, true);
                 lastRecirc = why(reasons) + " passed: back to fresh air";
             } else lastRecirc = why(reasons) + " passed";
-            ownRecirc = overridden = false;
+            own(c, false); overridden = false;
             Log.i(Pal.TAG, "climate auto: " + lastRecirc);
         }
         reasons = want;

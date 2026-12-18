@@ -52,19 +52,24 @@ final class TrackRecorder {
     synchronized void setOn(boolean on) {
         prefs().edit().putBoolean(K_ON, on).apply();
         if (!on) close();
-        else { pts.clear(); cum.clear(); km = 0; }
+        else { pts.clear(); cum.clear(); km = 0; tail = null; }
         Log.i(Pal.TAG, "track: recording " + (on ? "on" : "off"));
     }
+
+    private Pt tail;
 
     synchronized void step(Car c, long now) {
         if (c.demo || !on() || now - lastStep < 900) return;
         lastStep = now;
         if (Double.isNaN(c.lat) || now - c.fixAt > 5000) return;
-        Pt last = pts.isEmpty() ? null : pts.get(pts.size() - 1);
+        // The last point written, kept apart from pts: past MAX_POINTS the list stops growing, but distance
+        // must still be measured from where the car last was, not from the last point kept.
+        Pt last = tail != null ? tail : pts.isEmpty() ? null : pts.get(pts.size() - 1);
         double d = last == null ? 0 : metres(last.lat, last.lon, c.lat, c.lon);
         if (last != null && d < MIN_STEP_M && now - last.t < MAX_GAP_MS) return;
         Pt p = new Pt(c.lat, c.lon, c.altM, now);
         if (pts.size() < MAX_POINTS) { pts.add(p); cum.add(cum.isEmpty() ? 0 : cum.get(cum.size() - 1) + d); }
+        tail = p;
         km += d / 1000;
         write(p);
     }

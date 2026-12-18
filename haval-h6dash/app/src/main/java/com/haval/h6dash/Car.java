@@ -1451,14 +1451,21 @@ final class Car {
         double v = battV;
         if (Double.isNaN(v)) v = slot[5];
         if (Double.isNaN(v)) return;
-        boolean engineOff = Double.isNaN(rpm) || rpm < 300;
-        if (!engineOff && v > 13.0) { battLowV = Double.NaN; return; }
+        // Engine on/off from the ignition (Auto.running): this H6's own rpm reads 0, so without the dongle the
+        // rpm alone said "off" for good, and the cranking dip stuck as a low battery. The dip while starting
+        // (ignition START) and the first seconds after aren't resting volts either.
+        boolean running = Auto.running(this);
+        if (running || ignition == 5) engineActiveAt = now;
+        if (running && v > 13.0) { battLowV = Double.NaN; return; }
+        if (now - engineActiveAt < 10000) return;
+        boolean engineOff = true;
         if (engineOff && v < BATT_LOW_V && (Double.isNaN(battLowV) || v < battLowV)) {
             if (Double.isNaN(battLowV)) Log.i(Pal.TAG, "battery: " + v + " V with the engine off");
             battLowV = v; battLowAt = now;
         }
     }
     static final double BATT_LOW_V = 12.0;
+    private long engineActiveAt;
 
     /** The 12 V battery volts: the car's own sensor, else the dongle. */
     double batteryVolts() { return !Double.isNaN(battV) ? battV : slot[5]; }
