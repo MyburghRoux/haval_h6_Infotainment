@@ -114,6 +114,11 @@ final class RoadWatch {
     private final List<Long> spins = new ArrayList<Long>();
     private Pothole warned;
     private long warnedAt;
+    /** Since the warning: whether the car got near the pothole, and the biggest jolt while near it. */
+    private boolean warnedNear;
+    private double warnedPeak;
+    static final double NEAR_M = 30, PASSED_M = 15;
+    static final long WARNED_MAX_MS = 180000;
 
     /** 4 Hz from the car's poll loop. */
     void tick(Car c, long now) {
@@ -136,8 +141,9 @@ final class RoadWatch {
         }
 
         // surface, with patience both ways (one bad patch isn't gravel)
-        if (moving && rms > ROUGH_RMS) { smoothSince = 0; if (roughSince == 0) roughSince = now; }
-        else if (moving && rms < SMOOTH_RMS) { roughSince = 0; if (smoothSince == 0) smoothSince = now; }
+        // Each run has to be unbroken: one jolt then ordinary tar (or standing still) mustn't count as gravel.
+        if (moving && rms > ROUGH_RMS) { if (roughSince == 0) roughSince = now; } else roughSince = 0;
+        if (moving && rms < SMOOTH_RMS) { if (smoothSince == 0) smoothSince = now; } else smoothSince = 0;
         if (!rough && roughSince > 0 && now - roughSince > 20000) {
             rough = true;
             if (!Double.isNaN(smoothLat)) { tarLat = smoothLat; tarLon = smoothLon; saveTar(); }
@@ -195,18 +201,28 @@ final class RoadWatch {
                 }
             }
         }
-        // passed the one we warned about without a jolt: one miss (three and more misses than hits: fixed)
-        if (warned != null && best != warned && now - warnedAt < 30000) {
-            if (!(lastPeak > POTHOLE / 2)) {
-                warned.misses++;
-                if (warned.misses >= 3 && warned.misses > warned.hits) { synchronized (potholes) { potholes.remove(warned); } Log.i(Pal.TAG, "road: pothole forgotten (passed without a jolt)"); }
-                savePotholes();
-            }
-            warned = null;
+        // The one we warned about: judged once it's clearly behind the car, on the biggest jolt while near it
+        // (not the second before the wheel gets there). Passed without a jolt: one miss; three, and more
+        // misses than hits, and it's forgotten (fixed). Turned off before reaching it: no verdict.
+        if (warned != null) {
+            if (fix) {
+                double wd = TrackRecorder.metres(c.lat, c.lon, warned.lat, warned.lon);
+                if (wd < NEAR_M) warnedNear = true;
+                if (warnedNear && !Double.isNaN(lastPeak)) warnedPeak = Math.max(warnedPeak, lastPeak);
+                boolean behind = !Double.isNaN(hd) && Math.abs(wrap(TrackRecorder.bearing(c.lat, c.lon, warned.lat, warned.lon) - hd)) > 100;
+                if (warnedNear && behind && wd > PASSED_M) {
+                    if (!(warnedPeak > POTHOLE / 2)) {
+                        warned.misses++;
+                        if (warned.misses >= 3 && warned.misses > warned.hits) { synchronized (potholes) { potholes.remove(warned); } Log.i(Pal.TAG, "road: pothole forgotten (passed without a jolt)"); }
+                        savePotholes();
+                    }
+                    warned = null;
+                } else if (wd > WARN_AHEAD_M + 50 || now - warnedAt > WARNED_MAX_MS) warned = null;
+            } else if (now - warnedAt > WARNED_MAX_MS) warned = null;
         }
         aheadM = bestD;
         if (best != null) {
-            if (best != warned) { warned = best; warnedAt = now; if (soundOn()) beep(); }
+            if (best != warned) { warned = best; warnedAt = now; warnedNear = false; warnedPeak = 0; if (soundOn()) beep(); }
             alert = "Pothole ahead · " + (Math.round(bestD / 10) * 10) + " m" + (best.hits > 1 ? " (hit " + best.hits + " times)" : "");
             alertTapSwitches = false;
             return;

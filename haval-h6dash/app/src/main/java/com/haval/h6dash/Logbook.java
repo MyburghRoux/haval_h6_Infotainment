@@ -67,6 +67,8 @@ final class Logbook {
 
     static final class Refuel {
         long at; double litres, price;
+        /** When the gauge last added to it (not saved): the pump-slip question waits for it to settle. */
+        transient long grewAt;
         double cost() { return price > 0 ? litres * price : Double.NaN; }
     }
 
@@ -100,6 +102,9 @@ final class Logbook {
     void setPrice(double p) { prefs().edit().putFloat(K_PRICE, (float) Math.max(0, Math.min(100, p))).apply(); }
 
     /** Once a second or so from a car's poll loop. */
+    /** The fill-up of the current stop, while the gauge is still settling. */
+    private Refuel standRefuel;
+
     synchronized void step(Car c, long now) {
         if (c.demo || now - lastStep < 900) return;
         if (Double.isNaN(recent) && !drives.isEmpty()) recent = recentPer100();
@@ -115,6 +120,16 @@ final class Logbook {
                 Drive last = drives.isEmpty() ? null : drives.get(drives.size() - 1);
                 if (last != null && last.open && now - last.end < OFF_MS) cur = last;
                 else {
+                    // Drives cut off without an engine-off pass (the unit shut down first) are closed now, so they
+                    // count in the totals and economy again; too-short ones go, as finish() would have done.
+                    for (int i = drives.size() - 1; i >= 0; i--) {
+                        Drive o = drives.get(i);
+                        if (!o.open) continue;
+                        o.open = false;
+                        if (o.km < MIN_KM) drives.remove(i);
+                        Log.i(Pal.TAG, "logbook: closed a drive that was cut off");
+                    }
+                    recent = recentPer100();
                     cur = new Drive(); cur.start = now; cur.open = true; cur.price = price(); lowFuelL = Double.NaN;
                     drives.add(cur);
                     while (drives.size() > MAX_DRIVES) drives.remove(0);
@@ -145,11 +160,18 @@ final class Logbook {
         // refuel: litres up by REFUEL_L or more while standing still (gauge settles over a minute or two)
         boolean standing = Double.isNaN(v) || v < 1;
         if (!Double.isNaN(fuel)) {
-            if (!standing) standFuelL = Double.NaN;
+            if (!standing) { standFuelL = Double.NaN; standRefuel = null; }
             else if (Double.isNaN(standFuelL) || fuel < standFuelL) standFuelL = fuel;
             else if (fuel - standFuelL >= REFUEL_L) {
-                Refuel r = new Refuel(); r.at = now; r.litres = fuel - standFuelL; r.price = price();
-                refuels.add(r);
+                // The gauge climbs in steps while it settles: every step of one stop adds to the same fill-up.
+                Refuel r = standRefuel != null && now - standRefuel.grewAt < 15 * 60000L ? standRefuel : null;
+                if (r == null) {
+                    r = new Refuel(); r.at = now; r.price = price();
+                    refuels.add(r);
+                    standRefuel = r;
+                }
+                r.litres += fuel - standFuelL;
+                r.grewAt = now;
                 Log.i(Pal.TAG, String.format(Locale.US, "logbook: refuel %.1f L", r.litres));
                 standFuelL = fuel;
                 save();

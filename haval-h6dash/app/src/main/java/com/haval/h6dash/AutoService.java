@@ -72,7 +72,7 @@ public class AutoService extends Service {
         if (car == null) return;
         Log.i(Pal.TAG, "auto service: done" + (Auto.last.isEmpty() ? "" : " (" + Auto.last + ")"));
         car.stopSensors();
-        car.stop();
+        car.release();   // stop and let go of the car service: a new Car binds again each time the screen closes
         car = null;
     }
 

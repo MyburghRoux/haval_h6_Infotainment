@@ -396,6 +396,7 @@ public class MainActivity extends Activity implements DashView.Host {
         if (last == null) return;
         long seen = car.prefs.getLong("refuel.asked", 0);
         if (last.at <= seen) return;
+        if (System.currentTimeMillis() - last.grewAt < 90000) return;   // the gauge is still climbing: ask once it's settled
         car.prefs.edit().putLong("refuel.asked", last.at).apply();
         if (System.currentTimeMillis() - last.at > 30 * 60000L) return;   // an old one: don't pop up about it
         askRefuel(last);
