@@ -915,6 +915,18 @@ final class Car {
     // 4000 at full throttle (r 0.69 with acceleration): how hard the rear axle is being clutched in.
     static final int P_V_ABS1 = 561002690, P_V_ABS2 = 561002691, P_V_DCT5 = 561002703, P_V_HALDEX1 = 561002701;
     static final int P_V_STEER = 0x2170389a;
+    // Decoded 2026-12-18 from the 2026-12-17 drive recordings (recon DECODED.md, "Raw CAN frames").
+    static final int P_V_ECM1 = 0x217038c5, P_V_ECM2 = 0x217038c6, P_V_ECM4 = 0x217038c8, P_V_EPB1 = 0x217038cb;
+    /** Torque fields: 0x8000 is 0 Nm. The scale is an estimate: the most seen (~21000) taken as the 2.0T's 385 Nm. */
+    static final double TQ_ZERO = 0x8000, TQ_NM = 385.0 / 21000;
+    /** Brake pedal: 1 pressed, 0 not, -1 unknown. Handbrake: 1 applied, 2 releasing, 0 released, -1 unknown. */
+    volatile int brakeOn = -1, handbrake = -1;
+    /** Accelerator pedal 0..100 %; engine torque, actual and what the engine was asked for, ≈ Nm. */
+    volatile double pedalPct = Double.NaN, torqueNm = Double.NaN, torqueReqNm = Double.NaN;
+    /** Front brake discs, ≈ °C (worked out: see brakeHeatStep). */
+    volatile double brakeC = Double.NaN;
+    /** Traction control taking torque away: how much of what was asked for, 0..1 (0 when it isn't). */
+    volatile double tcCut;
     /** Wheel speeds, km/h: FL, FR, RL, RR (positions still to confirm, see above). */
     final double[] wheelKmh = { Double.NaN, Double.NaN, Double.NaN, Double.NaN };
     /** The gear the gearbox is in (1-7), or -1. */
@@ -935,7 +947,67 @@ final class Car {
         } else steerDeg = Double.NaN;
         byte[] h = bytes(P_V_HALDEX1);
         coupling = h != null && h.length >= 2 ? Math.min(100, (((h[0] & 0xFF) | (h[1] & 0xFF) << 8) & 0xFFF) / 40.0) : Double.NaN;
-        wheelLat(System.currentTimeMillis());
+        long now = System.currentTimeMillis();
+        wheelLat(now);
+        // brake pedal, accelerator, engine torque, handbrake (2026-12-18)
+        byte[] e1 = bytes(P_V_ECM1), e2 = bytes(P_V_ECM2), e4 = bytes(P_V_ECM4), ep = bytes(P_V_EPB1);
+        brakeOn = e1 != null && e1.length >= 1 && (e1[0] & 0xFF) <= 1 ? e1[0] : -1;
+        int pr = e2 != null && e2.length >= 2 && e2[0] == 1 ? e2[1] & 0xFF : 255;
+        pedalPct = pr == 255 ? Double.NaN : Math.min(100, pr / 2.54);
+        if (e4 != null && e4.length >= 5 && e4[0] == 1) {
+            torqueReqNm = (((e4[1] & 0xFF) | (e4[2] & 0xFF) << 8) - TQ_ZERO) * TQ_NM;
+            torqueNm = (((e4[3] & 0xFF) | (e4[4] & 0xFF) << 8) - TQ_ZERO) * TQ_NM;
+        } else torqueNm = torqueReqNm = Double.NaN;
+        handbrake = ep != null && ep.length >= 1 && (ep[0] & 0xFF) <= 2 ? ep[0] : -1;
+        brakeHeatStep(now);
+        tcStep(now);
+    }
+
+    /** Power from torque and revs, ≈ kW (needs the rpm: the dongle; this car's own rpm reads 0). */
+    double powerKw() { return Double.isNaN(torqueNm) || Double.isNaN(rpm) || rpm < 300 ? Double.NaN : torqueNm * rpm / 9549; }
+
+    // ---------------------------------------------------------------- brake heat (2026-12-18)
+    // A rough model of the front discs: while the brake pedal is down, the speed lost (and the height lost,
+    // on a descent at steady speed) turns into heat, 63 % of it in the front discs (~8.3 kJ/K for both);
+    // they cool toward the outside air, faster the faster the car goes. An estimate to warn on long
+    // descents, not a measurement. Engine braking isn't subtracted, so it errs hot.
+    static final double CAR_KG = 1900, FRONT_SHARE = 0.63, FRONT_J_PER_K = 8300;
+    static final double BRAKES_HOT_C = 300, BRAKES_VERY_HOT_C = 450;
+    private long heatAt;
+    private double heatV = Double.NaN, heatAlt = Double.NaN;
+
+    void brakeHeatStep(long now) {
+        double amb = Double.isNaN(outsideC) ? 25 : outsideC;
+        double v = speedKmh;
+        if (Double.isNaN(brakeC)) brakeC = amb;
+        if (heatAt == 0 || now - heatAt > 5000 || Double.isNaN(v)) { heatAt = now; heatV = v; heatAlt = Double.NaN; return; }
+        double dt = (now - heatAt) / 1000.0;
+        if (dt < 0.2) return;
+        heatAt = now;
+        double ms = v / 3.6, ms0 = heatV / 3.6;
+        // altitude, smoothed (GPS height jumps a few metres)
+        double alt = gpsFresh() ? altM : Double.NaN;
+        double altS = Double.isNaN(alt) ? Double.NaN : Double.isNaN(heatAlt) ? alt : heatAlt + Math.min(1, dt / 10) * (alt - heatAlt);
+        if (brakeOn == 1 && ms > 1) {
+            double e = Math.max(0, 0.5 * CAR_KG * (ms0 * ms0 - ms * ms));
+            if (!Double.isNaN(altS) && !Double.isNaN(heatAlt)) e += Math.max(0, CAR_KG * 9.81 * (heatAlt - altS));
+            brakeC += FRONT_SHARE * e / FRONT_J_PER_K;
+        }
+        double tau = 900 / (1 + v / 15);   // s: 15 min standing, ~2 min at 100 km/h
+        brakeC = amb + (brakeC - amb) * Math.exp(-dt / tau);
+        heatV = v; heatAlt = altS;
+    }
+
+    // ---------------------------------------------------------------- traction control (2026-12-18)
+    // The engine asked for much more torque than it gives while a wheel spins: stability / traction control
+    // is taking power away. (A big gap without wheelspin is just the turbo catching up, so that doesn't count.)
+    private long spinSeenAt;
+    void tcStep(long now) {
+        double[] sp = wheelSpin();
+        for (double s : sp) if (s > 0) spinSeenAt = now;
+        double gap = torqueReqNm - torqueNm;
+        boolean cut = now - spinSeenAt < 2000 && !Double.isNaN(gap) && torqueReqNm > 60 && gap > 70;
+        tcCut = cut ? Math.min(1, gap / torqueReqNm) : 0;
     }
 
     /** The AWD coupling, 0 (front-wheel drive) to 100 % (rear axle clutched in hardest seen), or NaN. */
@@ -1272,6 +1344,7 @@ final class Car {
         engLoad = 46 + 18 * Math.sin(t / 3.0); throttle = 31 + 15 * Math.sin(t / 3.0);
         airGs = 24 + 9 * Math.sin(t / 3.0); fuelLh = Elm.litresPerHourFromAir(airGs); fuelFromAir = true;
         hvacPower = 1; ac = 1; auto = 1; recirc = 0; dual = 1; frontDef = 0; rearDef = 0;
+        brakeOn = 0; handbrake = 0; pedalPct = 34; torqueNm = 212; torqueReqNm = 226; brakeC = 165; tcCut = 0;
         tDriver = 21.5; tPass = 22.0; fan = 3; seatHeatD = 1; seatHeatP = 0; seatVentD = 0; seatVentP = 0; wheelHeat = 0;
         altM = 1386; altIsMsl = true; headingDeg = 38; gpsFix = true; gpsSpeedKmh = speedKmh;
         if (!tiltSensor) { pitch = 4.2 * Math.sin(t / 7.0) + 6; roll = 2.1 * Math.sin(t / 5.0) - 1; notePeaks(); }

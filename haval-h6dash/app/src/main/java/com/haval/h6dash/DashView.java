@@ -317,10 +317,10 @@ final class DashView extends View {
         tiltBanner(c, bannerEnd - 16);
         if (roadBanner) {
             float x1 = bannerEnd - 16;
-            boolean tapIt = rw.alertTapSwitches;
-            d.rect(c, 300, 16, x1 - 300, 46, 23, tapIt ? Pal.AMB_FILL : Pal.WARN_ROW);
-            d.rectS(c, 300, 16, x1 - 300, 46, 23, 0, tapIt ? Pal.AMB : Pal.WARN, 2);
-            d.text(c, (300 + x1) / 2, 47, ra, 20, tapIt ? Pal.TEXT : Pal.WARN2, Draw.BOLD, Draw.C);
+            boolean tapIt = rw.alertTapSwitches, urgent = rw.alertUrgent;
+            d.rect(c, 300, 16, x1 - 300, 46, 23, urgent ? Pal.HOT_ROW : tapIt ? Pal.AMB_FILL : Pal.WARN_ROW);
+            d.rectS(c, 300, 16, x1 - 300, 46, 23, 0, urgent ? Pal.RED : tapIt ? Pal.AMB : Pal.WARN, 2);
+            d.textFit(c, (300 + x1) / 2, 47, ra, 20, x1 - 330, urgent ? Pal.RED : tapIt ? Pal.TEXT : Pal.WARN2, Draw.BOLD, Draw.C);
             postInvalidateDelayed(1000);
         }
     }
