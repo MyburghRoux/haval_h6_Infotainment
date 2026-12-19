@@ -8,8 +8,8 @@ android {
         applicationId "com.haval.h6dash"
         minSdk 28
         targetSdk 28
-        versionCode 1
-        versionName "1.0"
+        versionCode 2
+        versionName "1.1"
     }
 
     // Signed with the AOSP platform test-key in deploy.sh (apksigner), so the
