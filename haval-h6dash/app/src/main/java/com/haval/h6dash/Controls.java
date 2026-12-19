@@ -95,6 +95,9 @@ final class Controls {
         // Comfort switches from the car's side menu (same day): head-up display, phone charger, ambient light.
         if (fn == Car.F_HUD || fn == Car.F_WPC || fn == Car.F_AMB_STATIC || fn == Car.F_AMB_DYN) return v == 0 || v == 1;
         if (fn == Car.F_HUD_HEIGHT) return v >= Car.HUD_HEIGHT_MIN && v <= Car.HUD_HEIGHT_MAX;
+        // Ambient light colour and brightness (driver's yes, 2026-12-19): the ranges the car's own lighting screen uses.
+        if (fn == Car.F_AMB_COLOR) return v >= 0 && v <= Car.AMB_COLOR_MAX;
+        if (fn == Car.F_AMB_BRIGHT) return v >= Car.AMB_BRIGHT_MIN && v <= Car.AMB_BRIGHT_MAX;
         if (fn == Car.F_HUD_BRIGHT) return v >= Car.HUD_BRIGHT_MIN && v <= Car.HUD_BRIGHT_MAX;
         return fn == Car.F_WHEEL_HEAT && (v == 0 || v == 1);
     }
