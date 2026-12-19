@@ -838,6 +838,14 @@ final class Car {
     static final int F_HUD = 128, F_HUD_HEIGHT = 130, F_HUD_BRIGHT = 131, F_WPC = 146, F_AMB_STATIC = 20, F_AMB_DYN = 21;
     static final int HUD_HEIGHT_MIN = 1, HUD_HEIGHT_MAX = 21, HUD_BRIGHT_MIN = 1, HUD_BRIGHT_MAX = 9;
     volatile Integer hud, hudHeight, hudBright, wpc, ambStatic, ambDyn;
+    // Ambient light colour and brightness (driver's yes, 2026-12-19, "Add option to change colours. I approve").
+    // This car reports a colour option of 0 ("not fitted": one fixed colour), so a colour may not take; the
+    // read-back says so. Values: the car's own AMBIENT_COLOR_* names (0..63), brightness 1..10.
+    static final int F_AMB_COLOR = 23, F_AMB_BRIGHT = 24, AMB_BRIGHT_MIN = 1, AMB_BRIGHT_MAX = 10, AMB_COLOR_MAX = 63;
+    static final String[] AMB_NAMES = {"White", "Purple", "Red", "Blue", "Azure", "Green", "Yellow"};
+    static final int[] AMB_VALUES = {2, 10, 19, 33, 41, 47, 50};
+    static final int[] AMB_RGB = {0xFFF4F1EA, 0xFF8E44C8, 0xFFD0203A, 0xFF2A5BD7, 0xFF2AA8E0, 0xFF2EAA4A, 0xFFF2C522};
+    volatile Integer ambColor, ambBright;
     volatile boolean hudFitted = true, wpcFitted = true, ambStaticFitted = true, ambDynFitted = true;
 
     static String windowText(Integer pos) {
@@ -866,7 +874,7 @@ final class Car {
         if (demo) {
             for (int i = 0; i < 4; i++) winPos[i] = POS_UP;
             roof = ROOF_CLOSE; shade = ROOF_OPEN; tailgate = 2; doorsLocked = 0;
-            hud = 1; hudHeight = 11; hudBright = 5; wpc = 0; ambStatic = 1; ambDyn = 0;
+            hud = 1; hudHeight = 11; hudBright = 5; wpc = 0; ambStatic = 1; ambDyn = 0; ambColor = 19; ambBright = 5;
             return;
         }
         for (int i = 0; i < 4; i++) winPos[i] = level(aptiv.live(F_WIN_POS[i]), 3);
@@ -882,6 +890,9 @@ final class Car {
         hudBright = hb == null || hb < HUD_BRIGHT_MIN || hb > HUD_BRIGHT_MAX ? null : hb;
         wpc = level(aptiv.live(F_WPC), 1); wpcFitted = fitted(F_WPC);
         ambStatic = level(aptiv.live(F_AMB_STATIC), 1); ambStaticFitted = fitted(F_AMB_STATIC);
+        Integer ac = aptiv.live(F_AMB_COLOR), ab = aptiv.live(F_AMB_BRIGHT);
+        ambColor = ac == null || ac < 0 || ac > AMB_COLOR_MAX ? null : ac;
+        ambBright = ab == null || ab < AMB_BRIGHT_MIN || ab > AMB_BRIGHT_MAX ? null : ab;
         ambDyn = level(aptiv.live(F_AMB_DYN), 1); ambDynFitted = fitted(F_AMB_DYN);
         Integer l1 = toBool(bridge.num(P_DOOR_LOCK, 1)), l4 = toBool(bridge.num(P_DOOR_LOCK, 4));
         doorsLocked = l1 == null ? l4 : l4 == null ? l1 : Integer.valueOf(l1 == 1 && l4 == 1 ? 1 : 0);

@@ -138,6 +138,10 @@ Writes need Controls ON plus Test writes ON (off at every app start), a second t
 
 ## Next visit: road watch, trail log, hot-day air dump (2026-12-18 build)
 
+Ambient light (2026-12-19, Comfort › Cabin): Ambient pill on/off; Brightness −/+ (1..10); seven colour swatches.
+- Note whether on/off and brightness change the light, and whether the header says CAR CONFIRMED.
+- Colours: this car reports one fixed colour, so a swatch will likely say NOT CONFIRMED and the light stay red. Say if any colour does change.
+
 Decoded car messages in use (2026-12-18; check each against reality):
 - Drive › Performance › PEDALS card: BRAKE bar fills when you press the brake; PEDAL % follows the accelerator (0 at rest, ~100 floored); TORQUE ≈Nm rises with throttle, near 0 idling (scale is an estimate: note the figure at full throttle).
 - Handbrake: drive off with it on (slowly, > 8 km/h) -> red "Handbrake is on" in the header + one beep.

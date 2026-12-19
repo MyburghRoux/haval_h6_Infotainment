@@ -20,6 +20,9 @@ final class CabinPage extends Page {
     private final RectF allOpen = new RectF(), allClose = new RectF(), ctlBtn = new RectF();
     private final RectF hudPill = new RectF(), wpcPill = new RectF(), ambPill = new RectF(), dynPill = new RectF();
     private final RectF hMinus = new RectF(), hPlus = new RectF(), bMinus = new RectF(), bPlus = new RectF();
+    private final RectF aMinus = new RectF(), aPlus = new RectF();
+    private final RectF[] swatch = new RectF[Car.AMB_VALUES.length];
+    { for (int i = 0; i < swatch.length; i++) swatch[i] = new RectF(); }
     static final String[] ROOF_LABELS = {"Tilt", "Open", "Close", "Stop"};
     static final int[] ROOF_VALUES = {Car.ROOF_TILT, Car.ROOF_OPEN, Car.ROOF_CLOSE, Car.ROOF_STOP};
     static final String[] SHADE_LABELS = {"Open", "Close", "Stop"};
@@ -64,6 +67,9 @@ final class CabinPage extends Page {
         if (dynPill.contains(x, y)) { flip(k, "Dynamic ambient light", Car.F_AMB_DYN, car.ambDyn); return true; }
         if (hMinus.contains(x, y) || hPlus.contains(x, y)) { step(k, "HUD height", Car.F_HUD_HEIGHT, car.hudHeight, hPlus.contains(x, y)); return true; }
         if (bMinus.contains(x, y) || bPlus.contains(x, y)) { step(k, "HUD brightness", Car.F_HUD_BRIGHT, car.hudBright, bPlus.contains(x, y)); return true; }
+        if (aMinus.contains(x, y) || aPlus.contains(x, y)) { step(k, "Ambient brightness", Car.F_AMB_BRIGHT, car.ambBright, aPlus.contains(x, y)); return true; }
+        for (int i = 0; i < swatch.length; i++)
+            if (swatch[i].contains(x, y)) { k.setting("Ambient colour " + Car.AMB_NAMES[i], Car.F_AMB_COLOR, Car.AMB_VALUES[i]); return true; }
         return false;
     }
 
@@ -143,18 +149,35 @@ final class CabinPage extends Page {
     private void comfort(Canvas c, Draw d, Car car, boolean ctl) {
         float x = 960, w = Pal.CX1 - 960;
         d.card(c, x, TOP, w, BOT - TOP, "COMFORT", null, 0);
-        float pw = (w - 48 - 12) / 2;
-        pill(c, d, x + 24, TOP + 60, pw, "HUD", car.hudFitted ? car.hud : null, car.hudFitted, hudPill);
-        pill(c, d, x + 36 + pw, TOP + 60, pw, "Phone charger", car.wpcFitted ? car.wpc : null, car.wpcFitted, wpcPill);
-        ambPill.setEmpty(); dynPill.setEmpty();   // ambient light taken off (this car's is a fixed red)
+        float pw = (w - 48 - 24) / 3;
+        pill(c, d, x + 24, TOP + 56, pw, "HUD", car.hudFitted ? car.hud : null, car.hudFitted, hudPill);
+        pill(c, d, x + 36 + pw, TOP + 56, pw, "Phone charger", car.wpcFitted ? car.wpc : null, car.wpcFitted, wpcPill);
+        // ambient light back (driver's yes, 2026-12-19), with brightness and the car's seven named colours
+        pill(c, d, x + 48 + 2 * pw, TOP + 56, pw, "Ambient", car.ambStaticFitted ? car.ambStatic : null, car.ambStaticFitted, ambPill);
+        dynPill.setEmpty();
         // the head-up display's two settings, styled like Settings' steppers (2026-12-18)
-        d.text(c, x + 24, TOP + 176, "HEAD-UP DISPLAY", 14, Pal.DIM, Draw.MED, Draw.L, 2.5f);
-        if (!car.hudFitted) d.text(c, x + w - 24, TOP + 176, "not fitted", 14, Pal.FAINT, Draw.MED, Draw.R);
-        stepper(c, d, x + 24, TOP + 236, w - 48, "Height", car.hudFitted ? car.hudHeight : null, ctl && car.hudFitted, hMinus, hPlus);
-        d.line(c, x + 24, TOP + 280, x + w - 24, TOP + 280, Pal.EDGE, 1);
-        stepper(c, d, x + 24, TOP + 324, w - 48, "Brightness", car.hudFitted ? car.hudBright : null, ctl && car.hudFitted, bMinus, bPlus);
-        d.wrap(c, x + 24, TOP + 400, w - 48, "Height moves the picture up or down to suit your seat. The phone charger is the pad under the centre console.", 15, Pal.DIM, Draw.MED, 22);
-        if (!ctl) d.textFit(c, x + w / 2, BOT - 40, "Controls are switched off on Data > Test bench", 16, w - 40, Pal.DIM, Draw.MED, Draw.C);
+        d.text(c, x + 24, TOP + 156, "HEAD-UP DISPLAY", 14, Pal.DIM, Draw.MED, Draw.L, 2.5f);
+        if (!car.hudFitted) d.text(c, x + w - 24, TOP + 156, "not fitted", 14, Pal.FAINT, Draw.MED, Draw.R);
+        stepper(c, d, x + 24, TOP + 198, w - 48, "Height", car.hudFitted ? car.hudHeight : null, ctl && car.hudFitted, hMinus, hPlus);
+        d.line(c, x + 24, TOP + 234, x + w - 24, TOP + 234, Pal.EDGE, 1);
+        stepper(c, d, x + 24, TOP + 270, w - 48, "Brightness", car.hudFitted ? car.hudBright : null, ctl && car.hudFitted, bMinus, bPlus);
+        // ambient light
+        d.text(c, x + 24, TOP + 336, "AMBIENT LIGHT", 14, Pal.DIM, Draw.MED, Draw.L, 2.5f);
+        d.text(c, x + w - 24, TOP + 336, "one fixed colour on this car", 14, Pal.FAINT, Draw.MED, Draw.R);
+        stepper(c, d, x + 24, TOP + 378, w - 48, "Brightness", car.ambBright, ctl, aMinus, aPlus);
+        int n = Car.AMB_VALUES.length;
+        float sw = 48, gap = (w - 48 - n * sw) / (n - 1), sy = TOP + 424;
+        Integer cur = car.ambColor;
+        for (int i = 0; i < n; i++) {
+            float sx = x + 24 + i * (sw + gap), cx = sx + sw / 2;
+            boolean on = cur != null && cur == Car.AMB_VALUES[i];
+            if (on) d.ring(c, cx, sy + sw / 2, sw / 2 + 5, Pal.AMB, 2.5f);
+            d.circle(c, cx, sy + sw / 2, sw / 2, Car.AMB_RGB[i]);
+            d.ring(c, cx, sy + sw / 2, sw / 2, Pal.EDGE, 1);
+            d.text(c, cx, sy + sw + 22, Car.AMB_NAMES[i], 13, on ? Pal.TEXT : Pal.DIM, Draw.MED, Draw.C);
+            if (ctl) swatch[i].set(sx - gap / 2, sy - 6, sx + sw + gap / 2, sy + sw + 30); else swatch[i].setEmpty();
+        }
+        if (!ctl) d.textFit(c, x + w / 2, BOT - 14, "Controls are switched off on Data > Test bench", 16, w - 40, Pal.DIM, Draw.MED, Draw.C);
         ctlBtn.setEmpty();   // no Controls on/off button any more (Data > Test bench still has the switch)
     }
 
