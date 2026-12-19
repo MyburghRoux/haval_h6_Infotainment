@@ -131,7 +131,12 @@ final class RoadWatch {
         secAt = now;
         double r, p;
         synchronized (this) { r = n > 0 ? Math.sqrt(sumSq / n) : Double.NaN; p = n > 0 ? peak : Double.NaN; sumSq = 0; n = 0; peak = 0; }
-        if (Double.isNaN(r)) return;
+        if (Double.isNaN(r)) {
+            // no motion-sensor readings this second: the car's own warnings still have to show (and clear)
+            boolean was = alertUrgent;
+            if (!carAlert(c, now) && was) { alert = null; alertTapSwitches = false; }
+            return;
+        }
         double before = avgRms();   // the road just before this second
         rmsHist[rmsAt++ % rmsHist.length] = r; rmsN++;
         rms = avgRms(); lastPeak = p;
@@ -189,7 +194,7 @@ final class RoadWatch {
     /** The header shows the alert in red (handbrake, hot brakes). */
     volatile boolean alertUrgent;
     private long hbSince;
-    private boolean hbWarned, hotWarned;
+    private boolean hbWarned, hotWarned, hotHidden;
 
     /** The warnings that outrank the rest; true when one is showing. */
     private boolean carAlert(Car c, long now) {
@@ -202,13 +207,13 @@ final class RoadWatch {
             return true;
         }
         double t = c.brakeC;
-        if (!Double.isNaN(t) && t >= Car.BRAKES_HOT_C) {
+        if (!Double.isNaN(t) && t >= Car.BRAKES_HOT_C && !hotHidden) {
             if (!hotWarned) { hotWarned = true; if (soundOn()) beep(); Log.i(Pal.TAG, "road: brakes hot, about " + Math.round(t) + " C"); }
             alert = (t >= Car.BRAKES_VERY_HOT_C ? "Brakes very hot" : "Brakes hot") + " ≈" + Math.round(t / 10) * 10 + " °C · shift down, let the engine brake";
             alertTapSwitches = false; alertUrgent = true;
             return true;
         }
-        if (Double.isNaN(t) || t < Car.BRAKES_HOT_C - 50) hotWarned = false;
+        if (Double.isNaN(t) || t < Car.BRAKES_HOT_C - 50) hotWarned = hotHidden = false;
         alertUrgent = false;
         return false;
     }
@@ -272,6 +277,8 @@ final class RoadWatch {
 
     /** The header banner was tapped. */
     void alertTapped(Car c) {
+        // hot brakes: a tap hides it until they've cooled (the handbrake warning comes back while it's on)
+        if (alertUrgent && alert != null && alert.startsWith("Brakes")) { hotHidden = true; alert = null; alertUrgent = false; return; }
         if (alertTapSwitches) c.controls.setting("Drive mode OFFROAD", Car.F_DRIVE_MODE, 10);
         adviceHiddenUntil = System.currentTimeMillis() + 10 * 60000;
         alert = null; alertTapSwitches = false;
@@ -390,7 +397,14 @@ final class RoadWatch {
             }
             e.file = f.getName();
         } catch (Throwable t) { Log.w(Pal.TAG, "road: event file " + t); }
-        synchronized (events) { events.add(0, e); while (events.size() > KEEP_EVENTS) events.remove(events.size() - 1); }
+        synchronized (events) {
+            events.add(0, e);
+            // the snapshot files of dropped events go too, so the folder doesn't grow forever
+            while (events.size() > KEEP_EVENTS) {
+                Event old = events.remove(events.size() - 1);
+                if (old.file != null && !old.file.isEmpty()) new File(new File(baseDir(), "events"), old.file).delete();
+            }
+        }
         saveEvents();
     }
 

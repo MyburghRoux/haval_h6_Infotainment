@@ -955,8 +955,9 @@ final class Car {
         int pr = e2 != null && e2.length >= 2 && e2[0] == 1 ? e2[1] & 0xFF : 255;
         pedalPct = pr == 255 ? Double.NaN : Math.min(100, pr / 2.54);
         if (e4 != null && e4.length >= 5 && e4[0] == 1) {
-            torqueReqNm = (((e4[1] & 0xFF) | (e4[2] & 0xFF) << 8) - TQ_ZERO) * TQ_NM;
-            torqueNm = (((e4[3] & 0xFF) | (e4[4] & 0xFF) << 8) - TQ_ZERO) * TQ_NM;
+            // outside -200..600 Nm is a signal-invalid pattern (e.g. 0xFFFF), not torque
+            torqueReqNm = sane((((e4[1] & 0xFF) | (e4[2] & 0xFF) << 8) - TQ_ZERO) * TQ_NM, -200, 600);
+            torqueNm = sane((((e4[3] & 0xFF) | (e4[4] & 0xFF) << 8) - TQ_ZERO) * TQ_NM, -200, 600);
         } else torqueNm = torqueReqNm = Double.NaN;
         handbrake = ep != null && ep.length >= 1 && (ep[0] & 0xFF) <= 2 ? ep[0] : -1;
         brakeHeatStep(now);
