@@ -83,10 +83,11 @@ final class TrailPage extends Page {
     }
 
     static float pill(Canvas c, Draw d, float x, float y, float w, float h, String label, boolean lit, RectF out) {
-        d.rect(c, x, y, w, h, h / 2, lit ? Pal.AMB_FILL : Pal.CARD);
-        d.rectS(c, x, y, w, h, h / 2, 0, lit ? Pal.AMB : Pal.CARD, lit ? 1.5f : 1f);
-        d.text(c, x + w / 2, y + h / 2 + 7, label, 18, lit ? Pal.TEXT : Pal.SILVER, Draw.MED, Draw.C);
-        if (out != null) out.set(x, y, x + w, y + h);
+        // unselected ones are filled too, so every choice looks tappable (docs/UX.md)
+        d.rect(c, x, y, w, h, h / 2, lit ? Pal.AMB_FILL : Pal.CARD2);
+        if (lit) d.rectS(c, x, y, w, h, h / 2, 0, Pal.AMB, 1.5f);
+        d.textFit(c, x + w / 2, y + h / 2 + 8, label, 20, w - 12, Pal.TEXT, Draw.MED, Draw.C);
+        if (out != null) out.set(x - 4, y - 4, x + w + 4, y + h + 4);
         return w;
     }
 
@@ -95,8 +96,9 @@ final class TrailPage extends Page {
         d.rect(c, x, y, w, h, h / 2, lit ? Pal.AMB_FILL : Pal.CARD2);
         if (lit) d.rectS(c, x, y, w, h, h / 2, 0, Pal.AMB, 1.5f);
         d.pressed(c, x, y, w, h, h / 2);
-        d.text(c, x + w / 2, y + h / 2 + 7, label, 18, Pal.TEXT, Draw.MED, Draw.C);
-        if (out != null) out.set(x, y, x + w, y + h);
+        float ts = Math.min(22, Math.max(18, h * 0.36f));   // 22 px on a 64 px button (docs/UX.md)
+        d.textFit(c, x + w / 2, y + h / 2 + ts * 0.36f, label, ts, w - 20, Pal.TEXT, Draw.MED, Draw.C);
+        if (out != null) out.set(x - 4, y - 4, x + w + 4, y + h + 4);   // a little slop, never into a neighbour 12 px away
     }
 
     private void airDown(Canvas c, Draw d, float x, float y, float w, float h) {
@@ -109,12 +111,12 @@ final class TrailPage extends Page {
         for (int i = 0; i < 4; i++) {
             String lab = OffRoadPage.PRESETS[i] + String.format(Locale.US, " %.1f", tg[i]);
             float pw = d.width(lab, 18, Draw.MED) + 40;
-            pill(c, d, px, y + 52, pw, 44, lab, i == pr, presetR[i]);
+            pill(c, d, px, y + 54, pw, 52, lab, i == pr, presetR[i]);
             px += pw + 8;
         }
         String[] k = {"FL", "FR", "RL", "RR"};
         double[] spin = car.wheelSpin();
-        float tw = (w - 48 - 3 * 10) / 4, ty = y + 112, th = h - 112 - 18;
+        float tw = (w - 48 - 3 * 10) / 4, ty = y + 120, th = h - 120 - 16;
         for (int i = 0; i < 4; i++) {
             float tx = x + 24 + i * (tw + 10);
             double v = car.tyreBar[i];
@@ -250,7 +252,7 @@ final class TrailPage extends Page {
                 {"Steering", steerText(car.steerDeg), ""}};
         for (int i = 0; i < 4; i++) {
             float cx = grid ? x + 24 + (i % 2) * (w - 48) / 2 : x + 24;
-            float cy = grid ? y + 64 + (i / 2) * 74 : y + 84 + i * 86;
+            float cy = grid ? y + 76 + (i / 2) * 70 : y + 88 + i * 86;
             d.text(c, cx, cy, rows[i][0], 18, Pal.SILVER, Draw.MED, Draw.L);
             boolean none = Draw.DASH.equals(rows[i][1]);
             float vw = d.text(c, cx, cy + 38, rows[i][1], 38, none ? Pal.FAINT : Pal.TEXT, Draw.COND, Draw.L);
@@ -259,7 +261,7 @@ final class TrailPage extends Page {
         }
         if (grid && cam != null) {
             String note = cam.note();
-            flatButton(c, d, x + 24, y + h - 60, w - 48, 44, note.isEmpty() ? "Side cameras (left / right)" : "Side cameras · " + note, false, camBtn);
+            flatButton(c, d, x + 24, y + h - 64, w - 48, 52, note.isEmpty() ? "Side cameras (left / right)" : "Side cameras · " + note, false, camBtn);
         }
     }
 

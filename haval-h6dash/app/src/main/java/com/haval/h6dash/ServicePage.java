@@ -49,7 +49,7 @@ final class ServicePage extends Page {
     private void tyres(Canvas c, Draw d, float x, float y, float w, float h) {
         d.card(c, x, y, w, h, "TYRES", "pressure and temperature, from the car's sensors", 0);
         String[] names = {"FRONT LEFT", "FRONT RIGHT", "REAR LEFT", "REAR RIGHT"};
-        float tw = (w - 48 - 16) / 2, th = (h - 96 - 16) / 2;
+        float tw = (w - 48 - 16) / 2, th = (h - 112 - 16) / 2;   // room for the hint line under the tiles
         for (int i = 0; i < 4; i++) {
             float tx = x + 24 + (i % 2) * (tw + 16), ty = y + 64 + (i / 2) * (th + 16);
             double bar = car.tyreBar[i], t = car.tyreC[i];

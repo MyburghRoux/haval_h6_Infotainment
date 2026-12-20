@@ -398,8 +398,30 @@ final class Car {
         headFuelL = fuelLitres(le(f, 4));
         if (!Double.isNaN(headFuelL) && !prefs.getBoolean(K_FUEL_LITRES, false)) prefs.edit().putBoolean(K_FUEL_LITRES, true).apply();
         long s = le(sv, 4), d = le(od, 4);
-        serviceKm = s < 0 || s > 100000 ? null : Integer.valueOf((int) s);
         overdueKm = d <= 0 || d > 100000 ? null : Integer.valueOf((int) d);
+        serviceKm = serviceFrom(s, overdueKm != null, odoKm);
+    }
+
+    static final String K_SVC_KM = "svc.km", K_SVC_ODO = "svc.odo";
+
+    /**
+     * The car sends its service countdown now and then (an on-change value): until it does after a start,
+     * reading it gives 0 (driver, 2026-12-20: "km to service shows 0 now"). So the last real reading is kept
+     * with the odometer at the time, and a 0 without "overdue" counts down from that instead.
+     */
+    Integer serviceFrom(long s, boolean overdue, double odo) {
+        if (s < 0 || s > 100000) return null;
+        if (s > 0) {
+            if (!Double.isNaN(odo) && (prefs.getInt(K_SVC_KM, -1) != (int) s))
+                prefs.edit().putInt(K_SVC_KM, (int) s).putFloat(K_SVC_ODO, (float) odo).apply();
+            return (int) s;
+        }
+        if (overdue) return 0;
+        int km = prefs.getInt(K_SVC_KM, -1);
+        float at = prefs.getFloat(K_SVC_ODO, Float.NaN);
+        if (km <= 0 || Float.isNaN(at) || Double.isNaN(odo)) return null;   // nothing known yet: "not reported"
+        long left = Math.round(km - Math.max(0, odo - at));
+        return left > 0 ? Integer.valueOf((int) left) : 0;
     }
     static double fuelLitres(long raw) { return raw == Long.MIN_VALUE || raw <= 0 ? Double.NaN : sane(raw * 1e-6, 0.5, 200); }
 
@@ -722,14 +744,19 @@ final class Car {
      * the dial up. While the loop is busy for more than 400 ms, this reads just those two and redraws.
      */
     private void fast(int g) {
+        // Every 100 ms, always (driver, 2026-12-20: speed and rpm "laggy"); a redraw only when one moved.
         while (running && g == gen) {
-            try { Thread.sleep(250); } catch (InterruptedException e) { return; }
-            long ts = tickStart;
-            if (ts > 0 && System.currentTimeMillis() - ts > 400) {
-                try { readSpeedRpm(); } catch (Throwable t) { L.w("fast: " + t); }
-                notifyUi();
-            }
+            try { Thread.sleep(100); } catch (InterruptedException e) { return; }
+            if (quiet || demo) continue;
+            double s0 = speedKmh, r0 = rpm;
+            try { readSpeedRpm(); } catch (Throwable t) { L.w("fast: " + t); continue; }
+            if (moved(s0, speedKmh, 0.5) || moved(r0, rpm, 10)) notifyUi();
         }
+    }
+
+    private static boolean moved(double a, double b, double by) {
+        if (Double.isNaN(a) || Double.isNaN(b)) return Double.isNaN(a) != Double.isNaN(b);
+        return Math.abs(a - b) >= by;
     }
 
     private void readTick() {

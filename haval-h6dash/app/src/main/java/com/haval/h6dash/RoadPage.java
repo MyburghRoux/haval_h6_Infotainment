@@ -40,25 +40,24 @@ final class RoadPage extends Page {
     private void potholes(Canvas c, Draw d, float x, float y, float w, float h) {
         RoadWatch rw = RoadWatch.get(ctx);
         int n, most = 0; synchronized (rw.potholes) { n = rw.potholes.size(); for (RoadWatch.Pothole q : rw.potholes) most = Math.max(most, q.hits); }
-        d.card(c, x, y, w, h, "POTHOLE MEMORY", "warns you on the way to a known one", 0);
+        d.card(c, x, y, w, h, "POTHOLE MEMORY", null, 0);
         float bw = d.text(c, x + 24, y + 124, String.valueOf(n), 64, Pal.TEXT, Draw.COND, Draw.L);
         d.text(c, x + 24 + bw + 12, y + 124, n == 1 ? "pothole saved" : "potholes saved" + (most > 1 ? " · worst hit " + most + " times" : ""), 19, Pal.SILVER, Draw.MED, Draw.L);
         double ah = rw.aheadM;
         if (!Double.isNaN(ah)) d.text(c, x + 24, y + 168, "One ahead: " + Math.round(ah) + " m", 22, Pal.AMB2, Draw.MED, Draw.L);
-        d.text(c, x + 24, y + 222, "Warn me ahead", 19, Pal.TEXT, Draw.MED, Draw.L);
-        SettingsPage.toggle(c, d, x + w - 24, y + 216, rw.warnOn(), warnSw);
-        d.text(c, x + 24, y + 270, "Beep", 19, Pal.TEXT, Draw.MED, Draw.L);
-        SettingsPage.toggle(c, d, x + w - 24, y + 264, rw.soundOn(), soundSw);
-        d.wrap(c, x + 24, y + 320, w - 48, "A sharp jolt on an otherwise smooth road is saved with the spot and the direction you were driving. "
-                + "On the way to it, about " + Math.round(RoadWatch.WARN_AHEAD_M) + " m before, the header says \"Pothole ahead\". Passed three times without a jolt, it's forgotten (fixed).",
-                16, Pal.SILVER, Draw.MED, 23);
+        d.text(c, x + 24, y + 216, "Warn me ahead", 22, Pal.TEXT, Draw.MED, Draw.L);
+        SettingsPage.toggle(c, d, x + w - 24, y + 208, rw.warnOn(), warnSw);
+        d.text(c, x + 24, y + 280, "Beep", 22, Pal.TEXT, Draw.MED, Draw.L);
+        SettingsPage.toggle(c, d, x + w - 24, y + 272, rw.soundOn(), soundSw);
+        // one line of explanation (docs/UX.md)
+        d.textFit(c, x + 24, y + 330, "Warns " + Math.round(RoadWatch.WARN_AHEAD_M) + " m before a jolt you hit before.", 18, w - 48, Pal.SILVER, Draw.MED, Draw.L);
         boolean armed = System.currentTimeMillis() - clearArmed < 4000;
-        TrailPage.flatButton(c, d, x + 24, y + h - 66, w - 48, 46, armed ? "Tap again to forget them all" : "Forget all potholes", armed, clearBtn);
+        TrailPage.flatButton(c, d, x + 24, y + h - 78, w - 48, 62, armed ? "Tap again to forget them all" : "Forget all potholes", armed, clearBtn);
     }
 
     private void snapshots(Canvas c, Draw d, float x, float y, float w, float h) {
         RoadWatch rw = RoadWatch.get(ctx);
-        d.card(c, x, y, w, h, "HARD BRAKE & JOLT SNAPSHOTS", "30 s before, 10 s after", 0);
+        d.card(c, x, y, w, h, "HARD BRAKE & JOLT SNAPSHOTS", null, 0);
         SimpleDateFormat f = new SimpleDateFormat("EEE d MMM  HH:mm", Locale.US);
         List<RoadWatch.Event> evs = car.demo ? demoEvents() : rw.events;
         float[] col = {x + 24, x + 250, x + 470, x + 640, x + 800};
@@ -79,8 +78,8 @@ final class RoadPage extends Page {
         }
         if (k == 0) d.wrap(c, x + 24, y + 124, w - 48, "None yet. A hard brake (over " + RoadWatch.HARD_BRAKE_G + " g) or a big jolt saves what the car did in the 30 s before and 10 s after: speed, g, steering, revs, gear, drive mode and place.",
                 17, Pal.SILVER, Draw.MED, 24);
-        d.textFit(c, x + 24, y + h - 22, "Saved as CSV files in events/ (tools/car.sh pull copies them). This unit's 360 cameras can't be photographed, so the snapshot is the car's data.",
-                14, w - 48, Pal.DIM, Draw.MED, Draw.L);
+        d.textFit(c, x + 24, y + h - 22, "Each one keeps 30 s before and 10 s after: speed, g, steering, revs, gear and place.",
+                16, w - 48, Pal.DIM, Draw.MED, Draw.L);
     }
 
     // demo mode: what the snapshot list looks like in use

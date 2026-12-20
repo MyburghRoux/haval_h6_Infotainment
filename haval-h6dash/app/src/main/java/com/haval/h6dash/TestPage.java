@@ -152,7 +152,7 @@ final class TestPage extends Page {
         EditText search = new EditText(ctx);
         search.setHint("Search: name, group or number");
         search.setSingleLine(true);
-        search.setTextSize(android.util.TypedValue.COMPLEX_UNIT_PX, ui.px(17));
+        search.setTextSize(android.util.TypedValue.COMPLEX_UNIT_PX, ui.px(Draw.legible(17)));
         search.setTextColor(Pal.TEXT);
         search.setHintTextColor(Pal.FAINT);
         search.setBackground(ui.box(Pal.CARD2, Pal.EDGE, 14, 1));

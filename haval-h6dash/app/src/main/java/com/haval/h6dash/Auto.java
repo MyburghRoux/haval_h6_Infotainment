@@ -16,10 +16,20 @@ final class Auto {
     private Auto() {}
 
     static final String K_MODE = "auto.mode", K_MODE_SAVED = "auto.mode.saved";
+    /**
+     * Drive mode at start (driver, 2026-12-20: "remember" didn't hold; "set it between eco and normal at start of
+     * car, and always change it to it"): Off, Normal or Eco, set at every start, parked. The car can put its own
+     * mode back a few seconds into the start, so it is set again (up to MODE_TRIES times) until the car has
+     * held it for MODE_HOLD_MS.
+     */
+    static final String K_START_MODE = "auto.startMode";
+    static final int[] START_MODES = {-1, 0, 6};   // off, Normal, Eco (Car.MODES)
+    static final int MODE_TRIES = 4;
+    static long modeHoldMs = 20000, modeRetryMs = 6000;   // shorter in tests
     /** Hot-day air dump (driver's yes, 2026-12-18): sunroof tilted for a minute at a hot start, then closed. */
     static final String K_HOT = "auto.hot";
     // Close all when leaving (driver, 2026-12-19: "add a automatic close all when i leave the car"): engine off
-    // with a window or the sunroof open -> a short countdown in the header (tap to keep them open), then Close
+    // with a window, the sunroof or (2026-12-20) the sunshade open -> a short countdown in the header (tap to keep them open), then Close
     // all; locking the car while the screen is still on closes them straight away.
     static final String K_LEAVE = "auto.leave";
     static final long LEAVE_MS = 3000;
@@ -32,6 +42,7 @@ final class Auto {
 
     static boolean anyOpen(Car c) {
         if (c.winFitted) for (Integer p : c.winPos) if (p != null && p != Car.POS_UP) return true;
+        if (c.shadeFitted && c.shade != null && !"Closed".equals(Car.roofText(c.shade, true))) return true;
         return c.roofFitted && c.roof != null && !"Closed".equals(Car.roofText(c.roof, false));
     }
 
@@ -62,16 +73,19 @@ final class Auto {
     /** How long after the start to wait for the drive mode / outside temperature before giving up on this drive. */
     static final long WAIT_MS = 90000;
     /** Shorter in tests. */
-    static long saveAfterMs = 15000;
 
     private static boolean cycleOn, modeDone, heatDone;
-    private static long onAt, modeDoneAt;
+    private static long onAt, modeHeldAt, modeSentAt;
+    private static int modeTries;
     /** Last thing done, for the settings card. */
     static volatile String last = "";
 
-    static boolean modeOn(SharedPreferences p) { return p.getBoolean(K_MODE, false); }
+    /** The mode set at each start (-1: off). Was "remember": on carries over as Normal. */
+    static int startMode(SharedPreferences p) {
+        int m = p.getInt(K_START_MODE, p.getBoolean(K_MODE, false) ? 0 : -1);
+        return m == 0 || m == 6 ? m : -1;
+    }
     static boolean heatOn(SharedPreferences p) { return p.getBoolean(K_HEAT, false); }
-    static int savedMode(SharedPreferences p) { return p.getInt(K_MODE_SAVED, -1); }
     static int below(SharedPreferences p) { return p.getInt(K_HEAT_BELOW, HEAT_BELOW_DEF); }
     static int seatLevel(SharedPreferences p) { return p.getInt(K_HEAT_SEAT, HEAT_SEAT_DEF); }
 
@@ -136,7 +150,7 @@ final class Auto {
             cycleOn = false; modeDone = heatDone = hotDone = false; return;
         }
         if (!cycleOn) {
-            cycleOn = true; onAt = now; modeDoneAt = 0;
+            cycleOn = true; onAt = now; modeHeldAt = modeSentAt = 0; modeTries = 0;
             boolean moving = !Double.isNaN(c.speedKmh) && c.speedKmh > 3;
             long alive = p.getLong(K_ALIVE, 0);
             continuing = moving || (alive > 0 && now - alive < CONTINUE_MS);
@@ -154,7 +168,6 @@ final class Auto {
             // Opened mid-drive, or the app restarted during this drive: leave this drive as it is.
             modeDone = heatDone = continuing;
             hotDone = continuing || !away;
-            if (continuing) modeDoneAt = now;
             L.i("auto: engine on" + (moving ? " (already moving: nothing this drive)" : continuing ? " (app restarted during this drive: nothing again)" : ""));
         }
         ParkState.save(c, now, false);
@@ -220,24 +233,31 @@ final class Auto {
     }
 
     private static void mode(Car c, SharedPreferences p, long now) {
-        if (!modeOn(p)) { modeDone = true; if (modeDoneAt == 0) modeDoneAt = now; return; }
+        if (modeDone) return;
+        int want = startMode(p);
+        if (want < 0) { modeDone = true; return; }
         int cur = c.driveMode;
-        if (!modeDone) {
-            if (cur < 0 && now - onAt < WAIT_MS) return;
-            modeDone = true; modeDoneAt = now;
-            int want = savedMode(p);
-            if (cur >= 0 && validMode(want) && cur != want) {
-                if (!c.controls.parked()) { last = "Drive mode not restored: already moving"; return; }
-                last = "Drive mode back to " + c.modeName(want);
-                c.controls.auto("Remembered drive mode " + c.modeName(want), Car.F_DRIVE_MODE, want);
+        if (cur < 0) {
+            if (now - onAt > WAIT_MS) { modeDone = true; last = "Drive mode: the car didn't report it"; }
+            return;
+        }
+        if (cur == want) {
+            // held long enough: the car won't put its own back now
+            if (modeHeldAt == 0) modeHeldAt = now;
+            else if (now - modeHeldAt >= modeHoldMs) {
+                modeDone = true;
+                if (modeTries > 0) last = "Drive mode set to " + c.modeName(want);
+                L.i("auto: drive mode " + c.modeName(want) + " held");
             }
             return;
         }
-        // After the restore has had time to show, keep whatever the driver picks.
-        if (now - modeDoneAt > saveAfterMs && validMode(cur) && cur != savedMode(p)) {
-            p.edit().putInt(K_MODE_SAVED, cur).apply();
-            L.i("auto: drive mode " + cur + " remembered");
-        }
+        modeHeldAt = 0;
+        if (modeSentAt != 0 && now - modeSentAt < modeRetryMs) return;   // give the car time to answer
+        if (modeTries >= MODE_TRIES) { modeDone = true; last = "Drive mode: the car kept " + c.modeName(cur); return; }
+        if (!c.controls.parked()) { modeDone = true; last = "Drive mode not set: already moving"; return; }
+        modeTries++; modeSentAt = now;
+        last = "Drive mode set to " + c.modeName(want);
+        c.controls.auto("Drive mode at start: " + c.modeName(want) + (modeTries > 1 ? " (again)" : ""), Car.F_DRIVE_MODE, want);
     }
 
     private static void heat(Car c, SharedPreferences p, long now) {
@@ -265,5 +285,5 @@ final class Auto {
     static synchronized void release(Car c) { if (owner == c) owner = null; }
 
     static synchronized void reset() {
-        ClimateAuto.reset(); cycleOn = modeDone = heatDone = hotDone = false; hotOpenedAt = 0; hotRoofPrev = hotRoofSettled = null; onAt = modeDoneAt = 0; last = ""; }
+        ClimateAuto.reset(); cycleOn = modeDone = heatDone = hotDone = false; hotOpenedAt = 0; hotRoofPrev = hotRoofSettled = null; onAt = modeHeldAt = modeSentAt = 0; modeTries = 0; last = ""; }
 }

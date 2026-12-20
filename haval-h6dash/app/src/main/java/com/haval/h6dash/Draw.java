@@ -106,8 +106,11 @@ final class Draw {
 
     /** A plain number ("412", "-3", "14.1", "2.31") a big figure shows, so it can glide; null otherwise. */
     private static final java.util.regex.Pattern NUM = java.util.regex.Pattern.compile("-?\\d{1,6}(\\.\\d{1,2})?");
+    /** Set around a draw that must show the reading as it is (speed, rpm): no glide (driver, 2026-12-20). */
+    boolean snap;
+
     private String glideNumber(String s, float x, float y, float size) {
-        if (!animate || size < 40 || s.length() > 9 || !NUM.matcher(s).matches()) return s;
+        if (!animate || snap || size < 40 || s.length() > 9 || !NUM.matcher(s).matches()) return s;
         int dot = s.indexOf('.');
         int dec = dot < 0 ? 0 : s.length() - dot - 1;
         float v = Float.parseFloat(s);
@@ -203,6 +206,11 @@ final class Draw {
     }
 
     float text(Canvas c, float x, float y, String s, float size, int col, Typeface tf, int align, float ls) {
+        return exact(c, x, y, s, legible(size), col, tf, align, ls);
+    }
+
+    /** Draws at exactly this size (already on the type scale). */
+    private float exact(Canvas c, float x, float y, String s, float size, int col, Typeface tf, int align, float ls) {
         if (s == null) return 0;
         s = glideNumber(s, x, y, size);
         Paint p = tp(size, col, tf, ls);
@@ -212,7 +220,23 @@ final class Draw {
         return w;
     }
 
-    float width(String s, float size, Typeface tf) { return tp(size, 0, tf, 0).measureText(s); }
+    float width(String s, float size, Typeface tf) { return tp(legible(size), 0, tf, 0).measureText(s); }
+
+    /** Smallest text drawn anywhere (docs/UX.md): 16 px, about 2.4 mm on this screen. */
+    static final float MIN_TEXT = 16;
+    /**
+     * The type scale (docs/UX.md, 2026-12-20). Pages were drawn with captions of 12 to 15 px and body
+     * text of 16 to 19; on this 12.3" screen at arm's length that's too small to read at a glance.
+     * Each small size moves up a step here, so every page follows the scale without 400 edits:
+     * up to 15 → 17 (secondary), 16 to 17 → 19, 18 to 20 → 22 (body). 21 and up are drawn as asked.
+     */
+    static float legible(float size) {
+        if (size < 5) return size;            // not a text size (a stroke, a gap)
+        if (size < 16) return 17;
+        if (size < 18) return 19;
+        if (size <= 20) return 22;
+        return size;
+    }
 
     /** Text wrapped to width w, left-aligned, first baseline at y; returns the y after the last line. */
     float textWrap(Canvas c, float x, float y, float w, String s, float size, int color, Typeface tf) {
@@ -259,26 +283,71 @@ final class Draw {
         return true;
     }
 
+    /** Text shrunk to fit maxW, never below MIN_TEXT: past that the end is cut off with "…". */
     float textFit(Canvas c, float x, float y, String s, float size, float maxW, int col, Typeface tf, int align) {
-        float w = width(s, size, tf);
-        if (w > maxW && w > 0) size = size * maxW / w;
-        return text(c, x, y, s, size, col, tf, align);
+        if (s == null) return 0;
+        float f = legible(size), w = tp(f, 0, tf, 0).measureText(s);
+        if (w > maxW && w > 0 && maxW > 0) {
+            f = Math.max(MIN_TEXT, f * maxW / w);
+            if (tp(f, 0, tf, 0).measureText(s) > maxW + 1) {   // + 1: scaled to fit, it can measure a hair over
+                while (s.length() > 1 && tp(f, 0, tf, 0).measureText(s + "…") > maxW) s = s.substring(0, s.length() - 1);
+                s = s.trim() + "…";
+            }
+        }
+        return exact(c, x, y, s, f, col, tf, align, 0);
     }
 
     // ---------------------------------------------------------------- composite pieces
     void card(Canvas c, float x, float y, float w, float h, String title, String sub, int accent) {
         rect(c, x, y, w, h, 18, Pal.CARD);
         rectS(c, x, y, w, h, 18, 0, accent != 0 ? accent : Pal.EDGE, accent != 0 ? 1.5f : 1f);
-        if (title != null) text(c, x + 24, y + 38, title, 14, accent != 0 ? Pal.AMB2 : Pal.DIM, MED, L, 2.5f);
-        if (sub != null) text(c, x + w - 24, y + 38, sub, 14, Pal.DIM, MED, R);
+        // Fixed room for each (driver, 2026-12-20: "each header should have a predefined width to prevent
+        // overlap"): the title keeps up to 60 % of the line (all of it with no caption); the caption on the
+        // right gets what's left after a 24 px gap, shrinking or cut with "…" rather than running into it.
+        float inner = w - 48, f = legible(17), gap = 24;
+        float tw = title == null ? 0 : tp(f, 0, MED, 2.5f).measureText(title);
+        float sw = sub == null ? 0 : tp(f, 0, MED, 0).measureText(sub);
+        float tMax = sub == null ? inner : Math.max(inner * 0.6f, inner - sw - gap);
+        float tUsed = Math.min(tw, tMax);
+        if (title != null) exact(c, x + 24, y + 40, cut(title, f, 2.5f, tMax), f, accent != 0 ? Pal.AMB2 : Pal.DIM, MED, L, 2.5f);
+        titleY = y + 40; titleEnd = x + 24 + tUsed + (title == null ? 0 : gap);
+        if (sub != null) textFit(c, x + w - 24, y + 40, sub, 17, inner - tUsed - (title == null ? 0 : gap), Pal.DIM, MED, R);
+    }
+
+    /**
+     * Where the last card's title ends on its header line (titleY), so a caption drawn on the same line
+     * (DrivePage.caps) fits in after it.
+     */
+    float titleY = Float.NaN, titleEnd;
+
+    /** A card title drawn by the page itself (in red, say), after card(..., null, ...): recorded like card()'s. */
+    void cardTitle(Canvas c, float x, float y, String title, int col) {
+        float f = legible(17);
+        titleEnd = x + 24 + exact(c, x + 24, y + 40, title, f, col, MED, L, 2.5f) + 24;
+        titleY = y + 40;
+    }
+
+    /** Small spaced capitals, right-aligned at xr, cut to fit after the card's title on the same line. */
+    void caps(Canvas c, float xr, float y, String s, int col) {
+        float f = legible(16), maxW = Math.abs(y - titleY) < 12 ? xr - titleEnd : Float.MAX_VALUE;
+        if (maxW <= 0) return;
+        exact(c, xr, y, cut(s, f, 2f, maxW), f, col, MED, R, 2f);
+    }
+
+    /** s cut with "…" to fit maxW at this size and letter spacing. */
+    private String cut(String s, float size, float ls, float maxW) {
+        Paint p = tp(size, 0, MED, ls);
+        if (p.measureText(s) <= maxW) return s;
+        while (s.length() > 1 && p.measureText(s + "…") > maxW) s = s.substring(0, s.length() - 1);
+        return s.trim() + "…";
     }
 
     float chip(Canvas c, float x, float y, String label, int dot) {
-        float w = 44 + width(label, 15, MED);
-        rect(c, x, y, w, 36, 18, Pal.CARD);
-        rectS(c, x, y, w, 36, 18, 0, Pal.EDGE, 1);
-        circle(c, x + 18, y + 18, 4.5f, dot);
-        text(c, x + 30, y + 24, label, 15, Pal.TEXT, MED, L);
+        float w = 50 + width(label, 19, MED);   // 44 px tall, 19 px text (docs/UX.md)
+        rect(c, x, y, w, 44, 22, Pal.CARD);
+        rectS(c, x, y, w, 44, 22, 0, Pal.EDGE, 1);
+        circle(c, x + 20, y + 22, 6, dot);
+        text(c, x + 34, y + 29, label, 19, Pal.TEXT, MED, L);
         return w;
     }
 
@@ -296,8 +365,9 @@ final class Draw {
         if (primary) { rect(c, x, y, w, h, h / 2.6f, Pal.AMB_FILL); rectS(c, x, y, w, h, h / 2.6f, 0, Pal.AMB, 1.5f); }
         else { rect(c, x, y, w, h, h / 2.6f, Pal.CARD2); rectS(c, x, y, w, h, h / 2.6f, 0, Pal.EDGE, 1); }
         pressed(c, x, y, w, h, h / 2.6f);
-        text(c, x + w / 2, y + h / 2 + 7, label, 18, Pal.TEXT, MED, C);
-        if (out != null) out.set(x, y, x + w, y + h);
+        float ts = Math.min(22, Math.max(18, h * 0.36f));   // docs/UX.md: 22 px on a 64 px button
+        textFit(c, x + w / 2, y + h / 2 + ts * 0.36f, label, ts, w - 20, Pal.TEXT, MED, C);
+        if (out != null) out.set(x - 4, y - 4, x + w + 4, y + h + 4);
     }
 
     /**

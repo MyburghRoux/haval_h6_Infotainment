@@ -274,7 +274,10 @@ final class Controls {
         final String what = open ? "Open all" : "Close all";
         final java.util.List<int[]> steps = new java.util.ArrayList<int[]>();
         if (car.winFitted) for (int fn : Car.F_WIN) steps.add(new int[]{fn, open ? Car.WIN_OPEN : Car.WIN_CLOSE});
+        // the sunshade with them (2026-12-20): out of the way before the roof opens, closed after it shuts
+        if (open && car.shadeFitted) steps.add(new int[]{Car.F_SHADE, Car.ROOF_OPEN});
         if (car.roofFitted) steps.add(new int[]{Car.F_ROOF, open ? Car.ROOF_OPEN : Car.ROOF_CLOSE});
+        if (!open && car.shadeFitted) steps.add(new int[]{Car.F_SHADE, Car.ROOF_CLOSE});
         if (steps.isEmpty()) { report(what + ": no windows or roof reported by the car", -1); return; }
         for (int[] st : steps) if (!allowedSetting(st[0], st[1])) { refuse(what); return; }
         send(what, new Op() {
@@ -504,11 +507,12 @@ final class Controls {
         }, bodyMs, true);
     }
 
-    /** Close all when leaving (2026-12-19): the open windows and the sunroof, closing only, as an automation. */
+    /** Close all when leaving (2026-12-19): the open windows, the sunroof and (2026-12-20) the sunshade, closing only, as an automation. */
     void autoCloseAll(final String name) {
         final java.util.List<int[]> steps = new java.util.ArrayList<int[]>();
         if (car.winFitted) for (int i = 0; i < 4; i++) if (car.winPos[i] == null || car.winPos[i] != Car.POS_UP) steps.add(new int[]{Car.F_WIN[i], Car.WIN_CLOSE});
         if (car.roofFitted && car.roof != null && !"Closed".equals(Car.roofText(car.roof, false))) steps.add(new int[]{Car.F_ROOF, Car.ROOF_CLOSE});
+        if (car.shadeFitted && car.shade != null && !"Closed".equals(Car.roofText(car.shade, true))) steps.add(new int[]{Car.F_SHADE, Car.ROOF_CLOSE});
         if (steps.isEmpty()) return;
         for (int[] st : steps) if (!allowedSetting(st[0], st[1])) { refuse(name); return; }
         L.i("control: auto " + name);

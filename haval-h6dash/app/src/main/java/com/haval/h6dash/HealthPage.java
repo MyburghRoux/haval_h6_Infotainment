@@ -46,9 +46,9 @@ final class HealthPage extends Page {
         row(c, d, x + 24, y + 270, w - 48, "Battery health", Double.isNaN(soh) ? Draw.DASH : Math.round(soh) + " %",
                 Double.isNaN(soh) ? INFO : soh >= 70 ? OK : soh >= 50 ? LOOK : BAD);
         row(c, d, x + 24, y + 322, w - 48, "Charge", Double.isNaN(car.soc) ? Draw.DASH : Math.round(car.soc) + " %", INFO);
-        String low = Double.isNaN(car.battLowV) ? "none since the engine last ran"
+        String low = Double.isNaN(car.battLowV) ? "none"
                 : String.format(Locale.US, "%.1f V, %s", car.battLowV, ago(car.battLowAt));
-        row(c, d, x + 24, y + 374, w - 48, "Low with engine off", low, Double.isNaN(car.battLowV) ? OK : LOOK);
+        row(c, d, x + 24, y + 374, w - 48, "Dips, engine off", low, Double.isNaN(car.battLowV) ? OK : LOOK);
         d.textWrap(c, x + 24, y + 440, w - 48, running ? "Engine running: 13.5–14.8 V means the alternator is charging."
                 : "Engine off: 12.4 V+ is healthy, under 12.0 V the battery is getting flat.", 16, Pal.DIM, Draw.MED);
     }

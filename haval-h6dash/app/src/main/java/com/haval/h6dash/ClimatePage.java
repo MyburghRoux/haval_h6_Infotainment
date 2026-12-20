@@ -145,10 +145,18 @@ final class ClimatePage extends Page {
                     k.setting(w + (shut ? " open" : " close"), Car.F_WIN[i], shut ? Car.WIN_OPEN : Car.WIN_CLOSE);
                     return true;
                 }
-                if (roofBtn[i].contains(x, y)) { k.setting("Sunroof " + CabinPage.ROOF_LABELS[i].toLowerCase(java.util.Locale.ROOT), Car.F_ROOF, CabinPage.ROOF_VALUES[i]); return true; }
             }
-            for (int i = 0; i < 3; i++)
-                if (shadeBtn[i].contains(x, y)) { k.setting("Sunshade " + CabinPage.SHADE_LABELS[i].toLowerCase(java.util.Locale.ROOT), Car.F_SHADE, CabinPage.SHADE_VALUES[i]); return true; }
+            // sunroof and sunshade tiles, like the windows: open when closed, close otherwise (2026-12-20)
+            if (roofBtn[0].contains(x, y)) {
+                boolean shut = "Closed".equals(Car.roofText(car.roof, false));
+                k.setting("Sunroof " + (shut ? "open" : "close"), Car.F_ROOF, shut ? Car.ROOF_OPEN : Car.ROOF_CLOSE);
+                return true;
+            }
+            if (shadeBtn[0].contains(x, y)) {
+                boolean shut = "Closed".equals(Car.roofText(car.shade, true));
+                k.setting("Sunshade " + (shut ? "open" : "close"), Car.F_SHADE, shut ? Car.ROOF_OPEN : Car.ROOF_CLOSE);
+                return true;
+            }
         }
         if (on() && control(x, y)) return true;
         // Tap a seat panel to say which side the car calls "driver" (asked only while parked).
@@ -283,46 +291,49 @@ final class ClimatePage extends Page {
         if (!ctl) d.wrap(c, ix, by + 16, iw, "Controls are switched off on Data > Test bench: taps don't change the car.", 15, Pal.DIM, Draw.MED, 20);
     }
 
-    /** The cabin at a glance (the board's left card): windows, roof, comfort switches, warning lights. */
-    /** Windows, then Open all / Close all, then sunroof and sunshade (driver's layout, 2026-12-19). */
+    /**
+     * Windows, sunroof and sunshade as six tiles, one Open-or-Close button each, then Open all / Close all
+     * along the bottom (driver's layout, 2026-12-20: "make them actual buttons like windows").
+     */
     private void cabin(Canvas c, Draw d, float x, float y, float w, float h) {
         d.card(c, x, y, w, h, "WINDOWS & ROOF", null, 0);
         float ix = x + 24, iw = w - 48;
-        int[] wo = {1, 0, 2, 3};   // passenger, driver, rear left, rear right
-        // 2 x 2 as seen from above (passenger, driver / rear left, rear right), one Open-or-Close button each
-        float gap = 12, tw = (iw - gap) / 2, th = 96;
+        float by = y + h - 24 - 64;              // Open all / Close all
+        float gap = 12, tw = (iw - gap) / 2, top = y + 60;
+        float th = (by - 16 - top - 2 * gap) / 3;
+        int[] wo = {1, 0, 2, 3};   // passenger, driver, rear left, rear right: 2 x 2 as seen from above
         for (int r = 0; r < 4; r++) {
             int i = wo[r];
-            float tx = ix + (r % 2) * (tw + gap), ty = y + 56 + (r / 2) * (th + 10);
+            float tx = ix + (r % 2) * (tw + gap), ty = top + (r / 2) * (th + gap);
             String st = car.winFitted ? Car.windowText(car.winPos[i]) : "not fitted";
             boolean open = car.winPos[i] != null && car.winPos[i] != Car.POS_UP;
-            d.rect(c, tx, ty, tw, th, 14, Pal.CARD2);
-            d.text(c, tx + 14, ty + 28, Car.WIN_NAMES[i], 16, Pal.SILVER, Draw.MED, Draw.L);
-            d.text(c, tx + tw - 14, ty + 28, st == null ? Draw.DASH : st.toLowerCase(java.util.Locale.ROOT), 16, open ? Pal.AMB : Pal.TEXT, Draw.BOLD, Draw.R);
             winClose[i].setEmpty();
-            if (!car.winFitted) { winOpen[i].setEmpty(); continue; }
-            TrailPage.flatButton(c, d, tx + 10, ty + 44, tw - 20, 42, open ? "Close" : "Open", open, winOpen[i]);
-            winOpen[i].set(tx, ty, tx + tw, ty + th);   // the whole tile is the button (driver, 2026-12-19)
+            tile(c, d, tx, ty, tw, th, Car.WIN_NAMES[i], st, open, car.winFitted, winOpen[i]);
         }
-        float by = y + 276;
+        for (RectF r : roofBtn) r.setEmpty();
+        for (RectF r : shadeBtn) r.setEmpty();
+        float ty = top + 2 * (th + gap);
+        String rs = car.roofFitted ? Car.roofText(car.roof, false) : "not fitted", ss = car.shadeFitted ? Car.roofText(car.shade, true) : "not fitted";
+        tile(c, d, ix, ty, tw, th, "Sunroof", rs, car.roof != null && !"Closed".equals(rs), car.roofFitted && car.roof != null, roofBtn[0]);
+        tile(c, d, ix + tw + gap, ty, tw, th, "Sunshade", ss, car.shade != null && !"Closed".equals(ss), car.shadeFitted && car.shade != null, shadeBtn[0]);
         long now = System.currentTimeMillis();
         boolean oArmed = openArmed != 0 && now - openArmed <= 5000, cArmed = closeArmed != 0 && now - closeArmed <= 5000;
         float bw2 = (iw - 12) / 2;
-        TrailPage.flatButton(c, d, ix, by, bw2, 44, oArmed ? "Tap again" : "Open all", oArmed, openAllBtn);
-        TrailPage.flatButton(c, d, ix + bw2 + 12, by, bw2, 44, cArmed ? "Tap again" : "Close all", cArmed, closeAllBtn);
-        d.line(c, ix, by + 62, ix + iw, by + 62, Pal.EDGE, 1);
-        roofRow(c, d, ix, iw, by + 92, "Sunroof", car.roofFitted ? Car.roofText(car.roof, false) : "not fitted", CabinPage.ROOF_LABELS, roofBtn, car.roofFitted);
-        roofRow(c, d, ix, iw, by + 176, "Sunshade", car.shadeFitted ? Car.roofText(car.shade, true) : "not fitted", CabinPage.SHADE_LABELS, shadeBtn, car.shadeFitted);
+        TrailPage.flatButton(c, d, ix, by, bw2, 64, oArmed ? "Tap again" : "Open all", oArmed, openAllBtn);
+        TrailPage.flatButton(c, d, ix + bw2 + 12, by, bw2, 64, cArmed ? "Tap again" : "Close all", cArmed, closeAllBtn);
     }
 
-    private void roofRow(Canvas c, Draw d, float ix, float iw, float y, String name, String st, String[] labels, RectF[] out, boolean fitted) {
-        d.text(c, ix, y, name, 17, Pal.SILVER, Draw.MED, Draw.L);
-        d.text(c, ix + iw, y, st == null ? Draw.DASH : st.toLowerCase(java.util.Locale.ROOT), 17, Pal.TEXT, Draw.BOLD, Draw.R);
-        float g = 8, bw = (iw - g * 3) / 4;
-        for (int i = 0; i < out.length; i++) {
-            if (!fitted) { out[i].setEmpty(); continue; }
-            TrailPage.flatButton(c, d, ix + i * (bw + g), y + 14, bw, 40, labels[i], false, out[i]);
-        }
+    /** One opening: its name and state, and a button that opens it when closed and closes it otherwise. */
+    private static void tile(Canvas c, Draw d, float tx, float ty, float tw, float th, String name, String st, boolean open, boolean usable, RectF out) {
+        d.rect(c, tx, ty, tw, th, 14, Pal.CARD2);
+        float nw = d.text(c, tx + 14, ty + 30, name, 18, Pal.SILVER, Draw.MED, Draw.L);
+        // the state gets the rest of the line after the name ("56 % open" ran into it, 2026-12-20)
+        if (st != null) st = st.replace("% open", " %");   // red already says open
+        d.textFit(c, tx + tw - 14, ty + 30, st == null ? Draw.DASH : st.toLowerCase(java.util.Locale.ROOT), 18, tw - 28 - nw - 12, open ? Pal.AMB : Pal.TEXT, Draw.BOLD, Draw.R);
+        if (!usable) { out.setEmpty(); return; }
+        float bh = Math.min(58, th - 52);
+        TrailPage.flatButton(c, d, tx + 10, ty + th - bh - 10, tw - 20, bh, open ? "Close" : "Open", open, out);
+        out.set(tx, ty, tx + tw, ty + th);   // the whole tile is the button
     }
 
     /**

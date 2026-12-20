@@ -64,6 +64,15 @@ final class QuickClimate {
         ui.postDelayed(sendTemp, SETTLE_MS);
     }
 
+    /** A fan speed from the Home slider (1..7): shown now, sent a second after the last change. */
+    void setFan(int n) {
+        int next = Math.max(1, Math.min(Controls.FAN_MAX, n));
+        if (next == pendF) return;
+        pendF = next;
+        ui.removeCallbacks(sendFan);
+        ui.postDelayed(sendFan, SETTLE_MS);
+    }
+
     /** One fan step up or down (1..7; the fan isn't switched off from here). */
     void stepFan(boolean up) {
         double cur = fan();

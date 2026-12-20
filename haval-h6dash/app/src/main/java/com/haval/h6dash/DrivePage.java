@@ -56,10 +56,10 @@ final class DrivePage extends Page {
     // Concept B board layout (2026-12-17): temperatures and tyres | power split and fuel | speed on the
     // driver's side (right-hand drive). Flat cards, silver bars, red only for what matters.
     @Override void draw(Canvas c, Draw d, Car car) {
-        temps(c, d, 32, 80, 658, 172);
-        tyres(c, d, 32, 273, 658, 339);
-        split(c, d, 710, 80, 656, 206);
-        fuel(c, d, 710, 306, 656, 306);
+        temps(c, d, 32, 80, 658, 196);
+        tyres(c, d, 32, 296, 658, 316);
+        split(c, d, 710, 80, 656, 222);
+        fuel(c, d, 710, 322, 656, 290);
         speed(c, d, 1388, 80, 500, 532);
         if (panel) drivePanel(c, d);
     }
@@ -109,22 +109,22 @@ final class DrivePage extends Page {
     private static void choice(Canvas c, Draw d, float x, float y, float w, float h, String name, boolean lit, RectF out) {
         d.rect(c, x, y, w, h, 18, lit ? Pal.AMB_FILL : Pal.CARD2);
         d.rectS(c, x, y, w, h, 18, 0, lit ? Pal.AMB : Pal.EDGE, lit ? 1.5f : 1f);
-        d.text(c, x + w / 2, y + h / 2 + 7, name, 19, lit ? Pal.AMB2 : Pal.TEXT, Draw.MED, Draw.C);
-        out.set(x, y, x + w, y + h);
+        d.textFit(c, x + w / 2, y + h / 2 + 8, name, 22, w - 16, lit ? Pal.AMB2 : Pal.TEXT, Draw.MED, Draw.C);
+        out.set(x - 4, y - 4, x + w + 4, y + h + 4);
     }
 
     /** An outlined pill, red-edged when lit (the boards' chips). Returns its width. */
     static float pill(Canvas c, Draw d, float x, float y, String label, boolean lit) {
-        float w = 30 + d.width(label, 16, Draw.MED), h = 36;
+        float w = 36 + d.width(label, 19, Draw.MED), h = 42;
         d.rect(c, x, y, w, h, h / 2, lit ? Pal.AMB_FILL : Pal.CARD);
         d.rectS(c, x, y, w, h, h / 2, 0, lit ? Pal.AMB : Pal.EDGE, lit ? 1.5f : 1.2f);
-        d.text(c, x + w / 2, y + 24, label, 16, Pal.TEXT, Draw.MED, Draw.C);
+        d.text(c, x + w / 2, y + 28, label, 19, Pal.TEXT, Draw.MED, Draw.C);
         return w;
     }
 
     /** A card's right-hand caption in the boards' small capitals. */
     static void caps(Canvas c, Draw d, float xr, float y, String s, int col) {
-        d.text(c, xr, y, s.toUpperCase(java.util.Locale.ROOT), 14, col, Draw.MED, Draw.R, 2.5f);
+        d.caps(c, xr, y + 2, s.toUpperCase(java.util.Locale.ROOT), col);   // fits after the card's title
     }
 
     /** Big condensed number with a small unit after it; returns the right edge. */
@@ -143,7 +143,7 @@ final class DrivePage extends Page {
         double[] wlo = {60, Double.NaN, Double.NaN, Double.NaN}, whi = {110, 130, 120, 45};
         float cw = (w - 48 - 32) / 2;
         for (int i = 0; i < 4; i++) {
-            float cx = x + 24 + (i % 2) * (cw + 32), ly = y + 68 + (i / 2) * 58;
+            float cx = x + 24 + (i % 2) * (cw + 32), ly = y + 82 + (i / 2) * 62;
             double v = car.slot[slotIx[i]];
             boolean hot = !Double.isNaN(v) && v >= whi[i];
             boolean cold = !Double.isNaN(v) && !Double.isNaN(wlo[i]) && v < wlo[i];
@@ -210,7 +210,7 @@ final class DrivePage extends Page {
         double[] f = {ff, rf};
         String[] v = {fv, rv};
         for (int i = 0; i < 2; i++) {
-            float ry = y + 72 + i * 46;
+            float ry = y + 84 + i * 48;
             d.text(c, x + 24, ry, lab[i], 19, Pal.SILVER, Draw.MED, Draw.L);
             d.bar(c, bx, ry - 13, bw, 13, f[i], i == 0 ? Pal.BLUE : Pal.AMB);
             d.text(c, x + w - 24, ry + 4, v[i], 34, Double.isNaN(f[i]) ? Pal.FAINT : Pal.TEXT, Draw.COND, Draw.R);
@@ -270,7 +270,9 @@ final class DrivePage extends Page {
         double spd = car.speedOrGps();
         float frac = Double.isNaN(spd) ? 0 : (float) Math.max(0, Math.min(1, spd / 200.0));
         if (frac > 0.003f) d.arc(c, gx, gy, gr, -135, -135 + 270 * frac, Pal.AMB, 14);
+        d.snap = true;   // speed and rpm as read, no glide
         d.textFit(c, gx, gy + 40, Draw.f0(spd), 120, 220, Double.isNaN(spd) ? Pal.FAINT : Pal.TEXT, Draw.COND, Draw.C);
+        d.snap = false;
         d.text(c, gx, gy + 72, "km/h", 18, Pal.SILVER, Draw.MED, Draw.C);
         // gear, rpm, boost along the bottom
         double rpm = car.rpm, b = car.slot[4];
@@ -285,7 +287,9 @@ final class DrivePage extends Page {
             d.text(c, cx, y + h - 96, lab[i], 14, Pal.DIM, Draw.MED, Draw.C, 2.5f);
             float vw = d.width(val[i], 44, Draw.COND), uw = i == 2 && !Double.isNaN(b) ? 6 + d.width("bar", 20, Draw.COND) : 0;
             float vx = cx - (vw + uw) / 2;
+            d.snap = i == 1;
             d.textFit(c, vx, y + h - 40, val[i], 44, colW - 10, val[i].equals(Draw.DASH) ? Pal.FAINT : Pal.TEXT, Draw.COND, Draw.L);
+            d.snap = false;
             if (uw > 0) d.text(c, vx + vw + 6, y + h - 40, "bar", 20, Pal.DIM, Draw.COND, Draw.L);
         }
     }

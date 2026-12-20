@@ -118,7 +118,7 @@ final class FuelPage extends Page {
         row(c, d, x + 24, y + 430, w - 48, "Fuel price", ps);
         float pw = d.width(ps, 24, Draw.COND);
         d.line(c, x + w - 24 - pw, y + 436, x + w - 24, y + 436, Pal.AMB, 1.5f);
-        priceR.set(x + 24, y + 400, x + w - 24, y + 450);
+        priceR.set(x + 24, y + 390, x + w - 24, y + 460);   // the whole row, 70 px tall
     }
 
     // ------------------------------------------------------------------ fill-up log
@@ -176,7 +176,7 @@ final class FuelPage extends Page {
             rowF[i] = f;
             rowR[i].set(x + 14, ry, x + w - 14, ry + rh - 4);
         }
-        TrailPage.flatButton(c, d, x + w - 24 - 220, y + h - 64, 220, 46, "Add a fill-up", false, addBtn);
+        TrailPage.flatButton(c, d, x + w - 24 - 240, y + h - 78, 240, 58, "Add a fill-up", false, addBtn);
     }
 
     private static void row(Canvas c, Draw d, float x, float y, float w, String label, String value) {

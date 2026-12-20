@@ -111,10 +111,10 @@ final class OffRoadPage extends Page {
         float bw = (w - 48 - 3 * 12) / 4f;
         for (int i = 0; i < 4; i++) {
             float bx = x + 24 + i * (bw + 12);
-            d.button(c, bx, top + 52, bw, 52, PRESETS[i] + String.format(Locale.US, "  %.1f", target(i)), i == p, presetBtn[i]);
+            d.button(c, bx, top + 60, bw, 56, PRESETS[i] + String.format(Locale.US, "  %.1f", target(i)), i == p, presetBtn[i]);
         }
         // target stepper
-        float ty = top + 124;
+        float ty = top + 132;
         d.text(c, x + 24, ty + 34, "Target", 18, Pal.DIM, Draw.MED, Draw.L);
         d.button(c, x + 140, ty, 64, 48, "−", false, tMinus);
         d.text(c, x + 290, ty + 36, String.format(Locale.US, "%.1f bar", t), 30, Pal.TEXT, Draw.REG, Draw.C);
@@ -132,7 +132,7 @@ final class OffRoadPage extends Page {
         blinking = false;
         String[] nm = {"FRONT LEFT", "FRONT RIGHT", "REAR LEFT", "REAR RIGHT"};
         for (int i = 0; i < 4; i++) {
-            float cx = x + 24 + (i % 2) * ((w - 48) / 2f + 8), cy = top + 196 + (i / 2) * 132, cw = (w - 48) / 2f - 8;
+            float cx = x + 24 + (i % 2) * ((w - 48) / 2f + 8), cy = top + 200 + (i / 2) * 128, cw = (w - 48) / 2f - 8;
             double v = car.tyreBar[i];
             int n = need(v, t);
             boolean ok = !Double.isNaN(v) && n == 0;
@@ -178,9 +178,9 @@ final class OffRoadPage extends Page {
         boolean fix = Logbook.fixFresh(car, now);
         d.card(c, x, top, w, h, "TRACK", !fix ? "no GPS fix" : on ? "recording" : "not recording", on ? Pal.AMB : 0);
         float bw = (w - 48) * 0.56f;
-        d.button(c, x + 24, top + 52, bw, 52, on ? "Stop recording" : "Record track", !on, recBtn);
+        d.button(c, x + 24, top + 60, bw, 56, on ? "Stop recording" : "Record track", !on, recBtn);
         boolean byPath = ctx.getSharedPreferences("h6dash", 0).getBoolean(K_BY_PATH, true);
-        TrailPage.flatButton(c, d, x + 36 + bw, top + 52, w - 60 - bw, 52, byPath ? "Back: my path" : "Back: straight", false, pathBtn);
+        TrailPage.flatButton(c, d, x + 36 + bw, top + 60, w - 60 - bw, 56, byPath ? "Back: my path" : "Back: straight", false, pathBtn);
         TrackRecorder.Pt s = tr.start();
         float cx = x + w / 2, cy = top + 228, R = 84;
         d.ring(c, cx, cy, R, Pal.EDGE, 2);
@@ -248,19 +248,19 @@ final class OffRoadPage extends Page {
         boolean on = car.tiltAlarmOn();
         d.card(c, x, top, w, h, "TILT ALARM", !car.tiltSensor ? "no tilt sensor" : !car.levelKnown() ? "needs level (Trail)" : "below 40 km/h", car.tiltAlarm == 2 ? Pal.RED : 0);
         float bw = (w - 60) / 2;
-        d.button(c, x + 24, top + 50, bw, 48, on ? "Alarm on" : "Alarm off", on, alarmBtn);
+        d.button(c, x + 24, top + 60, bw, 56, on ? "Alarm on" : "Alarm off", on, alarmBtn);
         boolean snd = prefs().getBoolean(Car.K_TILT_SOUND, true);
-        d.button(c, x + 36 + bw, top + 50, bw, 48, snd ? "Beep on" : "Beep off", snd, soundBtn);
-        stepper(c, d, x + 24, top + 116, w - 48, "Pitch limit", car.pitchLimit(), car.pitch, pMinus, pPlus);
-        stepper(c, d, x + 24, top + 180, w - 48, "Roll limit", car.rollLimit(), car.roll, rMinus, rPlus);
+        d.button(c, x + 36 + bw, top + 60, bw, 56, snd ? "Beep on" : "Beep off", snd, soundBtn);
+        stepper(c, d, x + 24, top + 136, w - 48, "Pitch limit", car.pitchLimit(), car.pitch, pMinus, pPlus);
+        stepper(c, d, x + 24, top + 206, w - 48, "Roll limit", car.rollLimit(), car.roll, rMinus, rPlus);
     }
 
     private static void stepper(Canvas c, Draw d, float x, float y, float w, String label, int lim, double now, RectF minus, RectF plus) {
         d.text(c, x, y + 22, label, 17, Pal.TEXT, Draw.MED, Draw.L);
         d.text(c, x, y + 44, Double.isNaN(now) ? "now " + Draw.DASH : String.format(Locale.US, "now %.0f°", Math.abs(now)), 13, Pal.DIM, Draw.MED, Draw.L);
-        d.button(c, x + w - 196, y, 56, 48, "−", false, minus);
-        d.text(c, x + w - 98, y + 34, lim + "°", 24, Pal.TEXT, Draw.REG, Draw.C);
-        d.button(c, x + w - 56, y, 56, 48, "+", false, plus);
+        d.button(c, x + w - 200, y - 2, 60, 56, "−", false, minus);
+        d.text(c, x + w - 100, y + 36, lim + "°", 28, Pal.TEXT, Draw.REG, Draw.C);
+        d.button(c, x + w - 60, y - 2, 60, 56, "+", false, plus);
     }
 
     // ------------------------------------------------------------------ slow puncture watch
@@ -269,10 +269,10 @@ final class OffRoadPage extends Page {
         d.card(c, x, top, w, h, "TILT SENSOR", !car.tiltSensor ? "none in this head unit" : car.levelKnown() ? "level set" : "level not set", 0);
         float bw = (w - 48 - 12) / 2;
         boolean roll = prefs().getBoolean("invert.roll", false), swap = prefs().getBoolean("swap.tilt", false);
-        TrailPage.flatButton(c, d, x + 24, top + 58, bw, 48, "Set level here", false, levelBtn);
-        TrailPage.flatButton(c, d, x + 36 + bw, top + 58, bw, 48, "Invert pitch", false, invPitchBtn);
-        TrailPage.flatButton(c, d, x + 24, top + 116, bw, 48, roll ? "Roll inverted" : "Invert roll", roll, invRollBtn);
-        TrailPage.flatButton(c, d, x + 36 + bw, top + 116, bw, 48, swap ? "Pitch/roll swapped" : "Swap pitch/roll", swap, swapBtn);
+        TrailPage.flatButton(c, d, x + 24, top + 62, bw, 54, "Set level here", false, levelBtn);
+        TrailPage.flatButton(c, d, x + 36 + bw, top + 62, bw, 54, "Invert pitch", false, invPitchBtn);
+        TrailPage.flatButton(c, d, x + 24, top + 126, bw, 54, roll ? "Roll inverted" : "Invert roll", roll, invRollBtn);
+        TrailPage.flatButton(c, d, x + 36 + bw, top + 126, bw, 54, swap ? "Pitch/roll swapped" : "Swap pitch/roll", swap, swapBtn);
         boolean just = System.currentTimeMillis() - sensorNoteAt < 5000;
         d.textFit(c, x + 24, top + h - 22, just ? sensorNote : "Set level parked on flat ground. Invert if nose-up shows as nose-down.", 14, w - 48,
                 just ? Pal.GREEN : Pal.DIM, Draw.MED, Draw.L);

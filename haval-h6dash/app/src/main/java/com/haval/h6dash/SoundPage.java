@@ -45,11 +45,11 @@ final class SoundPage extends Page {
         float pw = (w - 48 - 12 * (SoundFx.PRESETS.length - 1)) / SoundFx.PRESETS.length;
         for (int i = 0; i < SoundFx.PRESETS.length; i++) {
             float px = x + 24 + i * (pw + 12);
-            TrailPage.flatButton(c, d, px, y + 72, pw, 48, SoundFx.PRESETS[i], on && pr == i, presetR[i]);
+            TrailPage.flatButton(c, d, px, y + 70, pw, 58, SoundFx.PRESETS[i], on && pr == i, presetR[i]);
         }
         int[] b = SoundFx.bands(p);
         int n = SoundFx.bandCount;
-        float cw = (w - 48) / n, top = y + 176, bot = y + 420, mid = (top + bot) / 2;
+        float cw = (w - 48) / n, top = y + 180, bot = y + 396, mid = (top + bot) / 2;
         d.line(c, x + 24, mid, x + w - 24, mid, Pal.EDGE, 1);
         for (int i = 0; i < n; i++) {
             float cx = x + 24 + cw * i + cw / 2;
@@ -62,13 +62,13 @@ final class SoundPage extends Page {
             int hz = i < SoundFx.centreHz.length ? SoundFx.centreHz[i] : 0;
             d.text(c, cx, bot + 30, hz >= 1000 ? (hz % 1000 == 0 ? hz / 1000 : Math.round(hz / 100f) / 10f) + " kHz" : hz + " Hz", 17, Pal.SILVER, Draw.MED, Draw.C);
             // − and + under each band
-            float by = bot + 46;
-            d.circle(c, cx - 34, by + 22, 22, Pal.CARD2);
-            d.text(c, cx - 34, by + 30, "−", 22, Pal.TEXT, Draw.MED, Draw.C);
-            downR[i].set(cx - 62, by - 6, cx - 6, by + 50);
-            d.circle(c, cx + 34, by + 22, 22, Pal.CARD2);
-            d.text(c, cx + 34, by + 30, "+", 22, Pal.TEXT, Draw.MED, Draw.C);
-            upR[i].set(cx + 6, by - 6, cx + 62, by + 50);
+            float by = bot + 46;   // 56 px buttons, 76 px targets (docs/UX.md)
+            d.circle(c, cx - 40, by + 28, 28, Pal.CARD2);
+            d.text(c, cx - 40, by + 38, "−", 30, Pal.TEXT, Draw.MED, Draw.C);
+            downR[i].set(cx - 78, by - 10, cx - 4, by + 66);
+            d.circle(c, cx + 40, by + 28, 28, Pal.CARD2);
+            d.text(c, cx + 40, by + 38, "+", 30, Pal.TEXT, Draw.MED, Draw.C);
+            upR[i].set(cx + 4, by - 10, cx + 78, by + 66);
         }
     }
 
@@ -79,7 +79,7 @@ final class SoundPage extends Page {
         SettingsPage.toggle(c, d, x + w - 24, y + 36, on, loudSw);
         int lv = SoundFx.loudLevel(p);
         float bw = (w - 48 - 24) / 3;
-        for (int i = 0; i < 3; i++) TrailPage.flatButton(c, d, x + 24 + i * (bw + 12), y + 72, bw, 48, SoundFx.LOUD_NAMES[i], on && lv == i, loudR[i]);
+        for (int i = 0; i < 3; i++) TrailPage.flatButton(c, d, x + 24 + i * (bw + 12), y + 70, bw, 58, SoundFx.LOUD_NAMES[i], on && lv == i, loudR[i]);
         d.wrap(c, x + 24, y + 170, w - 48, "Lifts quiet songs, podcasts and calls so they carry over road noise, and holds the loud parts back. "
                 + "Start on Low; turn the volume down a little when it's on.", 18, Pal.TEXT, Draw.MED, 27);
         String prob = SoundFx.problem;

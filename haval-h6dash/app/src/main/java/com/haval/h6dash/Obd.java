@@ -305,6 +305,8 @@ final class Obd {
                 if (read(l, pid)) got++;
                 break;
             }
+            // rpm again after the slow step, so it refreshes twice a round (driver, 2026-12-20: "laggy rpm")
+            if (has[Elm.PID_RPM] && alive(g) && read(l, Elm.PID_RPM)) got++;
             if (healthWanted && alive(g)) {   // one health-check value per round, while the Health page is open
                 int hp = Elm.HEALTH[healthAt++ % Elm.HEALTH.length];
                 if (has[hp] && read(l, hp)) got++;
@@ -318,14 +320,26 @@ final class Obd {
                 if (got > 0) { state = LIVE; quiet = 0; }
                 else if (++quiet >= 3) { state = NO_CAR; hasKnown = false; clearValues(); }
             }
-            long spent = System.currentTimeMillis() - round;
-            Thread.sleep(Math.max(30, 200 - spent));
+            Thread.sleep(30);   // straight into the next round: the rounds themselves are the pace
         }
     }
 
+    /**
+     * "Expect one answer" (01 0C 1): the ELM replies as soon as the engine ECU has, instead of waiting out
+     * its timeout for other ECUs (2026-12-20). Dongles that don't understand it fall back to the plain form.
+     */
+    private boolean quick = true;
+    private int quickMiss;
+
     private boolean read(Link l, int pid) throws IOException {
-        String a = ask(l, Elm.pidCmd(pid), 1000);
+        String a = ask(l, quick ? Elm.pidCmdFast(pid) : Elm.pidCmd(pid), 1000);
         double v = Elm.decode(pid, Elm.data(a, pid, Elm.len(pid)));
+        if (Double.isNaN(v) && quick && ++quickMiss >= 4) {
+            quick = false;
+            L.i("obd: the dongle doesn't take the quick form, using the plain one");
+            a = ask(l, Elm.pidCmd(pid), 1000);
+            v = Elm.decode(pid, Elm.data(a, pid, Elm.len(pid)));
+        } else if (!Double.isNaN(v)) quickMiss = 0;
         if (Double.isNaN(v)) return false;
         synchronized (val) { val[pid] = v; at[pid] = System.currentTimeMillis(); }
         return true;

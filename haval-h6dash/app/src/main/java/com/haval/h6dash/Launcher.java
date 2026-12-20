@@ -38,8 +38,36 @@ final class Launcher {
     }
 
     // ---- quick launch (the header's apps panel), as the car's own home screen opens them
-    /** CarPlay: the car's media app on its CarPlay page (MediaWidget.intentMedia("START_CARPLAY")). */
-    void openCarPlay() { if (!startMedia("START_CARPLAY")) toast("CarPlay isn't available right now"); }
+    /**
+     * CarPlay itself, full screen (driver, 2026-12-20: the button opened the car's music player). The car's
+     * CarPlay service (com.aptiv.carplay, ICarPlayService) takes requestCarPlayUI(n), transaction 14, where
+     * 1 is CarPlay's home screen (0 unknown, 2 phone, 3 navigation, 4 media, 5 now playing). If the service
+     * can't be reached, the media app's CarPlay page as before.
+     */
+    void openCarPlay() {
+        Intent i = new Intent("com.aptiv.carplay.action.CarPlayProjectionService").setPackage("com.aptiv.carplay");
+        android.content.ServiceConnection conn = new android.content.ServiceConnection() {
+            @Override public void onServiceConnected(ComponentName n, android.os.IBinder b) {
+                android.os.Parcel d = android.os.Parcel.obtain();
+                try {
+                    d.writeInterfaceToken("com.aptiv.carplay.ICarPlayService");
+                    d.writeInt(1);   // HOME
+                    b.transact(14, d, null, android.os.IBinder.FLAG_ONEWAY);
+                    L.i("launch: CarPlay home requested");
+                } catch (Throwable t) {
+                    L.w("launch: CarPlay request " + t);
+                    if (!startMedia("START_CARPLAY")) toast("CarPlay isn't available right now");
+                } finally {
+                    d.recycle();
+                    try { a.unbindService(this); } catch (Throwable ignore) {}
+                }
+            }
+            @Override public void onServiceDisconnected(ComponentName n) {}
+        };
+        boolean bound = false;
+        try { bound = a.bindService(i, conn, android.content.Context.BIND_AUTO_CREATE); } catch (Throwable t) { L.w("launch: CarPlay bind " + t); }
+        if (!bound && !startMedia("START_CARPLAY")) toast("CarPlay isn't available right now");
+    }
     void openBtAudio() { if (!startMedia("START_BTA")) toast("Bluetooth audio isn't available right now"); }
     void openRadio() {
         if (start(new Intent("com.gwmv3.radio.radio_base"))) return;

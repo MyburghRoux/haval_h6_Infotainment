@@ -172,7 +172,7 @@ final class AllDataPage extends Page {
         search.setHint("Search by name or id");
         search.setHintTextColor(Pal.FAINT);
         search.setTextColor(Pal.TEXT);
-        search.setTextSize(android.util.TypedValue.COMPLEX_UNIT_PX, ui.px(17));
+        search.setTextSize(android.util.TypedValue.COMPLEX_UNIT_PX, ui.px(Draw.legible(17)));
         search.setSingleLine(true);
         search.setBackground(ui.box(Pal.INSET, Pal.EDGE, 14, 1));
         search.setPadding(ui.px(16), ui.px(10), ui.px(16), ui.px(10));
@@ -211,7 +211,7 @@ final class AllDataPage extends Page {
 
     private TextView toggle(LinearLayout r, String label) {
         TextView t = ui.button(label, false);
-        t.setTextSize(android.util.TypedValue.COMPLEX_UNIT_PX, ui.px(16));
+        t.setTextSize(android.util.TypedValue.COMPLEX_UNIT_PX, ui.px(Draw.legible(16)));
         LinearLayout.LayoutParams lp = new LinearLayout.LayoutParams(Ui.WRAP, Ui.WRAP);
         lp.rightMargin = ui.px(10);
         r.addView(t, lp);
@@ -265,7 +265,7 @@ final class AllDataPage extends Page {
             r.addView(ui.text(d, 16, m != null ? Pal.AMB2 : Pal.FAINT, Draw.REG), new LinearLayout.LayoutParams(0, Ui.WRAP, 1f));
             if (m != null) {
                 TextView clr = ui.button("Clear", false);
-                clr.setTextSize(android.util.TypedValue.COMPLEX_UNIT_PX, ui.px(15));
+                clr.setTextSize(android.util.TypedValue.COMPLEX_UNIT_PX, ui.px(Draw.legible(15)));
                 clr.setPadding(ui.px(16), ui.px(6), ui.px(16), ui.px(6));
                 clr.setOnClickListener(new View.OnClickListener() { public void onClick(View v) {
                     Slots.set(car.prefs, slot, null); buildSlots(); onPrefsChanged.run();

@@ -28,6 +28,7 @@ running natively on the car's own 1920 × 720 screen.
   - [Home](#home) · [Drive](#drive) · [Off-road](#off-road) · [Comfort](#comfort) · [Trips](#trips) · [Vehicle](#vehicle)
 - [Day and night](#day-and-night)
 - [Automations](#automations)
+- [Designed for the car](#designed-for-the-car)
 - [Safety: what it may change](#safety-what-it-may-change)
 - [Install](#install)
 - [Updates and logs without a laptop](#updates-and-logs-without-a-laptop)
@@ -69,8 +70,9 @@ All screenshots are rendered by the off-car tests with demo data, at the screen'
 <img src="haval-h6dash/docs/screenshots/home.png" alt="Home" width="100%">
 
 Day-to-day at a glance: speed and gear, fuel and range, windows and sunroof (with **Close all**,
-which needs a second tap within 5 seconds), climate, this drive, and tyres and service.
-Tap a card to open its page. The driver's side is on the right, as in the car.
+which needs a second tap within 5 seconds), climate, this drive, and **quick climate**: a
+temperature slider that sets both sides at once, a fan slider, and Auto, Recirculate, and air to the
+head or to head and feet. Tap a card to open its page. The driver's side is on the right, as in the car.
 
 ### Drive
 
@@ -122,11 +124,11 @@ Sport, it suggests switching to Off-road.
 
 **Climate:** power, A/C, auto, recirculation, dual zone and both defrosts; fan 1–7; air direction;
 each side's temperature, set by swiping up or down on the number or with − / +; seat heat; and the
-windows, sunroof and sunshade. The car's own climate pop-up no longer covers H6 Dash when you change
+four windows, the sunroof and the sunshade, a tap each to open or close, with Open all and Close all. The car's own climate pop-up no longer covers H6 Dash when you change
 something.
 
-**Cabin:** the head-up display's height and brightness, ambient light on or off with its brightness,
-the phone charger, and the door and tailgate status.
+**Cabin:** the head-up display's height and brightness; the **sunroof** (tilt, open, close, stop) and
+**sunshade**; ambient light, the phone charger, and the door and tailgate status.
 
 | Auto climate | Sound |
 |---|---|
@@ -226,13 +228,28 @@ thing yourself**, leaving your setting in place.
 | **Hot-day air dump** | Above 30 °C after a hot park, the sunroof tilts for a minute to let the heat out, then closes. |
 | **Sunshade** | Closes the sunshade once a drive when the sun is over 50° and it's 28 °C or more outside; open it again and it stays open. |
 | **Recirculate by itself** | In tunnels, on dusty gravel roads, and at spots you've saved (a smoky stretch, a dump, a factory), then fresh air again after. |
-| **Remember drive mode** | The car always starts in Standard; this brings back the mode you last chose. |
+| **Drive mode at start** | Off, Normal or Eco: set at every start while parked, and set again if the car puts its own mode back. |
 | **Automatic seat heating** | Below a temperature you choose, at the level you choose. |
-| **Close all when leaving** | Switch the engine off with a window or the sunroof open, and they close 3 seconds later. |
+| **Close all when leaving** | Switch the engine off with a window, the sunroof or the sunshade open, and they close 3 seconds later. |
 | **Open H6 Dash at start** | H6 Dash opens on Home a few seconds after the head unit starts. |
 
 The last park (when, how hot outside, what was set) is kept in a file on the head unit, so the
 automations make the right call even after the head unit restarts.
+
+---
+
+## Designed for the car
+
+Every page follows the same in-car UX rules ([docs/UX.md](haval-h6dash/docs/UX.md)), drawn from
+Android Automotive's design guidelines, the NHTSA distraction guidelines and ISO 15008:
+
+- **Readable at arm's length:** body text 22 px and nothing under 16 px on the 12.3" screen; key
+  values are the biggest thing on each card.
+- **Easy to hit on a bumpy road:** buttons 56–64 px tall, header controls react across the full
+  76 px header, and switches sit far enough apart that a miss never lands on the neighbour.
+- **Glanceable:** one idea a card, at most six controls a card, one line of explanation; what you
+  use while driving sits on the right, nearest the driver.
+- **Contrast** of 4.5 : 1 for text in both looks; colour never carries meaning alone.
 
 ---
 
@@ -299,8 +316,9 @@ release is a newer H6 Dash signed with the same key.
 
 > [!NOTE]
 > The head unit's Android has a built-in list of the apps allowed to install updates, and H6 Dash
-> isn't on it yet, so an install started from the car is refused with "Package upgrade whitelist
-> prevents installing". Until that's solved, install updates over ADB as above.
+> isn't on it. Installs from the shell skip that list, so H6 Dash installs its update through the
+> head unit's own wireless-debugging connection (127.0.0.1:5555), the same way `adb install` does
+> from a laptop. That needs wireless debugging left on; if it's off, install over ADB as above.
 
 Publishing a release: `haval-h6dash/tools/release.sh` uploads `H6Dash.apk` as release `h6dash-<versionCode>`.
 

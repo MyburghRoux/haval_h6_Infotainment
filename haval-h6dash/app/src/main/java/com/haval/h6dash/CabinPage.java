@@ -145,37 +145,60 @@ final class CabinPage extends Page {
 
     // ---------------------------------------------------------------- comfort
     private void comfort(Canvas c, Draw d, Car car, boolean ctl) {
-        // left: the head-up display
-        float hx = 40, hw = 900;
+        // left: the head-up display; middle: sunroof and sunshade (moved from Climate, 2026-12-20, so
+        // Climate's window card keeps six big buttons); right: charger, ambient light, doors
+        float hx = 40, hw = 600;
         d.card(c, hx, TOP, hw, BOT - TOP, "HEAD-UP DISPLAY", car.hudFitted ? null : "not fitted", 0);
         pill(c, d, hx + 24, TOP + 60, hw - 48, "Head-up display", car.hudFitted ? car.hud : null, car.hudFitted, hudPill);
         stepper(c, d, hx + 24, TOP + 190, hw - 48, "Height", car.hudFitted ? car.hudHeight : null, ctl && car.hudFitted, hMinus, hPlus);
         d.line(c, hx + 24, TOP + 236, hx + hw - 24, TOP + 236, Pal.EDGE, 1);
         stepper(c, d, hx + 24, TOP + 282, hw - 48, "Brightness", car.hudFitted ? car.hudBright : null, ctl && car.hudFitted, bMinus, bPlus);
-        d.wrap(c, hx + 24, TOP + 360, hw - 48, "Height moves the picture up or down to suit your seat.", 15, Pal.DIM, Draw.MED, 22);
-        // right: charger, ambient light, doors
-        float x = 960, w = Pal.CX1 - 960;
+        d.textFit(c, hx + 24, TOP + 360, "Height moves the picture to suit your seat.", 18, hw - 48, Pal.DIM, Draw.MED, Draw.L);
+        roof(c, d, car, 660, TOP, 600, BOT - TOP);
+        float x = 1280, w = Pal.CX1 - 1280;
         d.card(c, x, TOP, w, BOT - TOP, "CABIN", null, 0);
         pill(c, d, x + 24, TOP + 60, w - 48, "Phone charger", car.wpcFitted ? car.wpc : null, car.wpcFitted, wpcPill);
         pill(c, d, x + 24, TOP + 136, w - 48, "Ambient light", car.ambStaticFitted ? car.ambStatic : null, car.ambStaticFitted, ambPill);
-        d.text(c, x + 24, TOP + 226, "Ambient light is one fixed colour on this car: on and off only.", 15, Pal.DIM, Draw.MED, Draw.L);
+        d.textFit(c, x + 24, TOP + 226, "One fixed colour on this car: on or off.", 18, w - 48, Pal.DIM, Draw.MED, Draw.L);
         d.line(c, x + 24, TOP + 252, x + w - 24, TOP + 252, Pal.EDGE, 1);
         String tg = Car.tailgateText(car.tailgate);
         String lk = car.doorsLocked == null ? null : car.doorsLocked == 1 ? "locked" : "unlocked";
         String[][] rows = {{"Doors", lk}, {"Tailgate", tg}};
         for (int i = 0; i < rows.length; i++) {
-            float ry = TOP + 296 + i * 44;
-            d.text(c, x + 24, ry, rows[i][0], 18, Pal.SILVER, Draw.MED, Draw.L);
+            float ry = TOP + 300 + i * 48;
+            d.text(c, x + 24, ry, rows[i][0], 20, Pal.SILVER, Draw.MED, Draw.L);
             String v = rows[i][1];
             d.text(c, x + w - 24, ry + 2, v == null ? Draw.DASH : v.toLowerCase(java.util.Locale.ROOT), 22, v == null ? Pal.FAINT : Pal.TEXT, Draw.COND, Draw.R);
         }
         dynPill.setEmpty(); aMinus.setEmpty(); aPlus.setEmpty();
         for (RectF r : swatch) r.setEmpty();
-        for (int i = 0; i < 4; i++) { winOpen[i].setEmpty(); winClose[i].setEmpty(); roofBtn[i].setEmpty(); }
-        for (RectF r : shadeBtn) r.setEmpty();
+        for (int i = 0; i < 4; i++) { winOpen[i].setEmpty(); winClose[i].setEmpty(); }
         allOpen.setEmpty(); allClose.setEmpty();
         if (!ctl) d.textFit(c, x + w / 2, BOT - 14, "Controls are switched off on Data > Test bench", 16, w - 40, Pal.DIM, Draw.MED, Draw.C);
         ctlBtn.setEmpty();   // no Controls on/off button any more (Data > Test bench still has the switch)
+    }
+
+    /** Sunroof (2 x 2: Tilt, Open, Close, Stop) and sunshade (Open, Close, Stop), each with its state. */
+    private void roof(Canvas c, Draw d, Car car, float x, float y, float w, float h) {
+        d.card(c, x, y, w, h, "SUNROOF & SUNSHADE", null, 0);
+        float ix = x + 24, iw = w - 48, g = 12;
+        String rs = car.roofFitted ? Car.roofText(car.roof, false) : "not fitted";
+        d.text(c, ix, y + 86, "Sunroof", 22, Pal.SILVER, Draw.MED, Draw.L);
+        d.text(c, ix + iw, y + 88, rs == null ? Draw.DASH : rs.toLowerCase(java.util.Locale.ROOT), 28, rs == null ? Pal.FAINT : Pal.TEXT, Draw.COND, Draw.R);
+        float bw = (iw - g) / 2;
+        for (int i = 0; i < 4; i++) {
+            if (!car.roofFitted) { roofBtn[i].setEmpty(); continue; }
+            TrailPage.flatButton(c, d, ix + (i % 2) * (bw + g), y + 108 + (i / 2) * (64 + g), bw, 64, ROOF_LABELS[i], false, roofBtn[i]);
+        }
+        d.line(c, ix, y + 274, ix + iw, y + 274, Pal.EDGE, 1);
+        String ss = car.shadeFitted ? Car.roofText(car.shade, true) : "not fitted";
+        d.text(c, ix, y + 322, "Sunshade", 22, Pal.SILVER, Draw.MED, Draw.L);
+        d.text(c, ix + iw, y + 324, ss == null ? Draw.DASH : ss.toLowerCase(java.util.Locale.ROOT), 28, ss == null ? Pal.FAINT : Pal.TEXT, Draw.COND, Draw.R);
+        float sw = (iw - 2 * g) / 3;
+        for (int i = 0; i < 3; i++) {
+            if (!car.shadeFitted) { shadeBtn[i].setEmpty(); continue; }
+            TrailPage.flatButton(c, d, ix + i * (sw + g), y + 344, sw, 64, SHADE_LABELS[i], false, shadeBtn[i]);
+        }
     }
 
     /** Each outside source side by side, so a wrong one shows. */

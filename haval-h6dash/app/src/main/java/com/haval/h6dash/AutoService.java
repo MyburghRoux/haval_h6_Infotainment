@@ -73,12 +73,14 @@ public class AutoService extends Service {
     private boolean wasRunning;
     private long runningSince;
     private boolean opened;
+    /** Already opened by the boot receiver: this start of the car needs no second open. */
+    static volatile boolean openedAtBoot;
 
     private void openStep() {
         boolean on = Auto.running(car);
         long now = System.currentTimeMillis();
         if (!on) { wasRunning = false; opened = false; return; }
-        if (!wasRunning) { wasRunning = true; runningSince = now; }
+        if (!wasRunning) { wasRunning = true; runningSince = now; if (openedAtBoot) { openedAtBoot = false; opened = true; } }
         if (opened || now - runningSince < OPEN_AFTER_MS) return;
         opened = true;
         if (!openOn(car.prefs) || screenUp || "R".equals(car.gearLabel())) return;
@@ -116,6 +118,15 @@ public class AutoService extends Service {
     public static class Boot extends BroadcastReceiver {
         @Override public void onReceive(Context c, Intent i) {
             if (!Intent.ACTION_BOOT_COMPLETED.equals(i.getAction())) return;
+            // The head unit boots when the car starts: open straight away, right after the boot logo
+            // (driver, 2026-12-20), instead of waiting for the car's power mode and 6 s more.
+            if (openOn(c.getSharedPreferences("h6dash", MODE_PRIVATE))) {
+                try {
+                    c.startActivity(new Intent(c, MainActivity.class).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK).putExtra("tab", Car.TAB_HOME));
+                    openedAtBoot = true;
+                    L.i("auto boot: opened H6 Dash");
+                } catch (Throwable t) { L.w("auto boot: open " + t); }
+            }
             try { c.startService(new Intent(c, AutoService.class).putExtra("boot", true)); } catch (Throwable t) { L.w("auto boot: " + t); }
         }
     }

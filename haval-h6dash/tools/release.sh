@@ -11,7 +11,7 @@ TOKEN=$(printf 'protocol=https\nhost=github.com\n\n' | git credential fill | sed
 [ -n "$TOKEN" ] || { echo "no GitHub login in git's credential store"; exit 1; }
 API="https://api.github.com/repos/$REPO"
 ID=$(curl -fsS -X POST -H "Authorization: Bearer $TOKEN" -H "Accept: application/vnd.github+json" \
-  "$API/releases" -d "{\"tag_name\":\"$TAG\",\"name\":\"H6 Dash $NAME\",\"body\":\"H6 Dash $NAME ($CODE)\"}" \
+  "$API/releases" -d "{\"tag_name\":\"$TAG\",\"target_commitish\":\"$(git rev-parse --abbrev-ref HEAD)\",\"name\":\"H6 Dash $NAME\",\"body\":\"H6 Dash $NAME ($CODE)\"}" \
   | python3 -c 'import json,sys; print(json.load(sys.stdin)["id"])')
 curl -fsS -X POST -H "Authorization: Bearer $TOKEN" -H "Content-Type: application/vnd.android.package-archive" \
   --data-binary @"$APK" "https://uploads.github.com/repos/$REPO/releases/$ID/assets?name=H6Dash-$NAME.apk" >/dev/null

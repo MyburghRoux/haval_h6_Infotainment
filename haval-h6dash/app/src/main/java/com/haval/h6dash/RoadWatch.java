@@ -287,13 +287,7 @@ final class RoadWatch {
 
     static double wrap(double a) { a %= 360; if (a > 180) a -= 360; if (a < -180) a += 360; return a; }
 
-    private android.media.ToneGenerator tone;
-    private void beep() {
-        try {
-            if (tone == null) tone = new android.media.ToneGenerator(android.media.AudioManager.STREAM_NOTIFICATION, 90);
-            tone.startTone(android.media.ToneGenerator.TONE_PROP_BEEP, 200);
-        } catch (Throwable t) { L.w("road beep: " + t); }
-    }
+    private void beep() { Beep.warn(); }
 
     // ---------------------------------------------------------------- potholes
     private void notePothole(Car c, long now, double p) {

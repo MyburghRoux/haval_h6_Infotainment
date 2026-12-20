@@ -54,20 +54,20 @@ final class TripPage extends Page {
     }
 
     @Override void draw(Canvas c, Draw d, Car car) {
-        logbook(c, d, 32, 80, 1256, 532);
+        logbook(c, d, 32, 80, 900, 532);   // trip meters wider (2026-12-20): five figures each, none cut off
         Trip[] t = car.trips();
-        trip(c, d, 1308, 80, 580, 164, "THIS DRIVE", t[Car.TRIP_DRIVE], 2, true);
-        trip(c, d, 1308, 264, 580, 164, "THIS TANK", t[Car.TRIP_TANK], 1, false);
-        trip(c, d, 1308, 448, 580, 164, "TRIP A", t[Car.TRIP_A], 0, false);
+        trip(c, d, 952, 80, 936, 164, "THIS DRIVE", t[Car.TRIP_DRIVE], 2, true);
+        trip(c, d, 952, 264, 936, 164, "THIS TANK", t[Car.TRIP_TANK], 1, false);
+        trip(c, d, 952, 448, 936, 164, "TRIP A", t[Car.TRIP_A], 0, false);
     }
 
     // ------------------------------------------------------------------ logbook
     private void logbook(Canvas c, Draw d, float x, float y, float w, float h) {
         d.card(c, x, y, w, h, "LOGBOOK", null, 0);
-        float ew = 140;
-        d.rect(c, x + w - 24 - ew, y + 16, ew, 38, 19, Pal.CARD2);
-        d.text(c, x + w - 24 - ew / 2, y + 41, "Export CSV", 15, Pal.TEXT, Draw.MED, Draw.C);
-        exportBtn.set(x + w - 24 - ew, y + 8, x + w - 24, y + 62);
+        float ew = 170;
+        d.rect(c, x + w - 24 - ew, y + 12, ew, 50, 25, Pal.CARD2);
+        d.text(c, x + w - 24 - ew / 2, y + 44, "Export CSV", 20, Pal.TEXT, Draw.MED, Draw.C);
+        exportBtn.set(x + w - 24 - ew - 8, y, x + w - 16, y + 72);
         List<Logbook.Drive> ds = book().drivesNewestFirst();
         SimpleDateFormat day = new SimpleDateFormat("EEE d MMM", Locale.US), hm = new SimpleDateFormat("HH:mm", Locale.US);
         float ry = y + 70, rh = 76;
@@ -97,26 +97,26 @@ final class TripPage extends Page {
     // ------------------------------------------------------------------ trip meters
     /** extra: 0 drive time (Trip A, with Reset), 1 litres used (tank), 2 average speed (this drive). */
     private void trip(Canvas c, Draw d, float x, float y, float w, float h, String title, Trip t, int extra, boolean accent) {
-        d.card(c, x, y, w, h, title, null, 0);
-        if (accent) d.text(c, x + 24, y + 38, title, 14, Pal.AMB, Draw.MED, Draw.L, 2.5f);
+        d.card(c, x, y, w, h, accent ? null : title, null, 0);
+        if (accent) d.cardTitle(c, x, y, title, Pal.AMB);   // drawn once, in red
         String since = since(t);
         String when = extra == 1 ? "to next fill-up" : null;
         String cap = (since == null ? "" : since) + (when == null ? "" : (since == null ? "" : " · ") + when);
         if (extra == 0) {
-            float rw = 96;
-            d.rect(c, x + w - 24 - rw, y + 16, rw, 36, 18, Pal.CARD2);
-            d.text(c, x + w - 24 - rw / 2, y + 40, "Reset", 15, Pal.TEXT, Draw.MED, Draw.C);
-            resetBtn.set(x + w - 24 - rw - 6, y + 8, x + w - 18, y + 60);
+            float rw = 120;
+            d.rect(c, x + w - 24 - rw, y + 12, rw, 50, 25, Pal.CARD2);
+            d.text(c, x + w - 24 - rw / 2, y + 44, "Reset", 20, Pal.TEXT, Draw.MED, Draw.C);
+            resetBtn.set(x + w - 24 - rw - 8, y, x + w - 16, y + 72);
             if (since != null) DrivePage.caps(c, d, x + w - 24 - rw - 16, y + 38, since, Pal.DIM);
         } else if (extra == 2) {
             // the top card carries Reset all (all three trip meters), with a second tap to confirm
             boolean armed = System.currentTimeMillis() - resetAllArmed <= 5000;
             String lab = armed ? "Tap again to reset all" : "Reset all";
-            float rw = armed ? 210 : 112;
-            d.rect(c, x + w - 24 - rw, y + 16, rw, 36, 18, armed ? Pal.AMB_FILL : Pal.CARD2);
-            if (armed) d.rectS(c, x + w - 24 - rw, y + 16, rw, 36, 18, 0, Pal.AMB, 1.5f);
-            d.text(c, x + w - 24 - rw / 2, y + 40, lab, 15, Pal.TEXT, Draw.MED, Draw.C);
-            resetAllBtn.set(x + w - 24 - rw - 6, y + 8, x + w - 18, y + 60);
+            float rw = armed ? 260 : 140;
+            d.rect(c, x + w - 24 - rw, y + 12, rw, 50, 25, armed ? Pal.AMB_FILL : Pal.CARD2);
+            if (armed) d.rectS(c, x + w - 24 - rw, y + 12, rw, 50, 25, 0, Pal.AMB, 1.5f);
+            d.text(c, x + w - 24 - rw / 2, y + 44, lab, 20, Pal.TEXT, Draw.MED, Draw.C);
+            resetAllBtn.set(x + w - 24 - rw - 8, y, x + w - 16, y + 72);
             if (!cap.isEmpty()) DrivePage.caps(c, d, x + w - 24 - rw - 16, y + 38, since == null ? "" : since, Pal.DIM);
         } else if (!cap.isEmpty()) DrivePage.caps(c, d, x + w - 24, y + 38, cap, Pal.DIM);
         double km = t.startedAt == 0 ? Double.NaN : t.km();

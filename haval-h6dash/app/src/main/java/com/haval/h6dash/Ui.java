@@ -33,7 +33,7 @@ final class Ui {
     TextView text(String t, float size, int color, Typeface tf) {
         TextView v = new TextView(ctx);
         v.setText(t);
-        v.setTextSize(TypedValue.COMPLEX_UNIT_PX, size * s);
+        v.setTextSize(TypedValue.COMPLEX_UNIT_PX, Draw.legible(size) * s);   // the same type scale as the canvas pages
         v.setTextColor(color);
         v.setTypeface(tf);
         v.setIncludeFontPadding(false);
@@ -49,8 +49,9 @@ final class Ui {
     TextView button(String t, boolean primary) {
         TextView v = text(t, 17, primary ? Pal.AMB2 : Pal.TEXT, Draw.MED);
         v.setGravity(Gravity.CENTER);
-        v.setPadding(px(22), px(12), px(22), px(12));
-        v.setBackground(primary ? box(Pal.AMB_FILL, Pal.AMB, 16, 1.5f) : box(Pal.CARD2, Pal.EDGE, 16, 1));
+        v.setPadding(px(24), px(16), px(24), px(16));
+        v.setMinHeight(px(56));   // docs/UX.md
+        v.setBackground(primary ? box(Pal.AMB_FILL, Pal.AMB, 28, 1.5f) : box(Pal.CARD2, Pal.EDGE, 28, 1));
         v.setClickable(true);
         return v;
     }

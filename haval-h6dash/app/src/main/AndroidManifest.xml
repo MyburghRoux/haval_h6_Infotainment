@@ -70,8 +70,9 @@
                 <action android:name="com.haval.h6dash.INSTALL_DONE" />
             </intent-filter>
         </receiver>
+        <!-- priority 1000: first in the boot broadcast's queue (it waited 13.5 s behind the other apps, 2026-12-20) -->
         <receiver android:name=".AutoService$Boot" android:exported="true">
-            <intent-filter>
+            <intent-filter android:priority="1000">
                 <action android:name="android.intent.action.BOOT_COMPLETED" />
             </intent-filter>
         </receiver>

@@ -138,9 +138,19 @@ public class CabinTest {
         waitDone(car);
         assertTrue(AptivCarSettingFunction.SENT.toString(), AptivCarSettingFunction.SENT.contains("setting 321=2"));
         assertEquals(1, car.controls.lastOk);
-        tapR(w, "roofBtn", 1);                      // sunroof Open
+        // the sunroof tile on Climate: closed, so it opens (2026-12-20); Cabin has the full set
+        tapR(w, "roofBtn", 0);
         waitDone(car);
         assertTrue(AptivCarSettingFunction.SENT.toString(), AptivCarSettingFunction.SENT.contains("setting 325=100"));
+        AptivCarSettingFunction.SENT.clear();
+        AptivCarSettingFunction.VALUES.put(Car.F_ROOF, Car.ROOF_CLOSE);
+        a.onTab(CABIN);
+        render(a, "live-cabin-roof.png");
+        tapR(p, "roofBtn", 1);                      // sunroof Open
+        waitDone(car);
+        assertTrue(AptivCarSettingFunction.SENT.toString(), AptivCarSettingFunction.SENT.contains("setting 325=100"));
+        a.onTab(CLIMATE);
+        render(a, "live-climate-windows2.png");
 
         // Open all takes a second tap
         int n = AptivCarSettingFunction.SENT.size();

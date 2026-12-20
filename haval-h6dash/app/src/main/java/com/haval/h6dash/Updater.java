@@ -100,6 +100,13 @@ final class Updater {
         if (got.signatures == null || got.signatures.length == 0 || !got.signatures[0].equals(me.signatures[0])) { refuse(f, "the download isn't signed with your key"); return; }
         status = "Installing " + offerName + ": H6 Dash restarts by itself.";
         L.i("update: installing " + got.versionName + " (" + got.versionCode + ")");
+        // through the head unit's own debug connection first: GWM's install whitelist doesn't apply there
+        // (2026-12-20); if that isn't available, the normal installer (which the whitelist refuses today)
+        String why = LocalAdb.install(f);
+        if (why == null) { offerUrl = null; status = "Installed " + offerName + ": H6 Dash restarts by itself."; return; }
+        L.w("update: local adb: " + why);
+        if (why.startsWith("Failure")) { refuse(f, why); return; }
+        status = "Installing " + offerName + " (" + why + "; trying the normal installer)…";
         PackageInstaller pi = pm.getPackageInstaller();
         PackageInstaller.SessionParams sp = new PackageInstaller.SessionParams(PackageInstaller.SessionParams.MODE_FULL_INSTALL);
         sp.setAppPackageName(ctx.getPackageName());

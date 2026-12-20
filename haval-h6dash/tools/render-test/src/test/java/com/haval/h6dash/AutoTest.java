@@ -50,7 +50,7 @@ public class AutoTest {
         AptivCarSettingFunction.VALUES.put(Car.F_SEAT_HEAT_D, 0);
         AptivCarSettingFunction.VALUES.put(Car.F_WHEEL_HEAT, 0);
         Auto.reset();
-        Auto.saveAfterMs = 1500;
+        Auto.modeHoldMs = 3000; Auto.modeRetryMs = 1500;
     }
 
     private ActivityController<MainActivity> ac;
@@ -58,36 +58,40 @@ public class AutoTest {
     @After public void carOff() throws Exception {
         if (ac != null) { ac.pause().stop().destroy(); ac = null; }
         pump(500);
-        android.car.Car.available = false; Auto.reset(); Auto.saveAfterMs = 15000;
+        android.car.Car.available = false; Auto.reset(); Auto.modeHoldMs = 20000; Auto.modeRetryMs = 6000;
     }
 
     private MainActivity start(boolean mode, boolean heat, int below) {
         android.content.SharedPreferences p = RuntimeEnvironment.getApplication().getSharedPreferences("h6dash", 0);
-        p.edit().clear().putBoolean("demo", false).putBoolean("controls.on", false).putBoolean(Auto.K_MODE, mode).putInt(Auto.K_MODE_SAVED, 1)
+        p.edit().clear().putBoolean("demo", false).putBoolean("controls.on", false).putInt(Auto.K_START_MODE, mode ? 6 : -1)
                 .putBoolean(Auto.K_HEAT, heat).putInt(Auto.K_HEAT_BELOW, below).commit();
         Intent i = new Intent().putExtra("demo", false).putExtra("tab", 11);
         ac = Robolectric.buildActivity(MainActivity.class, i).setup();
         return ac.get();
     }
 
-    @Test public void restoresAndRemembersDriveMode() throws Exception {
-        MainActivity a = start(true, false, 10);
+    @Test public void setsDriveModeAtStart() throws Exception {
+        MainActivity a = start(true, false, 10);   // Eco at start
         Car car = carOf(a);
         assertFalse("works without the Controls switch", car.controls.enabled());
-        waitFor(() -> AptivCarSettingFunction.SENT.contains("setting 57=1"), 15000);
-        assertEquals("[setting 57=1]", AptivCarSettingFunction.SENT.toString());
-        // the driver picks Eco on the console: remembered for next time
-        AptivCarSettingFunction.VALUES.put(Car.F_DRIVE_MODE, 6);
-        waitFor(() -> Auto.savedMode(car.prefs) == 6, 15000);
-        assertEquals(6, Auto.savedMode(car.prefs));
-        assertEquals("once a drive", 1, AptivCarSettingFunction.SENT.size());
-        render(a, "live-vehicle-auto.png");
-        // engine off and on again: Eco comes back
-        CarPropertyManager.put(Car.P_IGN, 0, 2);
+        waitFor(() -> AptivCarSettingFunction.SENT.contains("setting 57=6"), 15000);
+        assertEquals("[setting 57=6]", AptivCarSettingFunction.SENT.toString());
+        // the car puts its own mode back a few seconds in: set again
         AptivCarSettingFunction.VALUES.put(Car.F_DRIVE_MODE, 0);
+        waitFor(() -> AptivCarSettingFunction.SENT.size() == 2, 15000);
+        assertEquals("setting 57=6", AptivCarSettingFunction.SENT.get(1));
+        render(a, "live-vehicle-auto.png");
+        // held: then the driver's own pick stays for the drive
+        pump(4500);
+        AptivCarSettingFunction.VALUES.put(Car.F_DRIVE_MODE, 1);
+        pump(4000);
+        assertEquals(AptivCarSettingFunction.SENT.toString(), 2, AptivCarSettingFunction.SENT.size());
+        // engine off and on again: Eco again
+        CarPropertyManager.put(Car.P_IGN, 0, 2);
         pump(3000);
         CarPropertyManager.put(Car.P_IGN, 0, 4);
-        waitFor(() -> AptivCarSettingFunction.SENT.contains("setting 57=6"), 15000);
+        waitFor(() -> AptivCarSettingFunction.SENT.size() == 3, 15000);
+        assertEquals("setting 57=6", AptivCarSettingFunction.SENT.get(2));
     }
 
     @Test public void coldStartHeating() throws Exception {

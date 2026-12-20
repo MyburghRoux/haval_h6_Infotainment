@@ -139,7 +139,11 @@ final class VehiclePage extends Page {
         LinearLayout r1 = u.row();
         autoMode = u.button("", false);
         autoMode.setOnClickListener(new View.OnClickListener() { public void onClick(View v) {
-            flip(Auto.K_MODE); } });
+            // Off, Normal, Eco, Off...
+            int cur = Auto.startMode(car.prefs), i = 0;
+            for (int k = 0; k < Auto.START_MODES.length; k++) if (Auto.START_MODES[k] == cur) i = k;
+            car.prefs.edit().putInt(Auto.K_START_MODE, Auto.START_MODES[(i + 1) % Auto.START_MODES.length]).apply();
+            showAuto(); } });
         r1.addView(autoMode);
         card.addView(r1);
         card.addView(u.gap(1, 12));
@@ -186,16 +190,15 @@ final class VehiclePage extends Page {
     void showAuto() {
         if (autoMode == null) return;
         android.content.SharedPreferences p = car.prefs;
-        boolean mode = Auto.modeOn(p), heat = Auto.heatOn(p);
-        int saved = Auto.savedMode(p);
-        autoMode.setText(mode ? "Remember drive mode: ON" + (Auto.validMode(saved) ? " (" + car.modeName(saved) + " next start)" : "")
-                : "Remember drive mode: OFF");
-        u().lit(autoMode, mode);
+        boolean heat = Auto.heatOn(p);
+        int sm = Auto.startMode(p);
+        autoMode.setText("Drive mode at start: " + (sm < 0 ? "OFF" : car.modeName(sm)));
+        u().lit(autoMode, sm >= 0);
         autoHeat.setText(heat ? "Automatic heating: ON" : "Automatic heating: OFF");
         u().lit(autoHeat, heat);
         autoBelow.setText("below " + Auto.below(p) + " °C");
         autoSeat.setText("seat " + Auto.seatLevel(p));
-        String note = "At each start, parked: the last drive mode comes back; when it's colder outside than the set "
+        String note = "At each start, parked: the drive mode is set to the one picked here; when it's colder outside than the set "
                 + "temperature, the driver's seat heat comes on. Works with H6 Dash closed too, "
                 + "for 4 minutes after the head unit wakes.";
         autoNote.setText(Auto.last.isEmpty() ? note : "Last: " + Auto.last + "\n" + note);
@@ -245,7 +248,7 @@ final class VehiclePage extends Page {
         TextView t = ui.caps(title.toUpperCase(java.util.Locale.ROOT));
         head.addView(t, new LinearLayout.LayoutParams(0, Ui.WRAP, 1f));
         TextView open = ui.button("Open in car", false);
-        open.setTextSize(android.util.TypedValue.COMPLEX_UNIT_PX, ui.px(15));
+        open.setTextSize(android.util.TypedValue.COMPLEX_UNIT_PX, ui.px(Draw.legible(15)));
         open.setPadding(ui.px(16), ui.px(8), ui.px(16), ui.px(8));
         open.setOnClickListener(new View.OnClickListener() { public void onClick(View v) { launcher.openVehicle(action); } });
         head.addView(open);
