@@ -45,7 +45,7 @@
 
 | Property | Value |
 |----------|-------|
-| Vehicle | 2021 Haval H6 (2nd gen), VIN `VIN-REMOVED` |
+| Vehicle | 2021 Haval H6 (2nd gen), VIN withheld |
 | Product model | `B01G` (GWM model code) |
 | OS brand/integrator | **APTIV** (tier-1 supplier) |
 | Product name/device | `gwmv3` |

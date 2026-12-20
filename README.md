@@ -2,7 +2,29 @@
 
 > Unlocking hidden capabilities, ADB access, and system-level control on the Haval H6 infotainment platform.
 
-**Status: ADB-over-WiFi ✅ · Root ✅ · Full system recon ✅ · Whitelist bypass ✅ · Apps installed ✅**
+**Status: ADB-over-WiFi ✅ · Root ✅ · Full system recon ✅ · Whitelist bypass ✅ · Apps installed ✅ · H6 Dash 1.3 on the car ✅**
+
+---
+
+## 🏁 H6 Dash: the app this research made possible
+
+<img src="haval-h6dash/docs/screenshots/home.png" alt="H6 Dash Home page on the H6's 1920x720 screen" width="100%">
+
+**[H6 Dash](haval-h6dash/)** is a native dashboard and control app that runs on the H6's own head unit as a system app.
+It reads what the car knows but never shows, and controls the car through a short, tested allow-list.
+
+| | | |
+|---|---|---|
+| <img src="haval-h6dash/docs/screenshots/drive.png" alt="Drive"> | <img src="haval-h6dash/docs/screenshots/trail.png" alt="Trail"> | <img src="haval-h6dash/docs/screenshots/climate.png" alt="Climate"> |
+| **Drive**: speed, gear, temperatures, tyres, driveline, acceleration timers, pothole memory | **Off-road**: air-down helper, pitch and roll, side cameras, GPS track and the way back | **Comfort**: climate, seats, windows and sunroof, ambient light, equaliser and loudness |
+| <img src="haval-h6dash/docs/screenshots/logbook.png" alt="Logbook"> | <img src="haval-h6dash/docs/screenshots/health.png" alt="Health"> | <img src="haval-h6dash/docs/screenshots/home-night.png" alt="Night look"> |
+| **Trips**: trip meters, fuel costs, fill-up log, logbook with CSV export | **Vehicle**: 12 V battery, service, slow-puncture watch, every car setting and signal | **Day and night** looks that follow the real sunset and sunrise |
+
+Plus automations that stop the moment you take over: arrive cool after a hot park, a hot-day sunroof
+air dump, an automatic sunshade, recirculation in tunnels and dust, remembered drive mode, seat heating,
+and close-all when you leave.
+
+**→ [Full tour, features and install guide](haval-h6dash/README.md)**
 
 ---
 
@@ -43,7 +65,7 @@ Goals:
 
 | Property | Value |
 |----------|-------|
-| Vehicle | 2021 Haval H6, VIN `VIN-REMOVED` |
+| Vehicle | 2021 Haval H6 Super Luxury 2.0T 4x4 (petrol, 7DCT) |
 | OS integrator | **APTIV** (tier-1), product brand HAVAL, model `B01G` |
 | Platform | `gwmv3` / `V3_ICC`, HUT `gwmv3-PV B06/Overseas High Internal Amp` |
 | SoC | **Renesas R-Car H3 (`r8a7795`)**, board `salvator-x`, 4× Cortex-A57-class, arm64-v8a |
@@ -117,7 +139,11 @@ adb shell setprop persist.adb.tcp.port 5555
 
 ## 🧱 Package Install Whitelist (the "session invalid" error)
 
-GWM's framework carries a custom install whitelist (`dumpsys package`):
+GWM's framework carries two custom lists, built into `framework-res.apk`
+(`config_packageInstallWhitelist` and `config_packageUpgradeWhitelist`), checked by
+`com.android.server.pm.PackageInstallerWhitelist` for installs started on the head unit
+(the upgrade list names 21 apps: GWM's own, WeChat, AutoNavi and a few media apps).
+The install list, from `dumpsys package`:
 
 ```
 Package install whitelist:
@@ -267,6 +293,10 @@ All data is simulated (no hardware needed). Screenshots in `haval-h6-poc/screens
 
 ```
 README.md                    ← this file
+haval-h6dash/                ← H6 Dash, the head-unit app (see its README)
+haval-monitor/               ← first native live-data app (proved the read path)
+haval-probe/                 ← step-1 probe: platform signing and car-service access
+haval-dash/                  ← earlier WebView dashboard (hit Chrome 66 limits)
 COMMANDS.md / .pdf           ← vehicle command reference (incl. OBD app spec §23)
 apkSideloading/code.md       ← sideloading research
 haval-h6-poc/                ← OBD app simulator (Vite/JS)

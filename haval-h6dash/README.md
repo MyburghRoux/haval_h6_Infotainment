@@ -1,362 +1,344 @@
-# haval-h6dash — H6 Dash
+<div align="center">
 
-A native dashboard for the 2021 Haval H6 head unit (APTIV gwmv3,
-Android 9, 1920×720). Eight tabs, laid out for right-hand drive (the driver's
-information sits on the right): **Drive, Trip, Trail, Climate, Camera, Vehicle, All data, Perf**.
+# H6 Dash
 
-It matches the approved concept screens in `concepts/full-set/`.
+**A native dashboard and control app for the 2021 Haval H6 head unit**
 
-It reads standard `android.car` properties and the Aptiv vendor functions
-(`getVehicleFunctionValue/State`, `getHvacFunctionValue`, `getVehicleGear`, and the
-`toTemperatureValue` converter), the same read path `haval-monitor` already proved on
-this unit.
+Live car data, climate and cabin controls, trips and fuel costs, off-road tools and automations,
+on the car's own 1920 × 720 screen.
 
-**It writes to the car only through Climate controls** (see below), which are off until
-the driver turns them on. Those go through one allow-list (`Controls.java`): the climate
-calls the car's own app makes, and seat and steering-wheel heat. Nothing else is written:
-no car properties, no system settings, no GWM feature flags, no shell commands, and the
-OBD dongle still refuses to clear fault codes. `WriteGuardTest` fails the build if a write
-appears anywhere else. Buttons such as "Open climate controls", "Open in car" and "Open
-dashcam" open the car's own apps.
+![Version](https://img.shields.io/badge/version-1.3-b3122e)
+![Android](https://img.shields.io/badge/Android-9%20(API%2028)-3ddc84)
+![Head unit](https://img.shields.io/badge/head%20unit-Aptiv%20gwmv3-555)
+![Tests](https://img.shields.io/badge/off--car%20tests-99%20passing-2e7d32)
+![Drive](https://img.shields.io/badge/layout-right--hand%20drive-444)
 
-## Install (5 minutes)
+<img src="docs/screenshots/home.png" alt="H6 Dash Home page" width="100%">
 
-Root ADB over WiFi resets every power cycle. Turn it back on in Engineering Mode
-first, the same as for haval-monitor.
+</div>
 
-```bash
-cd haval-h6dash
-bash deploy.sh <car-ip> --prebuilt   # installs H6Dash.apk from this folder, launches it, tails the log
-```
+---
 
-`deploy.sh` checks the install afterwards. It says `installed as system uid (1000): car access OK`
-when the unit accepted the platform signature. If it says the install failed with
-`SHARED_USER_INCOMPATIBLE`, the APK isn't signed with this unit's platform key, and the
-`haval-probe/keys/README.md` in your repo covers the platform key.
+## Contents
 
-Or by hand:
+- [What it is](#what-it-is)
+- [Tour](#tour)
+  - [Home](#home) · [Drive](#drive) · [Off-road](#off-road) · [Comfort](#comfort) · [Trips](#trips) · [Vehicle](#vehicle)
+- [Day and night](#day-and-night)
+- [Automations](#automations)
+- [Safety: what it may change](#safety-what-it-may-change)
+- [Install](#install)
+- [Updates and logs without a laptop](#updates-and-logs-without-a-laptop)
+- [Build and test](#build-and-test)
+- [Project layout](#project-layout)
+
+---
+
+## What it is
+
+The 2021 H6's head unit (Aptiv, Android 9) knows far more about the car than its own screens show:
+tyre temperatures, oil temperature, wheel speeds, the AWD coupling, pedal positions, the 12 V
+battery's health and the car's settings. H6 Dash reads all of it and presents it in one app made
+for this screen and this car, laid out for **right-hand drive**: the driver's information and the
+navigation sit nearest the driver.
+
+It also controls the car through a short, tested allow-list: climate, seats, windows, sunroof and
+sunshade, ambient light, drive settings and the theme. Every change is read back from the car and
+confirmed on screen.
+
+| | |
+|---|---|
+| **Pages** | 20 pages in 6 sections, plus a header with quick climate, fan, volume and now playing |
+| **Reads** | Android car properties, Aptiv vendor functions, GPS, the motion sensor, and an optional Bluetooth OBD dongle |
+| **Writes** | Only through one allow-list (`Controls.java`); a build test fails if a write appears anywhere else |
+| **Runs** | Opens itself at start; a background service keeps the logbook, automations and watches going |
+| **Needs** | Signing with the head unit's platform key (installs as the system user, uid 1000) |
+
+---
+
+## Tour
+
+All screenshots are rendered by the off-car tests with demo data, at the screen's real 1920 × 720.
+
+### Home
+
+<img src="docs/screenshots/home.png" alt="Home" width="100%">
+
+Day-to-day at a glance: speed and gear, fuel and range, windows and sunroof (with **Close all**,
+which needs a second tap within 5 seconds), climate, this drive, and tyres and service.
+Tap a card to open its page. The driver's side is on the right, as in the car.
+
+### Drive
+
+| Overview | Performance |
+|---|---|
+| <img src="docs/screenshots/drive.png" alt="Drive"> | <img src="docs/screenshots/perf.png" alt="Performance"> |
+
+**Overview:** speed dial with gear, rpm and boost; temperatures (coolant, oil, gearbox, intake);
+fuel and range; the 12 V battery; tyres with pressure and temperature; and the driveline: which
+axle is engaged and whether a wheel is spinning. The drive-mode chip opens drive mode, steering
+and auto stop-start.
+
+**Performance:** pedals (brake, accelerator, torque), engine load, throttle, airflow and live
+fuel economy; a G-meter; peaks since the last reset; and **acceleration timers** for 0–60 and
+0–100 km/h from a standstill and 80–120 km/h rolling, timed from the car's own speed.
+
+<img src="docs/screenshots/road-watch.png" alt="Road watch" width="100%">
+
+**Road watch:** a **pothole memory**. A sharp jolt on an otherwise smooth road is saved with its
+place and direction, and the next time you drive towards it the header warns "Pothole ahead",
+about 250 m before. Hard brakes and big jolts are kept as snapshots: 30 seconds before and 10 after.
+
+### Off-road
+
+| Trail | Air down and track |
+|---|---|
+| <img src="docs/screenshots/trail.png" alt="Trail"> | <img src="docs/screenshots/air-down.png" alt="Air down and track"> |
+
+**Trail:** an air-down helper with target pressures for road, gravel, sand and rocks, and how much
+to let out of each tyre; the driveline and terrain mode; altitude, barometer, heading and steering
+angle; pitch and roll with a tilt alarm; daylight left, worked out on the car with no internet; and
+the 360 module's **side cameras** shown inside the page.
+
+**Air down and track:** the tilt alarm's limits; a **GPS track recorder** that writes GPX files
+(they open in Google Earth, Gaia or OsmAnd) and shows **the way back**; and the slow-puncture watch.
+
+<img src="docs/screenshots/trail-log.png" alt="Trail log" width="100%">
+
+**Trail log:** each off-road run with distance, climb and descent, highest and lowest point,
+steepest pitch and roll, and wheel-spin moments; daylight left; an arrow and distance **back to the
+tar**; and a surface reading. After 20 seconds of rough road, or wheels slipping in Normal, Eco or
+Sport, it suggests switching to Off-road.
+
+### Comfort
+
+| Climate | Cabin |
+|---|---|
+| <img src="docs/screenshots/climate.png" alt="Climate"> | <img src="docs/screenshots/cabin.png" alt="Cabin"> |
+
+**Climate:** power, A/C, auto, recirculation, dual zone and both defrosts; fan 1–7; air direction;
+each side's temperature, set by swiping up or down on the number or with − / +; seat heat; and the
+windows, sunroof and sunshade. The car's own climate pop-up no longer covers H6 Dash when you change
+something.
+
+**Cabin:** the head-up display's height and brightness, ambient light on or off with its brightness,
+the phone charger, and the door and tailgate status.
+
+| Auto climate | Sound |
+|---|---|
+| <img src="docs/screenshots/auto-climate.png" alt="Auto climate"> | <img src="docs/screenshots/sound.png" alt="Sound"> |
+
+**Auto climate:** arrive cool, recirculation in tunnels and on dusty roads, and the sunshade; see
+[Automations](#automations).
+
+**Sound:** a 5-band **equaliser** (Flat, Bass, Vocal, Bright, Road presets, or set your own) and
+**loudness** (Low, Medium, High), which lifts quiet songs, podcasts and calls above road noise. Both
+work on everything played through the head unit: CarPlay, Bluetooth and USB. Off means the sound is
+exactly as before.
+
+### Trips
+
+| Trips | Fuel |
+|---|---|
+| <img src="docs/screenshots/trips.png" alt="Trips"> | <img src="docs/screenshots/fuel.png" alt="Fuel"> |
+
+**Trips:** three trip meters (this drive, this tank, and Trip A), each with distance, economy, fuel
+used, average speed and time.
+
+**Fuel:** range left from your own consumption, the cost of a fill, fuel costs by week and month,
+and a **fill-up log**. When the fuel goes up while you're standing, the Trips button **flashes**;
+press it to enter the pump slip (litres and price). Readings in the first two minutes after a start
+are ignored, so a settling gauge never counts as a fill-up.
+
+<img src="docs/screenshots/logbook.png" alt="Logbook" width="100%">
+
+**Logbook:** every drive, from engine on to engine off, with distance, time, economy, cost and top
+speed, tagged Business or Private (tap to change); weekly, monthly and 30-day totals; and **CSV
+export**. Drives are recorded even when H6 Dash's screen is closed.
+
+### Vehicle
+
+| Settings | Health |
+|---|---|
+| <img src="docs/screenshots/settings.png" alt="Settings"> | <img src="docs/screenshots/health.png" alt="Health"> |
+
+**Settings:** the head unit and cluster **theme**; Android Auto and wireless CarPlay; the automation
+switches; drive mode, steering, auto stop-start, stability control and Expert mode; **Reset all
+trips** (which also clears the logbook, after keeping a backup); **Send logs**; **Updates**; and
+**Open H6 Dash at start**.
+
+**Health:** the 12 V battery from the car's own battery sensor (voltage, health, charge, and lows
+with the engine off), engine warm-up from oil and coolant, short-trip count, and an **engine health
+check** from the OBD dongle that explains each reading in plain words.
+
+| Service | Car settings |
+|---|---|
+| <img src="docs/screenshots/service.png" alt="Service"> | <img src="docs/screenshots/car-settings.png" alt="Car settings"> |
+
+**Service:** the car's service countdown, the four tyres, and the **slow-puncture watch**, which
+learns how your tyres behave and warns when one falls behind the other three.
+
+**Car settings:** around 90 of the car's own settings read live and grouped like its settings app
+(off-road and diff locks, Expert mode, driving, lights, comfort), each with a shortcut into the car's
+own screen.
+
+| All data | Test |
+|---|---|
+| <img src="docs/screenshots/all-data.png" alt="All data"> | <img src="docs/screenshots/test.png" alt="Test"> |
+
+**All data:** every signal the car offers (127 on this H6), searchable, with **Mark values** and
+**Changed only** to find which signal moves when you do something; gauges you can assign; the OBD
+dongle; and **Save report**.
+
+**Test:** every car function the head unit's library knows, with its value's name, plus
+**Diagnostic logging** (off by default) and **Record all signals**, which is how new signals are
+decoded.
+
+---
+
+## Day and night
+
+<img src="docs/screenshots/home-night.png" alt="Home at night" width="100%">
+
+| Drive at night | Climate at night |
+|---|---|
+| <img src="docs/screenshots/drive-night.png" alt="Drive at night"> | <img src="docs/screenshots/climate-night.png" alt="Climate at night"> |
+
+The day look is the cream of the headliner with the paint's red; the night look is black trim with
+cream text, so the screen doesn't light up the cabin. **Automatic** switches at the real sunset and
+sunrise for where the car is, worked out on the car. Tap the clock to choose Automatic, Day or Night;
+the choice is remembered.
+
+---
+
+## Automations
+
+Each one has its own switch, runs once per drive, and **stops the moment you change the same
+thing yourself**, leaving your setting in place.
+
+| Automation | What it does |
+|---|---|
+| **Arrive cool** | After a hot park, A/C on, 16 °C and fan 6 for 1–5 minutes, then your own temperature and fan come back. The time depends on how hot the cabin got, worked out from the outside temperature, how long you were parked, and the sun. Only after you've actually been away (doors locked, or parked 15 minutes or more), never on a quick restart. |
+| **Hot-day air dump** | Above 30 °C after a hot park, the sunroof tilts for a minute to let the heat out, then closes. |
+| **Sunshade** | Closes the sunshade once a drive when the sun is over 50° and it's 28 °C or more outside; open it again and it stays open. |
+| **Recirculate by itself** | In tunnels, on dusty gravel roads, and at spots you've saved (a smoky stretch, a dump, a factory), then fresh air again after. |
+| **Remember drive mode** | The car always starts in Standard; this brings back the mode you last chose. |
+| **Automatic seat heating** | Below a temperature you choose, at the level you choose. |
+| **Close all when leaving** | Switch the engine off with a window or the sunroof open, and they close 3 seconds later. |
+| **Open H6 Dash at start** | H6 Dash opens on Home a few seconds after the head unit starts. |
+
+The last park (when, how hot outside, what was set) is kept in a file on the head unit, so the
+automations make the right call even after the head unit restarts.
+
+---
+
+## Safety: what it may change
+
+- **One allow-list.** Everything H6 Dash sends to the car goes through `Controls.java`.
+  `WriteGuardTest` fails the build if a car write, system setting or shell command appears
+  anywhere else.
+- **Parked-only actions.** Resets, updates, renaming and similar actions only work below 8 km/h.
+- **Read-back.** Every change is read back from the car for up to 4 seconds and shown in green
+  (confirmed), amber (sent, not confirmed) or red (not sent).
+- **The OBD dongle only reads.** Reading fault codes is allowed; clearing them, and every other
+  command that would change the engine computer, is refused in code before it reaches the dongle.
+- **Quiet by default.** No logging and no drive files unless Diagnostic logging is switched on.
+- **Recovers by itself.** If the car service or vendor API stops answering, H6 Dash reconnects.
+  If a value stops coming, it shows a dash instead of an old number. Speed and rpm have their own
+  reader, so a slow reading elsewhere can't freeze them.
+
+> [!WARNING]
+> This is a personal project for one car, not a GWM or Aptiv product. Installing it means signing
+> with the head unit's platform key and running as the system user. You use it at your own risk.
+
+---
+
+## Install
+
+H6 Dash must be signed with the head unit's platform key, so the unit accepts it as a system app.
+The 2021 H6 ships a test-keys build (the public AOSP test key); the key files stay out of this
+repository.
+
+1. Turn on ADB over Wi-Fi in the car's Engineering Mode, and put the head unit and your laptop on
+   the same network (a phone hotspot works).
+2. Install and launch:
 
 ```bash
 adb connect <car-ip>:5555
-adb root
-adb connect <car-ip>:5555
+adb root && adb connect <car-ip>:5555
 adb install -r H6Dash.apk
 adb shell am start -n com.haval.h6dash/.MainActivity
-adb logcat -s H6Dash                  # what the app found: car service, vendor API, GPS
 ```
 
-Handy launch options:
+Or use `bash deploy.sh <car-ip> --prebuilt`, which checks that the unit installed it as the system
+user. `tools/car.sh go` does a full car visit: finds the head unit, backs up the installed version,
+installs, and records the session (see `CAR-VISIT.md`).
+
+Useful launch options:
 
 ```bash
-adb shell am start -n com.haval.h6dash/.MainActivity --ez demo true    # made-up data, to see the layout
-adb shell am start -n com.haval.h6dash/.MainActivity --ez demo false   # back to live data
-adb shell am start -n com.haval.h6dash/.MainActivity --ei tab 1        # open on a tab (0 = Drive, 1 = Trip … 6 = All data, 7 = Perf)
+adb shell am start -n com.haval.h6dash/.MainActivity --ez demo true   # demo data, to see the layout
+adb shell am start -n com.haval.h6dash/.MainActivity --ei tab 18      # open on a page (18 = Home)
 ```
 
-To build from source instead: `bash deploy.sh <car-ip>` (Gradle, same setup as
-haval-monitor). `tools/build-linux.sh` builds the same APK on Linux without the
-Android SDK.
+To remove it: `adb uninstall com.haval.h6dash`.
 
-## Send me what the car reports
+---
 
-On **All data**, tap **Save report**. It writes every signal the car offers, with its
-value right now (and, for vendor functions, the car's own state word: 64 means
-normal), plus connection and GPS status, to one text file. It only reads.
-The button shows how many signals it saved, and the line under the search box
-shows where. Then:
+## Updates and logs without a laptop
+
+**Send logs** (Vehicle › Settings): the head unit opens a small page on your phone's hotspot for
+15 minutes. Open the address it shows on your phone, enter the 4-digit code, and download a zip
+of the logbook, tracks, settings and log. Ten wrong codes close it.
+
+**Updates** (Vehicle › Settings): checks this repository's
+[releases](https://github.com/MyburghRoux/haval_h6_Infotainment/releases) for a newer
+`h6dash-<version>` build, then installs it while parked. Before installing, it checks that the
+release is a newer H6 Dash signed with the same key.
+
+> [!NOTE]
+> The head unit's Android has a built-in list of the apps allowed to install updates, and H6 Dash
+> isn't on it yet, so an install started from the car is refused with "Package upgrade whitelist
+> prevents installing". Until that's solved, install updates over ADB as above.
+
+Publishing a release: `tools/release.sh` uploads `H6Dash.apk` as release `h6dash-<versionCode>`.
+
+---
+
+## Build and test
 
 ```bash
-adb pull /sdcard/Android/data/com.haval.h6dash/files/h6dash-report.txt
+# build (JDK 17, Android SDK)
+./gradlew assembleRelease
+# sign with the platform key
+zipalign -f -p 4 app/build/outputs/apk/release/app-release-unsigned.apk aligned.apk
+apksigner sign --key platform.pk8 --cert platform.x509.pem --out H6Dash.apk aligned.apk
 ```
 
-If the line under the search box shows a `/data/...` path instead (the unit can keep
-system apps away from shared storage), pull that path; root ADB can read it.
+The app is plain Android with no AndroidX. It reaches `android.car` and Aptiv's `aptiv.support.car`
+by reflection, so it builds without either SDK.
 
-One report parked and one with the engine running is enough to map coolant,
-intake, gearbox, boost and battery volts.
-
-## Roll back
+**Off-car tests:** `tools/render-test` runs the real page code on the desktop and renders every page
+to PNG (these screenshots come from it). Its 99 tests cover each page with demo data, no car, a
+simulated live car and garbage values; the trip, fuel, logbook, automation and puncture logic; and
+the write guard.
 
 ```bash
-adb uninstall com.haval.h6dash
+cd tools/render-test && mvn test -Dout.dir=/path/to/shots
 ```
 
-That removes the app and its saved settings. Nothing on the car changes, because
-the app never wrote anything.
+---
 
-## What the first start should show
+## Project layout
 
-1. The top-left chip turns **LIVE** within a few seconds. **WAITING** means the
-   car service answered but no value has arrived yet. **NO DATA** means neither
-   the car service nor the vendor API connected; `logcat -s H6Dash` says why.
-   The app retries every 10 s, three times, and again whenever you come back
-   to it from another screen. If the vendor API stops answering for 15 s, the app
-   connects to it again by itself. The line under the search box on
-   All data says the same in one place: car service, vendor API, climate.
-2. Drive: speed, rpm, fuel, range and odometer from standard properties; gear from
-   the vendor API when it offers it, as GWM's own home screen does.
-   Engine oil temperature fills in. Coolant, intake, gearbox and boost read
-   "see All data" until you assign them there (see below).
-3. Trail: altitude, heading and speed from GPS, worked out the same way as
-   Engineering Mode. The card title shows the satellite count. Tyres, barometer
-   and diff locks come from the vendor API. A diff lock the car says it doesn't
-   have is greyed out, not shown as open.
-4. The app fills the whole 1920x720 screen. If the car keeps its own top bar
-   and left rail showing over it, the dashboard shrinks to fit the space beside
-   them (`logcat` says `system bars take l=100 t=80 …`). To leave the app, tap
-   the **HAVAL / H6 Dash** wordmark at top left: it opens the car's home screen.
-   Recon also shows a swipe strip on the left edge that should bring the car's
-   rail back. Check both once while parked.
-5. The power split shows zero while parked. That's what FINDINGS.md saw too: it
-   needs the car moving. If the car marks axle torque as not available (another
-   H6 does), the card says "no torque reported" instead.
-6. Climate: set the two sides of the car's own climate screen to different
-   temperatures (say 19 and 23) and check that the right-hand number in the app
-   matches your side, the driver's. The car's climate service names its zones
-   "driver" and "passenger", and the only other app that reads them comes from a
-   left-hand-drive market, so on a right-hand-drive H6 they could come out the
-   wrong way round. If they're swapped, tap either seat panel while parked and
-   pick "No, swap the two sides" (kept in the app only; seat heat and ventilation
-   swap with it).
-
-## Car visits: tools/car.sh
-
-`CAR-VISIT.md` is the step-by-step for a visit. `tools/car.sh go` finds the head unit on the
-hotspot, backs up the installed H6 Dash, installs `H6Dash.apk` and records the car's log;
-`popup` captures the AC pop-up's window, `pull` copies drive logs, settings and the car's own
-apps (read-only), `report` summarises the session (`tools/analyze_session.py`), and
-`rollback` puts the previous H6 Dash back, and `dump` (part of `go`) copies every GWM/Aptiv app and
-the vendor framework jars to `../recon/dump-<date>/` (local only, not in git). `tools/find_popup.sh` decompiles the copied apps
-and lists where the AC pop-up is likely made.
-
-**Drive log:** while connected to the car, H6 Dash writes one CSV line a second to
-`Android/data/com.haval.h6dash/files/drive/` on the head unit: raw and scaled speed, the
-display-speed property 291504648, GPS speed, rpm, gears, torque split and its state, drive
-mode, climate, and the last control result. No position is recorded. One file per start,
-the last 20 kept.
-
-## Climate controls (new, test on the car first)
-
-On the Climate tab, **Controls OFF / ON** (bottom right) turns them on; the choice is kept.
-With controls on, the same tiles change the car:
-
-- **Power, A/C, Auto, Recirculate, Dual zone, Front/Rear defrost**: tap to switch
-  (vendor climate actions 7, 2, 3, 4, 5, 10, 11).
-- **Temperature**: − / + on each side, half a degree a tap (vendor climate values 38/39,
-  in the car's own steps; 16 to 32 °C).
-- **Fan**: tap a bar for that speed, 1 to 7 (value 40). Turning the fan off is Power.
-- **Air direction**: tap to step through face, face and feet, feet, feet and screen,
-  screen (value 19).
-- **Seat heat / ventilation**: tap a bar for that level; tap the lit top bar again for off
-  (functions 64 to 67). **Wheel heat** tile: on/off (function 149).
-  Seat ventilation and Wheel heat are hidden, and never sent, when the car says they
-  aren't fitted (its NOT_EXIST state); this H6 has neither.
-
-Each change is logged (`adb logcat -s H6Dash` shows `control: sent …` and `confirmed by the
-car` or `car did not confirm`) and read back for up to 4 seconds; the result shows above the
-buttons in green (car confirmed), amber (sent, not confirmed) or red (not sent). In demo
-mode nothing is sent. If the climate sides were swapped, the controls follow the swap. With
-controls on, only a seat panel's title row asks which side is the driver's.
-
-Untested on the car so far: the calls are the ones FINDINGS decoded from the car's own
-climate app, but whether each one moves the car, and whether the car's AC pop-up appears
-when H6 Dash changes something, is what the first test will show.
-
-## Trip
-
-The Trip tab has three trip meters, worked out in the app from the odometer, speed and
-fuel gauge. The app doesn't read or reset the car's own trip computer.
-
-- **This drive** (right, the driver's side) starts again each time the ignition comes on,
-  and after 30 minutes without the app running.
-- **This tank** starts again when the fuel gauge jumps up by 8% or more while parked.
-- **Trip A** only starts again when you tap Reset Trip A (parked only, and it asks first).
-
-Distance comes from adding up speed until the odometer has moved 5 km, then from the odometer.
-Fuel used comes from the fuel gauge's drops, times the tank size the car reports (or 61 L
-if it doesn't, marked with ≈). The gauge moves in steps, so average economy only shows after
-20 km and 2 L. Treat it as a guide, not the cluster's figure. The trips are kept when the app closes.
-
-## Perf
-
-The Perf tab (last in the bar, so the other tab numbers didn't change) has three cards.
-
-- **Acceleration** (right, the driver's side): 0–60 and 0–100 km/h from a standstill, and
-  80–120 km/h rolling. The app times them from the car's own speed, which it reads four times
-  a second, and works out the moment each speed was passed from the readings either side. Expect
-  them to be right to about a tenth of a second, not to the hundredth a timing box gives.
-  - 0–60 and 0–100: stop fully (the line says "ready: go when you like"), then go. The clock
-    starts as the car passes 1 km/h.
-  - 80–120: be below 80 ("ready: speed up through 80"), then accelerate through it.
-  - A run is dropped if the speed falls 5 km/h below its best so far (you lifted off), stops
-    climbing for 3 s (you settled at a cruise), takes over 30 s, or the speed stops coming in
-    for 2 s. While a run is going its row turns amber with the
-    clock running.
-  - The last time and the best time are kept when the app closes. **Reset best times** clears them
-    (parked only, and it asks first).
-  - The car's speed signal can lag a little behind GPS; the times are still fine for comparing
-    one run against another on this car.
-- **Peaks** (middle): top speed, highest rpm, most boost, hottest coolant, oil and intake air
-  since the last **Reset peaks** (or since the app started). Boost and the temperatures show once
-  their gauges have a source (the car, a slot you assigned, or the OBD dongle).
-- **Engine** (left): engine load, throttle, airflow, fuel flow and economy right now. The head
-  unit doesn't share these, so they come from the OBD dongle only (see below); without one the
-  card says so. Fuel flow comes from the engine's own fuel rate (PID 5E) when it answers, else it
-  is worked out from airflow (PID 10) for petrol at 14.7:1, marked ≈ (reads a little low at full
-  throttle, where the engine runs richer). Economy shows above 5 km/h.
-
-Nothing on this tab is sent to the car. Renders: renders/live-perf.png (after a launch),
-renders/live-perf-timing.png (mid-run), renders/live-obd-perf.png (engine card from a dongle),
-renders/demo-7.png.
-
-## Night look
-
-At night the screen goes black with an ice-blue accent (concept D), so the OLED panel isn't
-lighting up the cabin. It follows the car's night flag, the same one that dims the car's own
-screens when the headlights come on. It waits 3 seconds before going dark and 20 seconds before
-going light again, so a tunnel or a bridge doesn't make it flicker. Warnings (cold engine, low
-fuel, a low tyre, reverse) stay amber in both looks.
-
-Tap the clock (top right) while parked to choose: Automatic, Day or Night. If the car never
-sends the night flag, Automatic stays in the day look; pick Night by hand then.
-Renders: renders/night-0.png to night-6.png.
-
-## OBD backup (optional, needs a Bluetooth dongle)
-
-If the head unit never shows coolant, boost or the others, a cheap Bluetooth ELM327 dongle
-(the "OBD2 Bluetooth" plug, about R150 to R400) in the OBD port under the dash can fill them in.
-
-1. Plug the dongle in and switch the ignition on.
-2. All data tab > OBD DONGLE > Choose dongle (parked). Pick it from the paired list, or
-   Search for a new dongle. If the car asks for a PIN, it's usually 1234 or 0000.
-3. The line under the button says what it's doing, and which gauges it's giving.
-
-What it reads (standard OBD mode 01): coolant (PID 05), manifold pressure (0B, turned
-into boost against the outside pressure, from PID 33 or else the car's own barometer),
-intake air (0F), module voltage (42) and engine oil (5C, which many cars don't answer).
-The car's own value always wins; the dongle only fills a gauge the car leaves empty, and
-Drive marks those with a small OBD. For the Perf tab it also reads engine load (04),
-throttle (11), airflow (10) and fuel rate (5E), each only if the engine says it has it.
-
-**Fault codes.** If the engine light comes on, tap **Read fault codes** on the OBD card
-(parked, ignition on). The app asks once for the stored codes (OBD mode 03) and the pending
-ones (mode 07), and lists them under the button with a plain meaning for the common standard
-codes (P0301 "misfire on cylinder 1", P0420 "catalytic converter below threshold"…); others say
-which system they belong to, and whether they're a standard code or one of GWM's own. The codes
-also go into the Save report file. Look a GWM-specific code (P1xxx, U1xxx…) up in a workshop
-tool or with the dealer.
-
-The app can't clear codes. Modes 03 and 07 only report; mode 04 (clear codes and reset the
-engine's readiness tests), mode 08 (run a test) and every other mode are refused in the code
-before anything reaches the dongle (see Elm.java and ObdTest).
-
-Not yet tried on the H6: whether this head unit's Bluetooth lets apps open a serial link
-(it's built for phones), and which PIDs GWM's engine computer answers. Bluetooth LE-only
-dongles (some "iOS" ones) won't work; the classic Bluetooth kind does.
-
-## Where every value comes from
-
-Each vendor function also has a state word. Once the car marks any of them as normal
-(64), the app hides values it marks as not on this car, not available or invalid,
-because those still read 0. Another H6 on this unit reads 0 for diff locks it doesn't
-have and for axle torque it doesn't share. All data shows the reason next to such a
-value, and the report says whether state words are in use.
-
-| Screen value | Source | Confidence |
-|---|---|---|
-| Speed | `PERF_VEHICLE_SPEED` 291504647. On this H6 it carries the raw CAN count, 0.05625 km/h a step (on a 2026-12-15 drive the car said 409 while GPS said 22.7 km/h). Taken that way until 8 seconds of driving above 12 km/h with GPS shows it is plain km/h or m/s instead; the answer is kept. Falls back to GPS speed | high, measured on the car; unit checks itself |
-| RPM | `ENGINE_RPM` 291504901 | high, present |
-| Gear | The vendor's gear call (0 P, 1 R, 2 N, 3 D, 4 M), which the stock GWM launcher uses, when the firmware has it; else `GEAR_SELECTION` 289408000. `CURRENT_GEAR` 289408001 adds the number in manual | high, present. Reverse also hands the screen to the car's own camera |
-| Fuel % | `FUEL_LEVEL` 291504903 ÷ `INFO_FUEL_CAPACITY` 291504388 | medium: capacity may be absent, then shown as raw |
-| Range | the cluster's own fuel range, Aptiv fn 1800 in km (what GWM's home screen reads, so it matches the dash); else `RANGE_REMAINING` 291504904: metres once any reading passes 2500 (or is too big for the fuel left), otherwise km | medium, not confirmed in recon |
-| Odometer | `PERF_ODOMETER` 291504644 | high, present |
-| Outside temp (top bar, Climate) | `ENV_OUTSIDE_TEMPERATURE` 291505923; else the cluster's fn 1809 (raw x 0.5 - 40, as GWM's home screen reads it) | high, present |
-| Engine oil temp | `ENGINE_OIL_TEMP` 291504900 | high, present |
-| Coolant | `ENGINE_COOLANT_TEMP` 291504897 if it ever answers, else a slot you assign | low: absent on this unit |
-| Intake, gearbox, boost, battery volts | slots you assign on All data | needs one session with the engine running |
-| Power split | Aptiv fn 193 / 194, read as torque levels from 0 to 100 per axle (the other open H6 app reads them as percent); the big numbers are each axle's share of the two. Anything outside 0 to 100 shows a dash | confirmed live, 0 when parked; scale from that app |
-| Diff locks | Aptiv fn 191 front, 188 centre, 190 rear; a lock the car marks as not on this car is greyed out | named in the car's own off-road screen |
-| Barometer | Aptiv fn 186: a reading from 100 to 254 is a one-byte value at 0.59 kPa a step (171 is 100.9 kPa, how the other open H6 app reads it); larger numbers are taken as hPa or Pa | named; scale from that app, check it against the car's own off-road screen |
-| Tyre pressure / temperature | Aptiv fn 160–163 / 164–167 | named, scale unconfirmed: Pa (another H6 reports 225090 for 2.25 bar), tenths of a kPa, kPa or bar×10 are recognised; 65535 is the car's "no value" and shows a dash; if the number fits none of those, the car's raw number shows, dimmed, marked "raw" |
-| Battery SOC | Aptiv fn 225 | named |
-| Drive mode chip | Aptiv fn 57 (fn 294 on some trims) | named; the numbers' meaning isn't in any app on the unit, so the chip says "Mode N". Tap it while parked to name that number after the car's own display (Eco, Sport, Snow…); the name is kept in the app only and also shows on the Vehicle tab's Driving mode row. The list mentions that another H6 app reads 0 as standard, 1 as sport and 6 as eco (see RESEARCH.md) |
-| Climate toggles (read; see Climate controls for writes) | Aptiv HVAC 2 A/C, 3 Auto, 4 Recirc (1 and 2 both count as recirculating), 5 Dual, 7 Power, 10/11 defrost (the car's own climate app reads these); the standard HVAC props only while the vendor climate API isn't ready, because FINDINGS shows that layer is the AOSP sample VHAL | high |
-| Set temperatures | Aptiv HVAC 38 / 39 step index, turned into °C by the car's own converter (`AptivCarHvacFunction.toTemperatureValue`, which only converts and sends nothing) when it agrees that 18 °C is step 4, otherwise by °C = 16 + 0.5 × index; All data's report says which. If 38 / 39 are silent: HVAC 16 / 17 in tenths of a degree (215 = 21.5 °C, what the stock launcher reads on another H6). Last resort: `HVAC_TEMPERATURE_SET` 358614275 | high |
-| Fan | Aptiv HVAC 40, else HVAC 18 (0 to 7, the stock launcher's channel), else `HVAC_FAN_SPEED` 356517120 | high |
-| Airflow (under Fan) | Aptiv HVAC 19, else `HVAC_FAN_DIRECTION` 356517121: 0 face, 1 face and feet, 2 feet, 3 feet and windscreen, 4 windscreen, 7 automatic (the other H6 app's decompile of the stock launcher). Anything else shows nothing | named |
-| Seat heat / ventilation, wheel heat | Aptiv fn 64–67, 149 | named |
-| Cabin temp | 358614273 if the unit ever reports it (not an AOSP id, not in the unit's list), so expect a dash | low |
-| Altitude | NMEA GGA mean-sea-level height, else `Location.getAltitude()` (GPS ellipsoid height, labelled "m GPS"); "m last fix" once GPS drops, "m est." from the barometer when there is no GPS height at all | high: same listener Engineering Mode uses |
-| Heading | GPS bearing when moving faster than 1.5 m/s | high |
-| Satellites | `GnssStatus` callback, used-in-fix count | high |
-| Pitch / roll | Android gravity sensor, else accelerometer (ASM330LHH IMU, Aptiv sensor driver) | read wrong on the first drive with the old maths (which assumed the sensor's axes match the screen); now independent of how the sensor is mounted, not yet checked on the car |
-| Vehicle tab | every readable Aptiv setting function, grouped as the car's own settings app groups them. A row shows "—" when nothing comes back, and "not on this car" or "not available now" when the car returns a number but its own availability code says it isn't real, so a missing feature never reads as Off or Open | high, read-only |
-| Camera tab | Camera2 list; the 360 and reversing views run in the car's EVS service, so the list may be empty | expected empty |
-
-## Mapping coolant, boost and the rest (one drive)
-
-The H6 keeps these in raw vendor properties that nobody has named yet. The All
-data tab has the haval-monitor DIFF method built in:
-
-1. Cold engine, parked: open **All data**, tap **Mark values**.
-2. Start the engine and let it warm up for 10 minutes, or go for a short drive.
-3. Tap **Changed only: on**. Only properties that moved since the mark stay listed.
-4. A value that climbs steadily from about ambient to about 90 is coolant. Tap
-   it and pick **Coolant**. If the raw number looks like Kelvin × 10, use factor
-   0.1 and offset −273.15. The dialog shows the raw value and examples.
-5. Boost moves with throttle and drops at idle. Intake air tracks outside temp
-   plus a few degrees.
-
-The assignment is saved on the head unit and survives app updates (`install -r`).
-The pick-a-slot list and the mode-name list only open below 8 km/h; while
-moving, a tap shows "You can do this once the car is parked".
-
-## If tilt reads wrong
-
-The app doesn't assume how the motion sensor sits in the dash. It needs two
-directions, and works both out:
-
-- **Up**: press **Set level here** on flat ground (the card says "set level on
-  flat ground" until there is a level). Until then it uses the average
-  direction of gravity over 2 minutes of driving above 15 km/h, since roads
-  average out level.
-- **Forward**: learned while driving. Each second the car speeds up or brakes
-  by more than 1 m/s² in a straight line (GPS heading steady), the push the
-  sensor feels is a sample of forward. After 12 samples that agree it's used,
-  and it keeps refining. Until then forward is guessed from the usual
-  mountings (screen layout, or the car layout sensor drivers use).
-
-Pitch is then the lean of gravity along forward (nose up +), roll the lean
-along right (left side down +). The button only works on the button (a stray
-tap on the card can't move the level). Each gauge shows the steepest angle
-since the level was last set. If nose-up shows as nose-down, use **Invert
-pitch** on All data; if a climb moves the roll gauge, **Swap pitch/roll**.
-The drive log records pitch, roll and the raw sensor values every second, and
-the report's tilt line says where up and forward came from.
-
-The motion sensor can't tell leaning from the car's own push: braking at
-0.3 g reads as about 17° nose down. Read the gauges stopped or crawling.
-
-## Files
-
-- `app/src/main/java/com/haval/h6dash/`: the app (plain Android, no AndroidX,
-  reflection into `android.car` and `aptiv.support.car`).
-- `H6Dash.apk`: built and signed with the platform test key (v1 + v2 + v3).
-- `renders/`: each tab rendered at 1920×720: `demo-*` (demo data), `nocar-*` (no car),
-  `live-*` (a simulated car feeding real values through the app's read path) and
-  `stress-*` (garbage values, which should show as "—") and `night-*` (the night look).
-- `tools/render-test/`: the 74 off-car tests behind those renders; see its README.
-- `concepts/full-set/`: the six approved concept screens.
-- `RESEARCH.md`: related projects and what's useful from them.
-
-## A note on the climate property numbers
-
-haval-monitor, HACKS.md and haval-probe call 358614274 `HVAC_TEMPERATURE_SET`. In Android's own
-numbering (`VehiclePropertyIds`) that id is `HVAC_TEMPERATURE_CURRENT`; `HVAC_TEMPERATURE_SET` is
-358614275, 356517120 is `HVAC_FAN_SPEED` (not `INFO_DRIVER_SEAT`), and `DISPLAY_BRIGHTNESS` is
-289409539, not 289408068. The readings the recon saw
-(16.0 on the left, 20.0 on the right) are also the AOSP sample VHAL's starting values. H6 Dash uses
-the Android names on All data and reads climate from the Aptiv API first, so this only matters for
-your other tools: 358614274 in haval-monitor's climate row is the current temperature, not the
-set one.
-
+| Path | What |
+|---|---|
+| `app/src/main/java/com/haval/h6dash/` | The app: pages (`*Page.java`), the car link (`CarBridge`, `AptivBridge`, `Car`), `Controls` (the allow-list), automations (`Auto`, `ClimateAuto`, `ParkState`), the logbook, OBD and the rest |
+| `H6Dash.apk` | The current signed build |
+| `docs/screenshots/` | The screenshots above |
+| `docs/TECHNICAL.md` | Where every value comes from, the OBD dongle, decoding new signals, tilt calibration |
+| `tools/render-test/` | The off-car tests and renderer |
+| `tools/car.sh`, `CAR-VISIT.md` | Car-visit helper: install, back up, record, pull logs, roll back |
+| `tools/release.sh` | Publishes a GitHub release for the in-car updater |
+| `RESEARCH.md` | Related projects and what was useful from them |
+| `concepts/` | The design concepts the look came from |
