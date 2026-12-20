@@ -1,7 +1,7 @@
 # H6 Dash: technical reference
 
 How H6 Dash reads the car, where each number comes from, and the tools for decoding new signals.
-For what the app does and how to install it, see the [README](../README.md).
+For what the app does and how to install it, see the [README](../../README.md).
 
 ## OBD backup (optional, needs a Bluetooth dongle)
 

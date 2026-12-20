@@ -1,377 +1,393 @@
-# 🚗 Haval H6 Infotainment Reverse Engineering & Modding
+<div align="center">
 
-> Unlocking hidden capabilities, ADB access, and system-level control on the Haval H6 infotainment platform.
+# H6 Dash
 
-**Status: ADB-over-WiFi ✅ · Root ✅ · Full system recon ✅ · Whitelist bypass ✅ · Apps installed ✅ · H6 Dash 1.3 on the car ✅**
+**The app the 2021 Haval H6 head unit should have shipped with**
 
----
+Live car data, climate and cabin controls, trips and fuel costs, off-road tools and automations,
+running natively on the car's own 1920 × 720 screen.
 
-## 🏁 H6 Dash: the app this research made possible
+[**Tour**](#tour) · [**Automations**](#automations) · [**Install**](#install) · [**Download**](https://github.com/MyburghRoux/haval_h6_Infotainment/releases/latest) · [**How it works**](#how-it-works)
 
-<img src="haval-h6dash/docs/screenshots/home.png" alt="H6 Dash Home page on the H6's 1920x720 screen" width="100%">
+![Version](https://img.shields.io/badge/version-1.3-b3122e)
+![Android](https://img.shields.io/badge/Android-9%20(API%2028)-3ddc84)
+![Head unit](https://img.shields.io/badge/head%20unit-Aptiv%20gwmv3-555)
+![Tests](https://img.shields.io/badge/off--car%20tests-99%20passing-2e7d32)
+![Drive](https://img.shields.io/badge/layout-right--hand%20drive-444)
 
-**[H6 Dash](haval-h6dash/)** is a native dashboard and control app that runs on the H6's own head unit as a system app.
-It reads what the car knows but never shows, and controls the car through a short, tested allow-list.
+<img src="haval-h6dash/docs/screenshots/home.png" alt="H6 Dash Home page" width="100%">
 
-| | | |
-|---|---|---|
-| <img src="haval-h6dash/docs/screenshots/drive.png" alt="Drive"> | <img src="haval-h6dash/docs/screenshots/trail.png" alt="Trail"> | <img src="haval-h6dash/docs/screenshots/climate.png" alt="Climate"> |
-| **Drive**: speed, gear, temperatures, tyres, driveline, acceleration timers, pothole memory | **Off-road**: air-down helper, pitch and roll, side cameras, GPS track and the way back | **Comfort**: climate, seats, windows and sunroof, ambient light, equaliser and loudness |
-| <img src="haval-h6dash/docs/screenshots/logbook.png" alt="Logbook"> | <img src="haval-h6dash/docs/screenshots/health.png" alt="Health"> | <img src="haval-h6dash/docs/screenshots/home-night.png" alt="Night look"> |
-| **Trips**: trip meters, fuel costs, fill-up log, logbook with CSV export | **Vehicle**: 12 V battery, service, slow-puncture watch, every car setting and signal | **Day and night** looks that follow the real sunset and sunrise |
-
-Plus automations that stop the moment you take over: arrive cool after a hot park, a hot-day sunroof
-air dump, an automatic sunshade, recirculation in tunnels and dust, remembered drive mode, seat heating,
-and close-all when you leave.
-
-**→ [Full tour, features and install guide](haval-h6dash/README.md)**
+</div>
 
 ---
 
-## 📌 Overview
+## Contents
 
-This project documents the reverse engineering and modification of the **2021 Haval H6 (2nd gen, South African market)** infotainment system (head unit).
-
-Goals:
-
-* ~~Gain **ADB access**~~ ✅ done — wireless, unauthenticated, root
-* ~~Explore **system properties (`getprop`)**~~ ✅ done — full dump in `recon/`
-* ~~Understand the **head unit architecture**~~ ✅ done — see [`recon/HEAD_UNIT_RECON.md`](recon/HEAD_UNIT_RECON.md)
-* Enable **hidden features** — GWM cfg flags identified, untested
-* Modify **vehicle configuration flags**
-* Install third-party apps — ✅ working (whitelist bypassed)
-
-### Vehicle context (verified 2026-08)
-
-* 2021 ZA H6: **wired CarPlay / Android Auto only**, no GWM connected-car app (that arrived with the facelift "Coffee OS").
-* Head unit: **APTIV-integrated Android 9** — full verified identity table below.
+- [What it is](#what-it-is)
+- [Tour](#tour)
+  - [Home](#home) · [Drive](#drive) · [Off-road](#off-road) · [Comfort](#comfort) · [Trips](#trips) · [Vehicle](#vehicle)
+- [Day and night](#day-and-night)
+- [Automations](#automations)
+- [Safety: what it may change](#safety-what-it-may-change)
+- [Install](#install)
+- [Updates and logs without a laptop](#updates-and-logs-without-a-laptop)
+- [How it works](#how-it-works)
+- [Build and test](#build-and-test)
+- [Repository](#repository)
+- [Disclaimer](#disclaimer)
 
 ---
 
-## ⚠️ Disclaimer
+## What it is
 
-> This project is for **educational and research purposes only**.
+The 2021 H6's head unit (Aptiv, Android 9) knows far more about the car than its own screens show:
+tyre temperatures, oil temperature, wheel speeds, the AWD coupling, pedal positions, the 12 V
+battery's health and the car's settings. H6 Dash reads all of it and presents it in one app made
+for this screen and this car, laid out for **right-hand drive**: the driver's information and the
+navigation sit nearest the driver.
 
-* You are responsible for any modifications made to your vehicle.
-* Incorrect changes may:
-  * Brick the head unit
-  * Disable vehicle features
-  * Void warranty
-* Anything touching vehicle behavior (ADAS, lighting flags) is **safety-relevant** — change one thing at a time and be able to revert.
+It also controls the car through a short, tested allow-list: climate, seats, windows, sunroof and
+sunshade, ambient light, drive settings and the theme. Every change is read back from the car and
+confirmed on screen.
 
----
-
-## 📱 Device Identity (verified via getprop / dumpsys)
-
-| Property | Value |
-|----------|-------|
-| Vehicle | 2021 Haval H6 Super Luxury 2.0T 4x4 (petrol, 7DCT) |
-| OS integrator | **APTIV** (tier-1), product brand HAVAL, model `B01G` |
-| Platform | `gwmv3` / `V3_ICC`, HUT `gwmv3-PV B06/Overseas High Internal Amp` |
-| SoC | **Renesas R-Car H3 (`r8a7795`)**, board `salvator-x`, 4× Cortex-A57-class, arm64-v8a |
-| Android | **9 (Pie, API 28)** — `userdebug` **test-keys** build (`ro.debuggable=1`) |
-| Build | `PQ2A.190405.003-RELtest-r8a7795 / OSSOP3.Debug.401.20210526.184918` (2021-05-26) |
-| Kernel | Linux 4.14.133+ (Linaro GCC 7.3) |
-| Firmware | `S018A02XKN11003` (part `7901105XKN11A`), serial `QDBBWAABDN2106080488` |
-| Display | 1920×720 @60fps built-in (160dpi) + **two HDMI layer stacks** (multi-display) |
-| RAM / Storage | ~5 GB / 64 GB eMMC (12 GB `/data`, 11+ GB free) |
-| T-Box | Beantechs (`BEAN_EX_APTIV01` / F001) |
-
-Full table: [`recon/HEAD_UNIT_RECON.md` §2](recon/HEAD_UNIT_RECON.md)
+| | |
+|---|---|
+| **Pages** | 20 pages in 6 sections, plus a header with quick climate, fan, volume and now playing |
+| **Reads** | Android car properties, Aptiv vendor functions, GPS, the motion sensor, and an optional Bluetooth OBD dongle |
+| **Writes** | Only through one allow-list (`Controls.java`); a build test fails if a write appears anywhere else |
+| **Runs** | Opens itself at start; a background service keeps the logbook, automations and watches going |
+| **Needs** | Signing with the head unit's platform key (installs as the system user, uid 1000) |
 
 ---
 
-## 🔌 Connecting via ADB (the working procedure)
+## Tour
 
-The head unit exposes **unauthenticated root ADB over WiFi**. This is the exact sequence that works:
+All screenshots are rendered by the off-car tests with demo data, at the screen's real 1920 × 720.
 
-1. **Car hotspot → "IP/TCP mode"** (other modes don't route — port scans just hang).
-2. On the head unit, open the hidden **Engineering Mode** (`com.gwmv3.engineermode` — built into 2021/2022 firmware; GWM removed it in 2023+ builds) and enable the **wireless ADB switch**. It sets `service.adb.tcp.port=5555`.
-3. Connect your laptop to the **car's hotspot** (subnet `192.168.40.x`).
-4. Find the head unit's real IP — **the IP shown on screen can be stale** (we saw `.192` displayed while the unit actually answered on `.193`). Trust the ARP table:
-   ```bash
-   arp -a | grep "192.168.40"     # head unit MAC starts with d2:40:ef
-   ```
-5. Connect and elevate:
-   ```bash
-   adb connect 192.168.40.193:5555
-   adb root                      # userdebug build → uid=0, context u:r:su:s0
-   ```
+### Home
 
-### ⚡ The reset gotcha (why "it worked yesterday")
+<img src="haval-h6dash/docs/screenshots/home.png" alt="Home" width="100%">
 
-`service.adb.tcp.port` is a **runtime-only property**. `/init.rc` reacts to it:
+Day-to-day at a glance: speed and gear, fuel and range, windows and sunroof (with **Close all**,
+which needs a second tap within 5 seconds), climate, this drive, and tyres and service.
+Tap a card to open its page. The driver's side is on the right, as in the car.
 
-```
-on property:service.adb.tcp.port=5555
-    stop adbd
-    start adbd
-```
+### Drive
 
-→ **Every power cycle kills wireless ADB.** Re-toggle the Engineering Mode switch after each boot.
+| Overview | Performance |
+|---|---|
+| <img src="haval-h6dash/docs/screenshots/drive.png" alt="Drive"> | <img src="haval-h6dash/docs/screenshots/perf.png" alt="Performance"> |
 
-Optional fix (not applied by default — keeps root ADB open permanently):
-```bash
-adb shell setprop persist.adb.tcp.port 5555
-```
+**Overview:** speed dial with gear, rpm and boost; temperatures (coolant, oil, gearbox, intake);
+fuel and range; the 12 V battery; tyres with pressure and temperature; and the driveline: which
+axle is engaged and whether a wheel is spinning. The drive-mode chip opens drive mode, steering
+and auto stop-start.
 
-### Historical notes
+**Performance:** pedals (brake, accelerator, torque), engine load, throttle, airflow and live
+fuel economy; a G-meter; peaks since the last reset; and **acceleration timers** for 0–60 and
+0–100 km/h from a standstill and 80–120 km/h rolling, timed from the car's own speed.
 
-* The head unit has **two WiFi interfaces**: `wlan0` (client, e.g. phone hotspot) and `wlan1` (its own AP). Both can be active simultaneously.
-* On the phone-hotspot network the unit was `172.20.10.4`.
-* USB: config is `rndis,adb`; the unit's USB port did not enumerate as a device on macOS in our session — WiFi is the reliable path.
+<img src="haval-h6dash/docs/screenshots/road-watch.png" alt="Road watch" width="100%">
 
----
+**Road watch:** a **pothole memory**. A sharp jolt on an otherwise smooth road is saved with its
+place and direction, and the next time you drive towards it the header warns "Pothole ahead",
+about 250 m before. Hard brakes and big jolts are kept as snapshots: 30 seconds before and 10 after.
 
-## 🔓 Root & Security Posture
+### Off-road
 
-| Control | State |
-|---------|-------|
-| `adb root` | **works** (userdebug/test-keys) → uid 0, `u:r:su:s0` |
-| ADB authentication | **none** — `ro.adb.secure` unset, empty `adb_keys`; anyone on the car's network gets instant root |
-| SELinux | Enforcing (but `su` domain permitted via adb root) |
-| dm-verity / AVB | Enforcing; `vbmeta.device_state=locked` (AVB 1.1) |
-| Bootloader unlock | `sys.oem_unlock_allowed=0` → **no Magisk/Xposed**; adb root is the only root |
+| Trail | Air down and track |
+|---|---|
+| <img src="haval-h6dash/docs/screenshots/trail.png" alt="Trail"> | <img src="haval-h6dash/docs/screenshots/air-down.png" alt="Air down and track"> |
 
-**Security finding:** unauthenticated root ADB on all interfaces is a significant exposure — treat the car hotspot like an untrusted network.
+**Trail:** an air-down helper with target pressures for road, gravel, sand and rocks, and how much
+to let out of each tyre; the driveline and terrain mode; altitude, barometer, heading and steering
+angle; pitch and roll with a tilt alarm; daylight left, worked out on the car with no internet; and
+the 360 module's **side cameras** shown inside the page.
 
----
+**Air down and track:** the tilt alarm's limits; a **GPS track recorder** that writes GPX files
+(they open in Google Earth, Gaia or OsmAnd) and shows **the way back**; and the slow-puncture watch.
 
-## 🧱 Package Install Whitelist (the "session invalid" error)
+<img src="haval-h6dash/docs/screenshots/trail-log.png" alt="Trail log" width="100%">
 
-GWM's framework carries two custom lists, built into `framework-res.apk`
-(`config_packageInstallWhitelist` and `config_packageUpgradeWhitelist`), checked by
-`com.android.server.pm.PackageInstallerWhitelist` for installs started on the head unit
-(the upgrade list names 21 apps: GWM's own, WeChat, AutoNavi and a few media apps).
-The install list, from `dumpsys package`:
+**Trail log:** each off-road run with distance, climb and descent, highest and lowest point,
+steepest pitch and roll, and wheel-spin moments; daylight left; an arrow and distance **back to the
+tar**; and a surface reading. After 20 seconds of rough road, or wheels slipping in Normal, Eco or
+Sport, it suggests switching to Off-road.
 
-```
-Package install whitelist:
-  sInstallPackageArray=(com.gwm.app.appstore,com.gwm.app.themestore,com.aptiv.thememanager,com.tencent.sotainstaller)
-```
+### Comfort
 
-On-device installs from any other app (APKPure, Aurora, Dudu theme center, …) are rejected with *"session invalid"*.
+| Climate | Cabin |
+|---|---|
+| <img src="haval-h6dash/docs/screenshots/climate.png" alt="Climate"> | <img src="haval-h6dash/docs/screenshots/cabin.png" alt="Cabin"> |
 
-**Bypass (verified working):** install as root —
+**Climate:** power, A/C, auto, recirculation, dual zone and both defrosts; fan 1–7; air direction;
+each side's temperature, set by swiping up or down on the number or with − / +; seat heat; and the
+windows, sunroof and sunshade. The car's own climate pop-up no longer covers H6 Dash when you change
+something.
 
-```bash
-adb install app.apk              # from laptop
-# or on the head unit itself (Termux + rish, see below):
-pm install /sdcard/Download/app.apk
-```
+**Cabin:** the head-up display's height and brightness, ambient light on or off with its brightness,
+the phone charger, and the door and tailgate status.
 
-Community-confirmed behavior for this platform: "APTIV units can't install directly, but installed apps DO show."
+| Auto climate | Sound |
+|---|---|
+| <img src="haval-h6dash/docs/screenshots/auto-climate.png" alt="Auto climate"> | <img src="haval-h6dash/docs/screenshots/sound.png" alt="Sound"> |
 
----
+**Auto climate:** arrive cool, recirculation in tunnels and on dusty roads, and the sunshade; see
+[Automations](#automations).
 
-## 🛠️ Modifications Applied (session log)
+**Sound:** a 5-band **equaliser** (Flat, Bass, Vocal, Bright, Road presets, or set your own) and
+**loudness** (Low, Medium, High), which lifts quiet songs, podcasts and calls above road noise. Both
+work on everything played through the head unit: CarPlay, Bluetooth and USB. Off means the sound is
+exactly as before.
 
-| Component | Version | Source | State |
-|-----------|---------|--------|-------|
-| Shizuku | 13.6.0 | F-Droid (`com.aurora.store_…` repo) | installed; server runs **as root** |
-| Aurora Store | 4.8.4 | F-Droid | working (Play catalog, no GMS) |
-| Termux | 0.118.3 | F-Droid | working (bootstrap OK) |
-| rish (Shizuku shell) | shipped w/ Shizuku | deployed to Termux `~/bin/rish` + `~/bin/rish_shizuku.dex` | ready |
+### Trips
 
-### Starting Shizuku (modern versions — no start.sh!)
+| Trips | Fuel |
+|---|---|
+| <img src="haval-h6dash/docs/screenshots/trips.png" alt="Trips"> | <img src="haval-h6dash/docs/screenshots/fuel.png" alt="Fuel"> |
 
-Shizuku ≥ v13 dropped the `/sdcard/.../start.sh` method. The starter is a **native binary** shipped in the APK:
+**Trips:** three trip meters (this drive, this tank, and Trip A), each with distance, economy, fuel
+used, average speed and time.
 
-```bash
-adb shell /data/app/moe.shizuku.privileged.api-*/lib/arm64/libshizuku.so
-# → "info: shizuku_server pid is NNNN … exit with 0"
-```
+**Fuel:** range left from your own consumption, the cost of a fill, fuel costs by week and month,
+and a **fill-up log**. When the fuel goes up while you're standing, the Trips button **flashes**;
+press it to enter the pump slip (litres and price). Readings in the first two minutes after a start
+are ignored, so a settling gauge never counts as a fill-up.
 
-### On-device root shell (after power cycle)
+<img src="haval-h6dash/docs/screenshots/logbook.png" alt="Logbook" width="100%">
 
-```bash
-# 1. Re-enable wireless ADB in Engineering Mode, then from laptop:
-adb connect <car-ip>:5555 && adb root
-adb shell /data/app/moe.shizuku.privileged.api-*/lib/arm64/libshizuku.so
+**Logbook:** every drive, from engine on to engine off, with distance, time, economy, cost and top
+speed, tagged Business or Private (tap to change); weekly, monthly and 30-day totals; and **CSV
+export**. Drives are recorded even when H6 Dash's screen is closed.
 
-# 2. On the head unit, in Termux:
-RISH_APPLICATION_ID=com.termux ~/bin/rish
-# first connect → approve the "Allow Termux?" prompt in Shizuku
-# → pm install /sdcard/Download/anything.apk  (whitelist bypass, no laptop needed)
-```
+### Vehicle
 
----
+| Settings | Health |
+|---|---|
+| <img src="haval-h6dash/docs/screenshots/settings.png" alt="Settings"> | <img src="haval-h6dash/docs/screenshots/health.png" alt="Health"> |
 
-## 📦 App Compatibility (research results)
+**Settings:** the head unit and cluster **theme**; Android Auto and wireless CarPlay; the automation
+switches; drive mode, steering, auto stop-start, stability control and Expert mode; **Reset all
+trips** (which also clears the logbook, after keeping a backup); **Send logs**; **Updates**; and
+**Open H6 Dash at start**.
 
-Constraints: **Android 9 (API 28) · arm64-v8a · 1920×720 landscape · NO Google Play Services**.
+**Health:** the 12 V battery from the car's own battery sensor (voltage, health, charge, and lows
+with the engine off), engine warm-up from oil and coolant, short-trip count, and an **engine health
+check** from the OBD dongle that explains each reading in plain words.
 
-**Works well:**
-* **Aurora Store** / **F-Droid** — app stores without GMS
-* **Waze** (proven on Haval H6 platform by the community), **OsmAnd** / **Organic Maps** (offline), Sygic, Amap 车机版 8.1
-* **NewPipe** / **SmartTube** (YouTube, no GMS/ads), **VLC**, **Poweramp**
-* **Car Launcher** (`com.autolauncher.motorcar.free`), **Agama**, **dashline** (GitHub, minSdk 19)
-* **Car Scanner ELM OBD2 / Torque Pro** + Bluetooth OBD dongle (BT works on the unit)
-* **Termux**, **rish**, 应用管家 (App Manager — community ADB file manager for these units)
-* **Gbox / GSpace** — GMS sandbox for apps that hard-require Google services
+| Service | Car settings |
+|---|---|
+| <img src="haval-h6dash/docs/screenshots/service.png" alt="Service"> | <img src="haval-h6dash/docs/screenshots/car-settings.png" alt="Car settings"> |
 
-**Doesn't work / avoid:**
-* Apps requiring Android 10/11/12+ (check "Min: Android" on APKMirror) — e.g. AutoZen (12L+)
-* Magisk / LSPosed / Xposed — locked bootloader, no flash possible
-* Anything hard-dependent on GMS directly (use Gbox instead)
+**Service:** the car's service countdown, the four tyres, and the **slow-puncture watch**, which
+learns how your tyres behave and warns when one falls behind the other three.
 
----
+**Car settings:** around 90 of the car's own settings read live and grouped like its settings app
+(off-road and diff locks, Expert mode, driving, lights, comfort), each with a shortcut into the car's
+own screen.
 
-## 🎨 Themes (research results)
+| All data | Test |
+|---|---|
+| <img src="haval-h6dash/docs/screenshots/all-data.png" alt="All data"> | <img src="haval-h6dash/docs/screenshots/test.png" alt="Test"> |
 
-* **GWM themes are just APKs.** Built-ins: `theme0201/0301/0302/0401` (`/system/app`, 60–72 MB each), discovered and applied by **AptivThemeManager** (`com.aptiv.thememanager` v2.0). GWM Theme Store (`com.gwm.app.themestore`) is one of the 4 whitelisted installers.
-* New GWM-format theme APKs → `adb install` / rish `pm install` them.
-* **嘟嘟桌面 PRO (Dudu Desktop PRO) Haval Edition** (`com.dudu.autoui`, free, dudu-lucky.com) — the community theming solution: built-in Theme Center (free themes as APKs), day/night auto-switching, explicit 1920×720 "fishtail screen" support, OBD/tire-pressure/HUD plugins, steering-wheel mapping.
-* Official custom/dynamic wallpaper import (1920×720, USB) exists on newer Chinese-market desktops (灵控球); overseas firmware support varies.
-* Paid custom theme packs are sold on Taobao for H6/Dargo/Tank300; community packs on 90APT's netdisks.
-* ⚠️ On APTIV units, **Dudu's on-device theme installs hit the whitelist** — download in-app, install via `pm install` (rish) or `adb install`.
-* Instrument-cluster themes are a different system (H6 GT / newer units) — not applicable here.
+**All data:** every signal the car offers (127 on this H6), searchable, with **Mark values** and
+**Changed only** to find which signal moves when you do something; gauges you can assign; the OBD
+dongle; and **Save report**.
+
+**Test:** every car function the head unit's library knows, with its value's name, plus
+**Diagnostic logging** (off by default) and **Record all signals**, which is how new signals are
+decoded.
 
 ---
 
-## 🧠 System Architecture (verified)
+## Day and night
 
-**Partitions:** `/` (dm-0, ro, verity) · `/vendor` (dm-1, ro, verity) · `/data` (vdb, 12 GB) · `/autonavi` (vdg, 20 GB — provisioned, ~empty on overseas unit) · `/aptivlog` (vdf, **93% full**) · `/tencent` (vdk, unused) · `/data/ota_package` + `/data/ota_transfer` (vfat staging)
+<img src="haval-h6dash/docs/screenshots/home-night.png" alt="Home at night" width="100%">
 
-**Network — the unit is a multi-homed automotive gateway:**
+| Drive at night | Climate at night |
+|---|---|
+| <img src="haval-h6dash/docs/screenshots/drive-night.png" alt="Drive at night"> | <img src="haval-h6dash/docs/screenshots/climate-night.png" alt="Climate at night"> |
 
-| Interface | Role |
-|-----------|------|
-| `eth0` (virtio) 192.168.10.10 | internal cluster network |
-| `eth1` (ravb) 192.168.60.60 | automotive Ethernet backbone |
-| `eth1_2/3/4/11/12/13` (VLANs) 172.16.x.99 | per-ECU domains — one `someipd` daemon each |
-| `wlan0` | WiFi client (phone hotspot) |
-| `wlan1` | the car's own hotspot AP (ADB link) |
-
-**SOME/IP vehicle services** (from `someip_config-HUT.xml`): 9 services (IDs 0x0201–0x0403), UDP 32001–32012, multicast event groups 225.225.225.100–106; SD on 239.192.255.251:30490.
-
-**Key processes/HALs:** vehicle HAL (`vehicle@2.0-service.aptiv`), EVS surround camera, iAP2/CarPlay HAL (port 7000), tbox HAL, GNSS, OP-TEE TEE, hostapd+dnsmasq (hotspot), Red Bend OTA client (`com.redbend.client`), 82 packages (54 priv-app).
-
-Full details, listening ports, vehicle property map, SELinux contexts, logging system: **[`recon/HEAD_UNIT_RECON.md`](recon/HEAD_UNIT_RECON.md)**
+The day look is the cream of the headliner with the paint's red; the night look is black trim with
+cream text, so the screen doesn't light up the cabin. **Automatic** switches at the real sunset and
+sunrise for where the car is, worked out on the car. Tap the clock to choose Automatic, Day or Night;
+the choice is remembered.
 
 ---
 
-## 🔍 Reverse Engineering Approach
+## Automations
 
-```bash
-adb shell getprop | grep gwm          # property discovery
-adb pull /system/priv-app/GwmEngineerMode   # APK analysis (JADX / APKTool)
-adb logcat                            # feature toggles, CAN/SOME-IP events, errors
-adb shell dumpsys package             # whitelist + package internals
-adb shell dumpsys car_service         # vehicle property configs
-```
+Each one has its own switch, runs once per drive, and **stops the moment you change the same
+thing yourself**, leaving your setting in place.
 
-Pulled system APKs for analysis are in [`recon/apks/`](recon/apks/): `GwmEngineerMode.apk` (wireless ADB switch), `GwmSetting.apk`, `PackageInstaller.apk` (whitelist).
+| Automation | What it does |
+|---|---|
+| **Arrive cool** | After a hot park, A/C on, 16 °C and fan 6 for 1–5 minutes, then your own temperature and fan come back. The time depends on how hot the cabin got, worked out from the outside temperature, how long you were parked, and the sun. Only after you've actually been away (doors locked, or parked 15 minutes or more), never on a quick restart. |
+| **Hot-day air dump** | Above 30 °C after a hot park, the sunroof tilts for a minute to let the heat out, then closes. |
+| **Sunshade** | Closes the sunshade once a drive when the sun is over 50° and it's 28 °C or more outside; open it again and it stays open. |
+| **Recirculate by itself** | In tunnels, on dusty gravel roads, and at spots you've saved (a smoky stretch, a dump, a factory), then fresh air again after. |
+| **Remember drive mode** | The car always starts in Standard; this brings back the mode you last chose. |
+| **Automatic seat heating** | Below a temperature you choose, at the level you choose. |
+| **Close all when leaving** | Switch the engine off with a window or the sunroof open, and they close 3 seconds later. |
+| **Open H6 Dash at start** | H6 Dash opens on Home a few seconds after the head unit starts. |
 
-### GWM feature flags (community-documented, untested on this unit)
-
-| Feature | Property |
-|---------|----------|
-| Heads-Up Display | `persist.vendor.gwm.cfg.head.up.display` |
-| Auto High Beams | `persist.vendor.gwm.cfg.auto.high.beam` |
-| ADAS Features | `persist.vendor.gwm.cfg.adas.enable` |
-
-> ⚠️ Only meaningful if the hardware is present; ADAS-adjacent flags are safety-relevant.
+The last park (when, how hot outside, what was set) is kept in a file on the head unit, so the
+automations make the right call even after the head unit restarts.
 
 ---
 
-## 🖥️ POC — OBD App Simulator
+## Safety: what it may change
 
-A working prototype that mimics the H6 12.3" screen (8:3) and simulates the OBD app from `COMMANDS.md` §23 — boot, launcher, ELM327 connect flow, PID probe, live gauges, graphs, DTC scan, plus Nav/Media/Phone/Settings mocks and an interactive car sim.
+- **One allow-list.** Everything H6 Dash sends to the car goes through `Controls.java`.
+  `WriteGuardTest` fails the build if a car write, system setting or shell command appears
+  anywhere else.
+- **Parked-only actions.** Resets, updates, renaming and similar actions only work below 8 km/h.
+- **Read-back.** Every change is read back from the car for up to 4 seconds and shown in green
+  (confirmed), amber (sent, not confirmed) or red (not sent).
+- **The OBD dongle only reads.** Reading fault codes is allowed; clearing them, and every other
+  command that would change the engine computer, is refused in code before it reaches the dongle.
+- **Quiet by default.** No logging and no drive files unless Diagnostic logging is switched on.
+- **Recovers by itself.** If the car service or vendor API stops answering, H6 Dash reconnects.
+  If a value stops coming, it shows a dash instead of an old number. Speed and rpm have their own
+  reader, so a slow reading elsewhere can't freeze them.
+
+---
+
+## Install
+
+H6 Dash must be signed with the head unit's platform key, so the unit accepts it as a system app.
+The 2021 H6 ships a test-keys build (the public AOSP test key); the key files stay out of this
+repository.
+
+1. Turn on ADB over Wi-Fi in the car's Engineering Mode, and put the head unit and your laptop on
+   the same network (a phone hotspot works).
+2. Download `H6Dash-<version>.apk` from the [latest release](https://github.com/MyburghRoux/haval_h6_Infotainment/releases/latest)
+   (or use `haval-h6dash/H6Dash.apk`), then install and launch:
 
 ```bash
-cd haval-h6-poc
-npm install
-npm run dev
+adb connect <car-ip>:5555
+adb root && adb connect <car-ip>:5555
+adb install -r H6Dash-1.3.apk
+adb shell am start -n com.haval.h6dash/.MainActivity
 ```
 
-All data is simulated (no hardware needed). Screenshots in `haval-h6-poc/screenshots/`.
+Or, from `haval-h6dash/`, use `bash deploy.sh <car-ip> --prebuilt`, which checks that the unit installed it as the system
+user. `tools/car.sh go` does a full car visit: finds the head unit, backs up the installed version,
+installs, and records the session (see `CAR-VISIT.md`).
 
----
+Useful launch options:
 
-## 📂 Repository Contents
-
-```
-README.md                    ← this file
-haval-h6dash/                ← H6 Dash, the head-unit app (see its README)
-haval-monitor/               ← first native live-data app (proved the read path)
-haval-probe/                 ← step-1 probe: platform signing and car-service access
-haval-dash/                  ← earlier WebView dashboard (hit Chrome 66 limits)
-COMMANDS.md / .pdf           ← vehicle command reference (incl. OBD app spec §23)
-apkSideloading/code.md       ← sideloading research
-haval-h6-poc/                ← OBD app simulator (Vite/JS)
-recon/
-  HEAD_UNIT_RECON.md         ← full 17-section system reconnaissance report
-  getprop_full.txt           ← all 407 system properties
-  packages_list.txt          ← 82 packages w/ paths
-  package_dumpsys.txt        ← full PackageManager dump (install whitelist!)
-  processes.txt              ← 242 processes
-  network.txt                ← interfaces, routes, ports, ARP
-  partitions.txt / mounts.txt
-  build_props.txt            ← system + prop.default + vendor build.prop
-  init.rc.txt                ← ADB TCP-port trigger mechanism
-  someip_config.xml          ← SOME/IP vehicle service map
-  permissions_config.txt / privapp_config.txt / selinux.txt
-  car_props.txt / ota.txt / ota_client.txt
-  display_input.txt / storage_mem.txt / settings_list.txt / services_list*.txt
-  kernel_info.txt / dirs.txt / system_tree.txt / config_lists.txt / data_system.txt
-  feature_props.txt / aptiv_identity.txt / hardware_vendor.txt / aptiv_dirs.txt
-  apks/                      ← pulled GWM system APKs (EngineerMode, Setting, PackageInstaller)
+```bash
+adb shell am start -n com.haval.h6dash/.MainActivity --ez demo true   # demo data, to see the layout
+adb shell am start -n com.haval.h6dash/.MainActivity --ei tab 18      # open on a page (18 = Home)
 ```
 
----
-
-## 🚧 Current Limitations
-
-* `/system` is read-only (dm-verity) — permanent system mods need `adb disable-verity` (advanced, breaks OTA)
-* No Magisk/Xposed (locked bootloader) — adb root + Shizuku is the ceiling
-* Wireless ADB resets every power cycle (see the fix above)
-* GWM cfg vehicle flags untested
-* `/aptivlog` at 93% capacity (cosmetic, but watch it)
+To remove it: `adb uninstall com.haval.h6dash`.
 
 ---
 
-## 🛠️ Future Work
+## Updates and logs without a laptop
 
-* [ ] Test GWM feature flags (HUD / auto high beam / ADAS)
-* [ ] Dudu Desktop PRO Haval edition — install + theme flow
-* [ ] Frida instrumentation of system_server (H6 GT community tooling as reference)
-* [ ] OTA reverse engineering (Red Bend client, `/data/ota_package` staging)
-* [ ] SOME/IP vehicle property ↔ CarProperty ID mapping
-* [ ] Custom launcher trial (Car Launcher / dashline)
+**Send logs** (Vehicle › Settings): the head unit opens a small page on your phone's hotspot for
+15 minutes. Open the address it shows on your phone, enter the 4-digit code, and download a zip
+of the logbook, tracks, settings and log. Ten wrong codes close it.
 
----
+**Updates** (Vehicle › Settings): checks this repository's
+[releases](https://github.com/MyburghRoux/haval_h6_Infotainment/releases) for a newer
+`h6dash-<version>` build, then installs it while parked. Before installing, it checks that the
+release is a newer H6 Dash signed with the same key.
 
-## 🤝 Contributing
+> [!NOTE]
+> The head unit's Android has a built-in list of the apps allowed to install updates, and H6 Dash
+> isn't on it yet, so an install started from the car is refused with "Package upgrade whitelist
+> prevents installing". Until that's solved, install updates over ADB as above.
 
-Pull requests welcome. Focus areas:
-
-* New property discoveries
-* APK analysis findings
-* Access methods / exploits
-* Feature mapping (esp. `persist.vendor.gwm.cfg.*`)
+Publishing a release: `haval-h6dash/tools/release.sh` uploads `H6Dash.apk` as release `h6dash-<versionCode>`.
 
 ---
 
-## 📄 License
+## How it works
 
-MIT License
+<table>
+<tr><td width="50%" valign="top">
+
+**The head unit**
+
+| | |
+|---|---|
+| Integrator | Aptiv, platform `gwmv3` |
+| Chip | Renesas R-Car H3, arm64 |
+| Android | 9 (API 28), `userdebug` test-keys build |
+| Screen | 1920 × 720, 160 dpi |
+| Access | root ADB over Wi-Fi, enabled in Engineering Mode |
+
+</td><td width="50%" valign="top">
+
+**What H6 Dash talks to**
+
+- **Android car service**: speed, rpm, gear, fuel, odometer, outside temperature
+- **Aptiv vendor API**: climate, seats, windows, tyres, driveline, settings, theme (the same calls the car's own apps make)
+- **Aptiv camera service**: the 360 module's side cameras
+- **GPS and motion sensor**: altitude, heading, pitch and roll, potholes
+- **Bluetooth OBD dongle** (optional): coolant, boost, engine load, fault codes
+
+</td></tr>
+</table>
+
+Because the build uses the public AOSP test key, an app signed with it installs as the **system
+user** and can use the same vendor APIs as GWM's own apps. Everything H6 Dash needed was found by
+taking the head unit apart, read-only: decoding the car's own apps, recording signals on drives,
+and matching them to what the car did.
+
+- **[Technical reference](haval-h6dash/docs/TECHNICAL.md)**: where every number comes from, the OBD dongle, decoding new signals
+- **[Head unit research](docs/HEAD-UNIT-RESEARCH.md)**: ADB and root, system recon, the install whitelist, themes, app compatibility
+- **[Full recon report](recon/HEAD_UNIT_RECON.md)**: the 17-section system reconnaissance
 
 ---
 
-## 🔗 References & Community
+## Build and test
 
-* [Shizuku](https://shizuku.rikka.app) — privileged API framework (starter docs)
-* [Aurora Store](https://gitlab.com/AuroraOSS/AuroraStore) — Play client without GMS
-* [Dudu Desktop PRO (嘟嘟桌面)](https://dudu-lucky.com/guide/dudu.html) — Haval special edition + theme center
-* [90APT / GWM guides](http://gwm.90apt.com/) — Chinese community: wireless ADB, maps, app installs for 3rd-gen H6/Dargo/Tank300
-* [car-factory/car_apk_manager](https://github.com/car-factory/car_apk_manager) — DNS-based install tooling for GWM units
-* [ipsBruno/gwm-haval-multimidia-native](https://github.com/ipsBruno/gwm-haval-multimidia-native) / [haval-api-exploit](https://github.com/bobaoapae/haval-api-exploit) — Brazilian H6 GT RE (Telnet root, Frida)
-* [leandrosavn/haval-impulse](https://github.com/leandrosavn/haval-app-tool-multimidia) — H6 GT vehicle property tool (Shizuku-based)
-* bilibili: 王忘杰 / 哈弗益达 — video guides for this exact platform
+```bash
+cd haval-h6dash
+./gradlew assembleRelease                      # JDK 17 and the Android SDK
+zipalign -f -p 4 app/build/outputs/apk/release/app-release-unsigned.apk aligned.apk
+apksigner sign --key platform.pk8 --cert platform.x509.pem --out H6Dash.apk aligned.apk
+```
+
+Plain Android, no AndroidX. `android.car` and Aptiv's `aptiv.support.car` are reached by reflection,
+so it builds without either SDK.
+
+**99 off-car tests** in `haval-h6dash/tools/render-test` run the real page code on the desktop and
+render every page to PNG (the screenshots here come from them). They cover each page with demo data,
+no car, a simulated live car and garbage values; the trip, fuel, logbook, automation and puncture
+logic; and the write guard.
+
+```bash
+cd haval-h6dash/tools/render-test && mvn test -Dout.dir=/path/to/shots
+```
+
+Developer notes: [haval-h6dash/README.md](haval-h6dash/README.md).
 
 ---
 
-## 💬 Notes
+## Repository
 
-If you're working on a Haval H6 in South Africa or similar markets, firmware differences may apply — this repo documents the **2021 APTIV/`gwmv3` overseas (B01G)** unit specifically.
+| Path | What |
+|---|---|
+| [`haval-h6dash/`](haval-h6dash/) | **H6 Dash**: the app, its tests, screenshots and tools |
+| [`docs/HEAD-UNIT-RESEARCH.md`](docs/HEAD-UNIT-RESEARCH.md) | How the head unit was opened up: ADB, root, the whitelist, themes |
+| [`recon/`](recon/) | System reconnaissance: properties, packages, services, the car API map |
+| [`COMMANDS.md`](COMMANDS.md) | Command reference for probing the head unit from a laptop |
+| [`MODIFICATIONS.md`](MODIFICATIONS.md) | Possible head-unit modifications, graded by risk |
+| `haval-monitor/`, `haval-probe/`, `haval-dash/`, `haval-h6-poc/` | Earlier experiments: the first live-data app, the signing probe, a WebView dashboard and a browser mock-up |
+
+---
+
+## Disclaimer
+
+> [!WARNING]
+> A personal project for one car (a 2021 South African H6 2.0T 4x4), not a GWM or Aptiv product.
+> Installing it means signing with the head unit's platform key and running as the system user,
+> and it can change climate, windows and drive settings. Other H6 firmware may differ. You are
+> responsible for anything you change on your own car, and modifying the head unit may affect your
+> warranty.
