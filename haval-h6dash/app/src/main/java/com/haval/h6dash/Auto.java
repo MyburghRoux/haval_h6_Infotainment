@@ -18,6 +18,39 @@ final class Auto {
     static final String K_MODE = "auto.mode", K_MODE_SAVED = "auto.mode.saved";
     /** Hot-day air dump (driver's yes, 2026-12-18): sunroof tilted for a minute at a hot start, then closed. */
     static final String K_HOT = "auto.hot";
+    // Close all when leaving (driver, 2026-12-19: "add a automatic close all when i leave the car"): engine off
+    // with a window or the sunroof open -> a short countdown in the header (tap to keep them open), then Close
+    // all; locking the car while the screen is still on closes them straight away.
+    static final String K_LEAVE = "auto.leave";
+    static final long LEAVE_MS = 3000;
+    static boolean leaveOn(SharedPreferences p) { return p.getBoolean(K_LEAVE, true); }
+    /** When the countdown ends (0: none). */
+    static volatile long leaveAt;
+    private static boolean leaveWasRunning;
+    private static Integer leaveLockWas;
+    static void leaveCancel() { if (leaveAt > 0) { leaveAt = 0; L.i("auto: leave close cancelled"); } }
+
+    static boolean anyOpen(Car c) {
+        if (c.winFitted) for (Integer p : c.winPos) if (p != null && p != Car.POS_UP) return true;
+        return c.roofFitted && c.roof != null && !"Closed".equals(Car.roofText(c.roof, false));
+    }
+
+    private static void leaveStep(Car c, long now) {
+        Integer lk = c.doorsLocked;
+        if (running(c)) { leaveAt = 0; leaveWasRunning = true; leaveLockWas = lk; return; }
+        boolean on = leaveOn(c.prefs), open = anyOpen(c);
+        if (leaveWasRunning && knownOff(c)) {
+            leaveWasRunning = false;
+            ParkState.save(c, now, true);   // where and how the car was left, for the next start
+            L.i("auto: switched off (power mode " + c.powerMode + ")" + (open ? ", a window or the sunroof is open" : ""));
+            boolean parked = Double.isNaN(c.speedKmh) || c.speedKmh < 3;
+            if (on && open && parked) { leaveAt = now + LEAVE_MS; L.i("auto: engine off with windows open, closing in 3 s"); }
+        }
+        if (on && open && lk != null && lk == 1 && (leaveLockWas == null || leaveLockWas != 1)) { leaveAt = 0; c.controls.autoCloseAll("Car locked: close all"); }
+        leaveLockWas = lk;
+        if (lk != null && lk == 1 && !c.prefs.getBoolean(K_PARK_LOCKED, false)) c.prefs.edit().putBoolean(K_PARK_LOCKED, true).apply();
+        if (leaveAt > 0 && now >= leaveAt) { leaveAt = 0; if (open) c.controls.autoCloseAll("Engine off: close all"); }
+    }
     static final double HOT_C = 30;
     static final long HOT_OPEN_MS = 60000;
     static final double HOT_CLOSE_KMH = 30;
@@ -43,8 +76,45 @@ final class Auto {
     static int seatLevel(SharedPreferences p) { return p.getInt(K_HEAT_SEAT, HEAT_SEAT_DEF); }
 
     /** Engine on: ignition ON/START, or (no ignition signal) the engine turning. */
+    /**
+     * Safeguards (driver, 2026-12-19: a reinstall mid-drive re-ran the start-of-drive automations, and the
+     * sunroof they tilted didn't close):
+     *  - "on" and "off" come from the car's power mode; a value that can't be read keeps the last state,
+     *    so a missed reading never counts as switching off.
+     *  - While the car is on, the time is saved every 10 s; an app start within 3 min of it is the same
+     *    drive carrying on, so nothing that runs once at the start of a drive runs again.
+     *  - What an automation opened or changed is saved too, so a restart still closes or hands it back.
+     */
+    static final String K_ALIVE = "auto.aliveAt", K_HOT_OPEN = "auto.hotOpenAt";
+    static final long ALIVE_EVERY_MS = 10000, CONTINUE_MS = 180000;
+    /** This drive was already going when the app started (no start-of-drive automations). */
+    static volatile boolean continuing;
+    /**
+     * The driver was out of the car since the last drive (driver, 2026-12-19: "the A/C keeps going to fan 6;
+     * only if I was physically out of the car"): it was locked while parked, or it stood 15 min or more.
+     * Arrive cool and the hot-day tilt need it; a quick off and on with the driver still inside doesn't count.
+     */
+    static volatile boolean away = true;
+    static final String K_PARK_LOCKED = "park.locked";
+    static final long AWAY_MS = 15 * 60000L;
+    /** The cabin at this start, estimated from the last park (ParkState), ≈ °C (NaN: no park file yet). */
+    static volatile double startCabin = Double.NaN;
+    static volatile String startNote = "";
+    /** A cabin this hot at the start gets the hot-day sunroof tilt. */
+    static final double HOT_CABIN_C = 38;
+    private static volatile boolean lastRunning;
+    private static long aliveSavedAt;
+
+    /** The car said it is off (not just "can't tell"). */
+    static boolean knownOff(Car c) {
+        if (c.powerMode >= 0) return c.powerMode != 2 && c.powerMode != 3;
+        return c.ignition >= 0 && c.ignition < 4;
+    }
+
     static boolean running(Car c) {
-        return c.ignition >= 4 || (c.ignition < 0 && !Double.isNaN(c.rpm) && c.rpm > 300);
+        if (c.powerMode >= 0) return lastRunning = c.powerMode == 2 || c.powerMode == 3;   // the car's own power mode (2026-12-19)
+        if (c.ignition < 0 && Double.isNaN(c.rpm)) return lastRunning;   // nothing readable: as before
+        return lastRunning = c.ignition >= 4 || (c.ignition < 0 && !Double.isNaN(c.rpm) && c.rpm > 300);
     }
 
     static boolean validMode(int m) { for (int x : Car.MODES) if (x == m) return true; return false; }
@@ -56,26 +126,66 @@ final class Auto {
         // a second one that can't see the ignition yet would read "engine off" and start the drive again.
         if (owner != null && owner != c) return;
         long now = System.currentTimeMillis();
+        SharedPreferences p = c.prefs;
+        // a sunroof tilt from before a restart still gets closed
+        if (hotOpenedAt == 0 && p.contains(K_HOT_OPEN)) { hotOpenedAt = Math.max(1, p.getLong(K_HOT_OPEN, now)); L.i("auto: sunroof tilt from before a restart, closing it on time"); }
+        leaveStep(c, now);
         if (!running(c)) {
-            if (hotOpenedAt > 0) hotClose(c, "engine off");
+            if (hotOpenedAt > 0 && knownOff(c)) hotClose(c, "engine off");
+            if (knownOff(c)) { p.edit().remove(K_ALIVE).apply(); aliveSavedAt = 0; }
             cycleOn = false; modeDone = heatDone = hotDone = false; return;
         }
         if (!cycleOn) {
             cycleOn = true; onAt = now; modeDoneAt = 0;
             boolean moving = !Double.isNaN(c.speedKmh) && c.speedKmh > 3;
-            // Opened mid-drive: leave this drive as it is.
-            modeDone = heatDone = hotDone = moving;
-            if (moving) modeDoneAt = now;
-            Log.i(Pal.TAG, "auto: engine on" + (moving ? " (already moving: nothing this drive)" : ""));
+            long alive = p.getLong(K_ALIVE, 0);
+            continuing = moving || (alive > 0 && now - alive < CONTINUE_MS);
+            // the last park, from the file on the head unit: how hot or cold the cabin got while standing
+            ParkState ps = ParkState.load(c);
+            startCabin = ps == null ? Double.NaN : ps.cabinNow(c.outsideC, now);
+            startNote = Double.isNaN(startCabin) ? "" : ps.describe(startCabin, now);
+            if (!startNote.isEmpty()) L.i("auto: last park: " + startNote);
+            boolean locked = p.getBoolean(K_PARK_LOCKED, false);
+            long parked = ps == null ? -1 : ps.parkedMs(now);
+            away = ps == null || locked || parked >= AWAY_MS;
+            p.edit().remove(K_PARK_LOCKED).apply();
+            L.i("auto: " + (away ? "driver was away (" + (locked ? "locked" : ps == null ? "no park file" : "parked " + ParkState.span(parked)) + ")"
+                    : "quick stop, " + ParkState.span(parked) + " unlocked: no Arrive cool or sunroof tilt"));
+            // Opened mid-drive, or the app restarted during this drive: leave this drive as it is.
+            modeDone = heatDone = continuing;
+            hotDone = continuing || !away;
+            if (continuing) modeDoneAt = now;
+            L.i("auto: engine on" + (moving ? " (already moving: nothing this drive)" : continuing ? " (app restarted during this drive: nothing again)" : ""));
         }
-        SharedPreferences p = c.prefs;
+        ParkState.save(c, now, false);
+        if (now - aliveSavedAt >= ALIVE_EVERY_MS) { aliveSavedAt = now; p.edit().putLong(K_ALIVE, now).apply(); }
         mode(c, p, now);
         heat(c, p, now);
         hot(c, p, now);
     }
 
+    /**
+     * The driver takes over (2026-12-19): once the tilted sunroof has settled (the same reading twice, 8 s
+     * after the tilt), any other position means the driver moved it. The minute's close is called off and
+     * the sunroof stays as they set it.
+     */
+    private static Integer hotRoofPrev, hotRoofSettled;
+    static final long HOT_SETTLE_MS = 8000;
+
     private static void hot(Car c, SharedPreferences p, long now) {
         if (hotOpenedAt > 0) {
+            Integer r = c.roof;
+            if (r != null && now - hotOpenedAt >= HOT_SETTLE_MS) {
+                if (hotRoofSettled == null) { if (r.equals(hotRoofPrev)) hotRoofSettled = r; }
+                else if (!r.equals(hotRoofSettled)) {
+                    hotOpenedAt = 0; hotRoofPrev = hotRoofSettled = null;
+                    p.edit().remove(K_HOT_OPEN).apply();
+                    last = "Hot day: you moved the sunroof, left as you set it";
+                    L.i("auto: " + last);
+                    return;
+                }
+            }
+            hotRoofPrev = r;
             double v = c.speedKmh;
             if (now - hotOpenedAt > HOT_OPEN_MS) hotClose(c, "after a minute");
             else if (!Double.isNaN(v) && v > HOT_CLOSE_KMH) hotClose(c, "driving off");
@@ -86,16 +196,25 @@ final class Auto {
         double out = c.outsideC;
         if (Double.isNaN(out) || c.roof == null) { if (now - onAt > WAIT_MS) hotDone = true; return; }
         hotDone = true;
-        if (out < HOT_C) return;
+        // the estimated cabin from the last park when there is one; the outside air alone otherwise
+        // The park estimate only adds reasons, never takes away the outside-air one (driver, 2026-12-19:
+        // 31 °C outside in the evening, the estimate said 32 °C cabin and the tilt didn't happen).
+        double est = startCabin;
+        if (out < HOT_C && (Double.isNaN(est) || est < HOT_CABIN_C)) {
+            if (!Double.isNaN(est)) last = "Hot day: not needed (" + startNote + ")";
+            return;
+        }
         if (c.roof != Car.ROOF_CLOSE) { last = "Hot day: sunroof was already open"; return; }
         if (!c.controls.parked()) { last = "Hot day: already moving"; return; }
         c.controls.auto("Hot day: sunroof tilted to let the heat out", Car.F_ROOF, Car.ROOF_TILT);
         hotOpenedAt = now;
+        p.edit().putLong(K_HOT_OPEN, now).apply();
         last = String.format(java.util.Locale.US, "Hot day (%.0f °C): sunroof tilted for a minute", out);
     }
 
     private static void hotClose(Car c, String why) {
-        hotOpenedAt = 0;
+        hotOpenedAt = 0; hotRoofPrev = hotRoofSettled = null;
+        c.prefs.edit().remove(K_HOT_OPEN).apply();
         c.controls.autoCloseRoof("Hot day: sunroof closed (" + why + ")");
         last = "Hot day: sunroof aired for a minute, closed";
     }
@@ -117,7 +236,7 @@ final class Auto {
         // After the restore has had time to show, keep whatever the driver picks.
         if (now - modeDoneAt > saveAfterMs && validMode(cur) && cur != savedMode(p)) {
             p.edit().putInt(K_MODE_SAVED, cur).apply();
-            Log.i(Pal.TAG, "auto: drive mode " + cur + " remembered");
+            L.i("auto: drive mode " + cur + " remembered");
         }
     }
 
@@ -127,7 +246,8 @@ final class Auto {
         double out = c.outsideC;
         if (Double.isNaN(out) || c.seatHeatD == null) { if (now - onAt > WAIT_MS) heatDone = true; return; }
         heatDone = true;
-        if (out > below(p)) { Log.i(Pal.TAG, "auto: " + out + " °C outside, no heating"); return; }
+        double cold = Double.isNaN(startCabin) ? out : Math.min(startCabin, out + 8);   // a sunny park warms it
+        if (cold > below(p)) { L.i("auto: " + out + " °C outside" + (startNote.isEmpty() ? "" : ", " + startNote) + ", no heating"); return; }
         if (!c.controls.parked()) { last = "Heating not started: already moving"; return; }
         int lvl = Math.max(1, Math.min(3, seatLevel(p)));
         if (c.seatHeatD != 0) { last = "Cold start: seat heat was already on"; return; }
@@ -145,5 +265,5 @@ final class Auto {
     static synchronized void release(Car c) { if (owner == c) owner = null; }
 
     static synchronized void reset() {
-        ClimateAuto.reset(); cycleOn = modeDone = heatDone = hotDone = false; hotOpenedAt = 0; onAt = modeDoneAt = 0; last = ""; }
+        ClimateAuto.reset(); cycleOn = modeDone = heatDone = hotDone = false; hotOpenedAt = 0; hotRoofPrev = hotRoofSettled = null; onAt = modeDoneAt = 0; last = ""; }
 }

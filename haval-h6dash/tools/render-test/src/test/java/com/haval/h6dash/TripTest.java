@@ -75,6 +75,7 @@ public class TripTest {
         p.edit().clear().commit();
         Car car = new Car(ctx);
         long now = 50_000_000;
+        car.bornAt = 0; car.fuelL = 36;   // fuel reading settled (Car.fuelSettled)
         car.odoKm = 2000; car.fuelPct = 60; car.speedKmh = 0; car.ignition = 4;
         car.stepTrips(now);
         Trip drive = car.trips[Car.TRIP_DRIVE], tank = car.trips[Car.TRIP_TANK], a = car.trips[Car.TRIP_A];

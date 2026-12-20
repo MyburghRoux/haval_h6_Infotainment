@@ -67,6 +67,10 @@ public class WriteGuardTest {
                 if (f.getName().equals("PopupGuard.java") && lines[i].contains("Settings.System.putInt(cr, KEY,")) { inPopup++; continue; }
                 // The car's volume popup kept away for H6 Dash's own volume change: one key, set and put back (driver's ask 2026-12-17)
                 if (f.getName().equals("Controls.java") && lines[i].contains("Settings.System.putInt(") && lines[i].contains("AUDIO_HMI")) { inVolPopup++; continue; }
+                // ... and while H6 Dash is in front (driver, 2026-12-19: the steering wheel buttons still showed it): set and put back in PopupGuard
+                if (f.getName().equals("PopupGuard.java") && lines[i].contains("Settings.System.putInt(cr, Controls.AUDIO_HMI,")) { inVolPopup++; continue; }
+                // Send logs (driver, 2026-12-19): reads the system log for the zip, nothing else
+                if (f.getName().equals("PhoneShare.java") && lines[i].contains("new ProcessBuilder(\"logcat\", \"-d\",")) continue;
                 if (f.getName().equals("ThemeBridge.java") && lines[i].contains("\"setTheme\"") && !OTHER_WRITE.matcher(lines[i]).find()) { inTheme++; continue; }
                 hits.append(f.getName()).append(':').append(i + 1).append(' ').append(lines[i].trim()).append('\n');
             }
@@ -77,7 +81,7 @@ public class WriteGuardTest {
         assertTrue("the theme switch wasn't found, so the scan is broken", inTheme == 1);
         assertTrue("one Expert preset write, in Controls", inExpert == 1);
         assertTrue("the popup guard sets and restores one key", inPopup == 2);
-        assertTrue("the volume popup key is set and restored, in Controls", inVolPopup == 2);
+        assertTrue("the volume popup key is set and restored, in Controls and PopupGuard", inVolPopup == 4);
         assertTrue("one head-unit switch write, in Controls (projection keys and the Test tab's listed keys)", inProjection == 1);
     }
 

@@ -24,14 +24,14 @@ import java.lang.reflect.Field;
 import java.util.List;
 import static org.junit.Assert.*;
 
-/** Cabin tab: windows, roof, comfort switches, warning lights, and the phone projection switches. */
+/** Windows and roof (on the Climate tab since 2026-12-19), Cabin comfort switches, warning lights, phone projection. */
 @RunWith(RobolectricTestRunner.class)
 @Config(sdk = 30, qualifiers = "w1820dp-h720dp-land-mdpi", manifest = Config.NONE)
 @GraphicsMode(GraphicsMode.Mode.NATIVE)
 @LooperMode(LooperMode.Mode.PAUSED)
 public class CabinTest {
     static final String OUT = System.getProperty("out.dir", "/tmp/work/renders");
-    static final int CABIN = 7;
+    static final int CABIN = 7, CLIMATE = 3;
 
     @Before public void carOn() {
         android.car.Car.available = true;
@@ -120,42 +120,48 @@ public class CabinTest {
         assertTrue("no inside temperature on this car", Double.isNaN(car.cabinC));
         render(a, "live-cabin.png");
 
+        // windows and roof live on the Climate tab
+        a.onTab(CLIMATE);
+        Page w = pagesOf(a).get(CLIMATE);
+        render(a, "live-climate-windows.png");
         // Controls off: nothing goes out
         car.controls.setEnabled(false);
-        assertTrue(p.tap(744, 192));              // driver window Open
+        assertTrue(tapR(w, "winOpen", 0));         // driver window (closed: opens)
         assertTrue(AptivCarSettingFunction.SENT.isEmpty());
         assertEquals("Controls are off", car.controls.last);
-        assertTrue(p.tap(270, 565));              // Open all
+        assertTrue(tapR(w, "openAllBtn", -1));      // Open all
         assertTrue(AptivCarSettingFunction.SENT.isEmpty());
 
         car.controls.setEnabled(true);
         car.controls.bodyMs = 1500;
-        p.tap(744, 192);                          // driver window Open
+        tapR(w, "winOpen", 0);                      // driver window open
         waitDone(car);
         assertTrue(AptivCarSettingFunction.SENT.toString(), AptivCarSettingFunction.SENT.contains("setting 321=2"));
         assertEquals(1, car.controls.lastOk);
-        p.tap(570, 420);                          // sunroof Open
+        tapR(w, "roofBtn", 1);                      // sunroof Open
         waitDone(car);
         assertTrue(AptivCarSettingFunction.SENT.toString(), AptivCarSettingFunction.SENT.contains("setting 325=100"));
 
         // Open all takes a second tap
         int n = AptivCarSettingFunction.SENT.size();
-        p.tap(270, 565);
+        tapR(w, "openAllBtn", -1);
         assertEquals(n, AptivCarSettingFunction.SENT.size());
-        render(a, "live-cabin-confirm.png");
-        p.tap(270, 565);
+        render(a, "live-climate-confirm.png");
+        tapR(w, "openAllBtn", -1);
         waitDone(car);
         List<String> sent = AptivCarSettingFunction.SENT.subList(n, AptivCarSettingFunction.SENT.size());
         assertEquals(sent.toString(), "[setting 321=2, setting 322=2, setting 323=2, setting 324=2, setting 325=100]", sent.toString());
         assertEquals(1, car.controls.lastOk);
         // Close all
         n = AptivCarSettingFunction.SENT.size();
-        p.tap(710, 565); p.tap(710, 565);
+        tapR(w, "closeAllBtn", -1); tapR(w, "closeAllBtn", -1);
         waitDone(car);
         assertTrue(AptivCarSettingFunction.SENT.toString(), AptivCarSettingFunction.SENT.subList(n, AptivCarSettingFunction.SENT.size()).contains("setting 325=101"));
 
+        a.onTab(CABIN);
+        render(a, null);
         // comfort switches
-        p.tap(1079, 170);                         // HUD off
+        tapR(p, "hudPill", -1);                   // HUD off
         waitDone(car);
         assertTrue(AptivCarSettingFunction.SENT.contains("setting 128=0"));
         android.graphics.RectF hp = (android.graphics.RectF) field(p, "hPlus");
@@ -198,12 +204,18 @@ public class CabinTest {
         assertFalse(car.hudFitted);
         car.controls.setEnabled(true);
         car.controls.bodyMs = 1500;
-        render(a, "live-cabin-no-roof.png");
-        p.tap(570, 420);                          // where sunroof Open would be
-        p.tap(1079, 170);                         // HUD pill
+        a.onTab(CLIMATE);
+        Page w = pagesOf(a).get(CLIMATE);
+        render(a, "live-climate-no-roof.png");
+        assertFalse("no sunroof buttons", tapR(w, "roofBtn", 1));
+        a.onTab(CABIN);
+        render(a, null);
+        tapR(p, "hudPill", -1);                   // HUD pill (not fitted)
         car.controls.setting("Sunroof open", Car.F_ROOF, Car.ROOF_OPEN);
         assertTrue(car.controls.last, car.controls.last.contains("not fitted"));
-        p.tap(270, 565); p.tap(270, 565);         // Open all: windows only
+        a.onTab(CLIMATE);
+        render(a, null);
+        tapR(w, "openAllBtn", -1); tapR(w, "openAllBtn", -1);   // Open all: windows only
         waitDone(car);
         assertFalse(AptivCarSettingFunction.SENT.toString(), AptivCarSettingFunction.SENT.toString().contains("setting 325="));
         assertTrue(AptivCarSettingFunction.SENT.contains("setting 324=2"));
@@ -246,6 +258,14 @@ public class CabinTest {
 
     private static void pump(long ms) throws Exception {
         for (long t = 0; t < ms; t += 100) { Thread.sleep(100); ShadowLooper.idleMainLooper(100, java.util.concurrent.TimeUnit.MILLISECONDS); }
+    }
+
+    /** Taps the middle of a page's button (idx >= 0: one of an array); false when it isn't shown. */
+    static boolean tapR(Page p, String name, int idx) throws Exception {
+        Object o = field(p, name);
+        android.graphics.RectF r = (android.graphics.RectF) (idx >= 0 ? ((Object[]) o)[idx] : o);
+        if (r.isEmpty()) return false;
+        return p.tap(r.centerX(), r.centerY());
     }
 
     static Object field(Object o, String name) throws Exception {

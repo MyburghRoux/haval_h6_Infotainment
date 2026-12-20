@@ -88,7 +88,7 @@ final class CabinPage extends Page {
 
     @Override void draw(Canvas c, Draw d, Car car) {
         boolean ctl = car.controls.enabled();
-        openings(c, d, car, ctl);
+        // windows, sunroof and sunshade live on the Climate tab now (driver, 2026-12-19); the rest of the cabin here
         comfort(c, d, car, ctl);   // warning lights: the header chip (not on Comfort, by request)
     }
 
@@ -99,42 +99,40 @@ final class CabinPage extends Page {
         String lk = car.doorsLocked == null ? null : car.doorsLocked == 1 ? "doors locked" : "doors unlocked";
         if (tg != null || lk != null) sub = (tg != null ? "Tailgate " + tg : "") + (tg != null && lk != null ? "  ·  " : "") + (lk != null ? lk : "");
         if (sub != null) sub = Character.toUpperCase(sub.charAt(0)) + sub.substring(1);
-        d.card(c, 40, TOP, 900, BOT - TOP, "WINDOWS & ROOF", sub, 0);
+        d.card(c, 40, TOP, 900, BOT - TOP, "WINDOWS", sub, 0);
         // Seen from above, nose up: right-hand drive, so the driver's window is top right.
         int[] order = {1, 0, 2, 3};   // grid slot -> window index: passenger, driver, rear left, rear right
         for (int slot = 0; slot < 4; slot++) {
             int i = order[slot];
-            float x = 64 + (slot % 2) * 440, y = TOP + 60 + (slot / 2) * 120;
-            window(c, d, x, y, i, ctl, car);
+            // each window, then Open all / Close all under them (driver's layout, 2026-12-19)
+            float x = 64 + (slot % 2) * 440, y = TOP + 60 + (slot / 2) * 176;
+            window(c, d, x, y, 160, i, ctl, car);
         }
-        float ry = TOP + 312;
-        d.line(c, 64, ry - 14, 916, ry - 14, Pal.EDGE, 1);
-        row(c, d, ry, "Sunroof", car.roofFitted ? Car.roofText(car.roof, false) : "not on this car", ROOF_LABELS, roofBtn, car.roofFitted, ctl);
-        row(c, d, ry + 74, "Sunshade", car.shadeFitted ? Car.roofText(car.shade, true) : "not on this car", SHADE_LABELS, shadeBtn, car.shadeFitted, ctl);
         float by = BOT - 76;
         d.button(c, 64, by, 410, 58, armed(1) ? "Tap again to open all" : "Open all", armed(1), allOpen);
         d.button(c, 506, by, 410, 58, armed(2) ? "Tap again to close all" : "Close all", armed(2), allClose);
     }
 
-    private void window(Canvas c, Draw d, float x, float y, int i, boolean ctl, Car car) {
-        d.rect(c, x, y, 412, 104, 18, Pal.CARD2);
-        d.rectS(c, x, y, 412, 104, 18, 0, Pal.EDGE, 1);
+    private void window(Canvas c, Draw d, float x, float y, float h, int i, boolean ctl, Car car) {
+        d.rect(c, x, y, 412, h, 18, Pal.CARD2);
+        d.rectS(c, x, y, 412, h, 18, 0, Pal.EDGE, 1);
         d.text(c, x + 20, y + 34, Car.WIN_NAMES[i], 16, Pal.DIM, Draw.MED, Draw.L);
         String st = car.winFitted ? Car.windowText(car.winPos[i]) : "not on this car";
         boolean open = car.winPos[i] != null && car.winPos[i] != Car.POS_UP;
-        d.text(c, x + 20, y + 80, st == null ? Draw.DASH : st, 26, st == null ? Pal.FAINT : open ? Pal.AMB2 : Pal.TEXT, Draw.REG, Draw.L);
+        d.text(c, x + 20, y + h - 24, st == null ? Draw.DASH : st, 26, st == null ? Pal.FAINT : open ? Pal.AMB2 : Pal.TEXT, Draw.REG, Draw.L);
         if (!car.winFitted) { winOpen[i].setEmpty(); winClose[i].setEmpty(); return; }
-        d.button(c, x + 190, y + 26, 100, 52, "Open", false, winOpen[i]);
-        d.button(c, x + 300, y + 26, 100, 52, "Close", false, winClose[i]);
+        float bt = y + (h - 52) / 2;
+        d.button(c, x + 190, bt, 100, 52, "Open", false, winOpen[i]);
+        d.button(c, x + 300, bt, 100, 52, "Close", false, winClose[i]);
         if (!ctl) { dim(c, d, winOpen[i]); dim(c, d, winClose[i]); }
     }
 
-    private void row(Canvas c, Draw d, float y, String name, String state, String[] labels, RectF[] out, boolean fitted, boolean ctl) {
-        d.text(c, 64, y + 24, name, 16, Pal.DIM, Draw.MED, Draw.L);
-        d.text(c, 64, y + 54, state == null ? Draw.DASH : state, 22, state == null ? Pal.FAINT : Pal.TEXT, Draw.REG, Draw.L);
+    private void row(Canvas c, Draw d, float x0, float x1, float y, String name, String state, String[] labels, RectF[] out, boolean fitted, boolean ctl) {
+        d.text(c, x0, y + 24, name, 16, Pal.DIM, Draw.MED, Draw.L);
+        d.text(c, x0, y + 54, state == null ? Draw.DASH : state, 22, state == null ? Pal.FAINT : Pal.TEXT, Draw.REG, Draw.L);
         for (int i = 0; i < out.length; i++) {
             if (!fitted) { out[i].setEmpty(); continue; }
-            float bx = 916 - (labels.length - i) * 136;
+            float bx = x1 - (labels.length - i) * 136;
             d.button(c, bx, y + 4, 124, 52, labels[i], false, out[i]);
             if (!ctl) dim(c, d, out[i]);
         }
@@ -147,36 +145,35 @@ final class CabinPage extends Page {
 
     // ---------------------------------------------------------------- comfort
     private void comfort(Canvas c, Draw d, Car car, boolean ctl) {
+        // left: the head-up display
+        float hx = 40, hw = 900;
+        d.card(c, hx, TOP, hw, BOT - TOP, "HEAD-UP DISPLAY", car.hudFitted ? null : "not fitted", 0);
+        pill(c, d, hx + 24, TOP + 60, hw - 48, "Head-up display", car.hudFitted ? car.hud : null, car.hudFitted, hudPill);
+        stepper(c, d, hx + 24, TOP + 190, hw - 48, "Height", car.hudFitted ? car.hudHeight : null, ctl && car.hudFitted, hMinus, hPlus);
+        d.line(c, hx + 24, TOP + 236, hx + hw - 24, TOP + 236, Pal.EDGE, 1);
+        stepper(c, d, hx + 24, TOP + 282, hw - 48, "Brightness", car.hudFitted ? car.hudBright : null, ctl && car.hudFitted, bMinus, bPlus);
+        d.wrap(c, hx + 24, TOP + 360, hw - 48, "Height moves the picture up or down to suit your seat.", 15, Pal.DIM, Draw.MED, 22);
+        // right: charger, ambient light, doors
         float x = 960, w = Pal.CX1 - 960;
-        d.card(c, x, TOP, w, BOT - TOP, "COMFORT", null, 0);
-        float pw = (w - 48 - 24) / 3;
-        pill(c, d, x + 24, TOP + 56, pw, "HUD", car.hudFitted ? car.hud : null, car.hudFitted, hudPill);
-        pill(c, d, x + 36 + pw, TOP + 56, pw, "Phone charger", car.wpcFitted ? car.wpc : null, car.wpcFitted, wpcPill);
-        // ambient light back (driver's yes, 2026-12-19), with brightness and the car's seven named colours
-        pill(c, d, x + 48 + 2 * pw, TOP + 56, pw, "Ambient", car.ambStaticFitted ? car.ambStatic : null, car.ambStaticFitted, ambPill);
-        dynPill.setEmpty();
-        // the head-up display's two settings, styled like Settings' steppers (2026-12-18)
-        d.text(c, x + 24, TOP + 156, "HEAD-UP DISPLAY", 14, Pal.DIM, Draw.MED, Draw.L, 2.5f);
-        if (!car.hudFitted) d.text(c, x + w - 24, TOP + 156, "not fitted", 14, Pal.FAINT, Draw.MED, Draw.R);
-        stepper(c, d, x + 24, TOP + 198, w - 48, "Height", car.hudFitted ? car.hudHeight : null, ctl && car.hudFitted, hMinus, hPlus);
-        d.line(c, x + 24, TOP + 234, x + w - 24, TOP + 234, Pal.EDGE, 1);
-        stepper(c, d, x + 24, TOP + 270, w - 48, "Brightness", car.hudFitted ? car.hudBright : null, ctl && car.hudFitted, bMinus, bPlus);
-        // ambient light
-        d.text(c, x + 24, TOP + 336, "AMBIENT LIGHT", 14, Pal.DIM, Draw.MED, Draw.L, 2.5f);
-        d.text(c, x + w - 24, TOP + 336, "one fixed colour on this car", 14, Pal.FAINT, Draw.MED, Draw.R);
-        stepper(c, d, x + 24, TOP + 378, w - 48, "Brightness", car.ambBright, ctl, aMinus, aPlus);
-        int n = Car.AMB_VALUES.length;
-        float sw = 48, gap = (w - 48 - n * sw) / (n - 1), sy = TOP + 424;
-        Integer cur = car.ambColor;
-        for (int i = 0; i < n; i++) {
-            float sx = x + 24 + i * (sw + gap), cx = sx + sw / 2;
-            boolean on = cur != null && cur == Car.AMB_VALUES[i];
-            if (on) d.ring(c, cx, sy + sw / 2, sw / 2 + 5, Pal.AMB, 2.5f);
-            d.circle(c, cx, sy + sw / 2, sw / 2, Car.AMB_RGB[i]);
-            d.ring(c, cx, sy + sw / 2, sw / 2, Pal.EDGE, 1);
-            d.text(c, cx, sy + sw + 22, Car.AMB_NAMES[i], 13, on ? Pal.TEXT : Pal.DIM, Draw.MED, Draw.C);
-            if (ctl) swatch[i].set(sx - gap / 2, sy - 6, sx + sw + gap / 2, sy + sw + 30); else swatch[i].setEmpty();
+        d.card(c, x, TOP, w, BOT - TOP, "CABIN", null, 0);
+        pill(c, d, x + 24, TOP + 60, w - 48, "Phone charger", car.wpcFitted ? car.wpc : null, car.wpcFitted, wpcPill);
+        pill(c, d, x + 24, TOP + 136, w - 48, "Ambient light", car.ambStaticFitted ? car.ambStatic : null, car.ambStaticFitted, ambPill);
+        d.text(c, x + 24, TOP + 226, "Ambient light is one fixed colour on this car: on and off only.", 15, Pal.DIM, Draw.MED, Draw.L);
+        d.line(c, x + 24, TOP + 252, x + w - 24, TOP + 252, Pal.EDGE, 1);
+        String tg = Car.tailgateText(car.tailgate);
+        String lk = car.doorsLocked == null ? null : car.doorsLocked == 1 ? "locked" : "unlocked";
+        String[][] rows = {{"Doors", lk}, {"Tailgate", tg}};
+        for (int i = 0; i < rows.length; i++) {
+            float ry = TOP + 296 + i * 44;
+            d.text(c, x + 24, ry, rows[i][0], 18, Pal.SILVER, Draw.MED, Draw.L);
+            String v = rows[i][1];
+            d.text(c, x + w - 24, ry + 2, v == null ? Draw.DASH : v.toLowerCase(java.util.Locale.ROOT), 22, v == null ? Pal.FAINT : Pal.TEXT, Draw.COND, Draw.R);
         }
+        dynPill.setEmpty(); aMinus.setEmpty(); aPlus.setEmpty();
+        for (RectF r : swatch) r.setEmpty();
+        for (int i = 0; i < 4; i++) { winOpen[i].setEmpty(); winClose[i].setEmpty(); roofBtn[i].setEmpty(); }
+        for (RectF r : shadeBtn) r.setEmpty();
+        allOpen.setEmpty(); allClose.setEmpty();
         if (!ctl) d.textFit(c, x + w / 2, BOT - 14, "Controls are switched off on Data > Test bench", 16, w - 40, Pal.DIM, Draw.MED, Draw.C);
         ctlBtn.setEmpty();   // no Controls on/off button any more (Data > Test bench still has the switch)
     }

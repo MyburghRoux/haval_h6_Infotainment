@@ -83,7 +83,7 @@ final class Launcher {
             a.startActivity(i);
             return true;
         } catch (Throwable t) {
-            Log.w(Pal.TAG, "launch " + i + ": " + t);
+            L.w("launch " + i + ": " + t);
             return false;
         }
     }

@@ -16,11 +16,15 @@ import android.util.Log;
  * in front and puts the old value back when it leaves. The old value is kept in prefs too, so a crash
  * is mended the next time H6 Dash comes and goes. Nothing is disabled; the car's climate button still
  * opens the climate screen.
+ *
+ * The car's volume popup the same way (driver, 2026-12-19: it still popped up with the steering wheel
+ * buttons): Settings.System "def_audio_focused_hmi" = 1 while H6 Dash is in front, as the car's own audio
+ * settings screen does while it is open; the header's VOL shows the level instead.
  */
 final class PopupGuard {
     static final String KEY = "home_widget_hvac_create";
     static final int WIDGET_SHOWING = 2;
-    private static final String SAVED = "popup.saved";
+    private static final String SAVED = "popup.saved", VOL_SAVED = "popup.volSaved";
 
     private final ContentResolver cr;
     private final SharedPreferences prefs;
@@ -33,18 +37,29 @@ final class PopupGuard {
             int now = Settings.System.getInt(cr, KEY, 0);
             if (!prefs.contains(SAVED)) prefs.edit().putInt(SAVED, now).commit();
             if (now != WIDGET_SHOWING) Settings.System.putInt(cr, KEY, WIDGET_SHOWING);
-            Log.i(Pal.TAG, "popup guard on (was " + now + ")");
-        } catch (Throwable t) { Log.w(Pal.TAG, "popup guard: " + t); }
+            L.i("popup guard on (was " + now + ")");
+        } catch (Throwable t) { L.w("popup guard: " + t); }
+        try {
+            int v = Settings.System.getInt(cr, Controls.AUDIO_HMI, 0);
+            if (!prefs.contains(VOL_SAVED)) prefs.edit().putInt(VOL_SAVED, v).commit();
+            if (v != 1) Settings.System.putInt(cr, Controls.AUDIO_HMI, 1);
+        } catch (Throwable t) { L.w("volume popup guard: " + t); }
     }
 
     /** H6 Dash left the front: the car's own value goes back. */
     void release() {
         try {
+            if (prefs.contains(VOL_SAVED)) {
+                Settings.System.putInt(cr, Controls.AUDIO_HMI, prefs.getInt(VOL_SAVED, 0));
+                prefs.edit().remove(VOL_SAVED).commit();
+            }
+        } catch (Throwable t) { L.w("volume popup guard: " + t); }
+        try {
             if (!prefs.contains(SAVED)) return;
             int was = prefs.getInt(SAVED, 0);
             Settings.System.putInt(cr, KEY, was);
             prefs.edit().remove(SAVED).commit();
-            Log.i(Pal.TAG, "popup guard off (back to " + was + ")");
-        } catch (Throwable t) { Log.w(Pal.TAG, "popup guard: " + t); }
+            L.i("popup guard off (back to " + was + ")");
+        } catch (Throwable t) { L.w("popup guard: " + t); }
     }
 }

@@ -35,13 +35,18 @@ final class DashView extends View {
 
     /** Sections: rail label, then the page names in it (first is the default sub-tab). */
     static final String[][] SECTIONS = {
+            {"Home", "Home"},                                  // day-to-day at a glance (2026-12-19), nearest the driver
             {"Drive", "Drive", "Perf", "Road"},
             {"Off-road", "Trail", "Off-road", "Run"},
-            {"Comfort", "Climate", "Cabin", "Auto climate"},
+            {"Comfort", "Climate", "Cabin", "Auto climate", "Sound"},
             {"Trips", "Trip", "Fuel", "Log"},
-            {"Vehicle", "Settings", "Health", "Service", "Vehicle"},
-            {"Data", "All data", "Test"},
+            {"Vehicle", "Settings", "Health", "Service", "Vehicle", "All data", "Test"},   // Data moved in here (2026-12-19)
     };
+    /** A section whose button flashes for attention (a fill-up to confirm), -1 none. */
+    int flashSection = -1;
+    static int sectionIndex(String label) { for (int k = 0; k < SECTIONS.length; k++) if (SECTIONS[k][0].equals(label)) return k; return -1; }
+    /** Rail icon per section: house, gauge, mountain, thermometer, route, car. */
+    static final int[] ICONS = {6, 0, 1, 2, 3, 4};
     /** Sub-tab label for a page name. */
     static String subLabel(String page) {
         switch (page) {
@@ -53,12 +58,13 @@ final class DashView extends View {
             case "Trip": return "Trips";
             case "Log": return "Logbook";
             case "Settings": return "Settings";
-            case "Vehicle": return "Car settings";
+            case "Vehicle": return "Car";
             case "Health": return "Health";
             case "Fuel": return "Fuel";
             case "Service": return "Service";
             case "Auto climate": return "Auto climate";
-            case "Test": return "Test bench";
+            case "Test": return "Test";
+            case "All data": return "Data";
             default: return page;
         }
     }
@@ -80,8 +86,8 @@ final class DashView extends View {
     /** Page indices per section, and the sub-tab last open in each. */
     private final int[][] secPages = new int[SECTIONS.length][];
     private final int[] secLast = new int[SECTIONS.length];
-    private final RectF[] subRects = {new RectF(), new RectF(), new RectF(), new RectF(), new RectF()};
-    private final int[] subPage = new int[5];
+    private final RectF[] subRects = {new RectF(), new RectF(), new RectF(), new RectF(), new RectF(), new RectF()};
+    private final int[] subPage = new int[6];
     private final Path icon = new Path();
 
     DashView(Context ctx, Car car, List<Page> pages, Host host) {
@@ -155,7 +161,13 @@ final class DashView extends View {
         host.onScale(s, ox, oy);
     }
 
+    /** For Car's watchdog: when the screen last drew, and whether it is showing. */
+    static volatile long drawnAt;
+    static volatile boolean shown;
+    @Override protected void onWindowVisibilityChanged(int v) { super.onWindowVisibilityChanged(v); shown = v == VISIBLE; drawnAt = 0; }
+
     @Override protected void onDraw(Canvas c) {
+        drawnAt = System.currentTimeMillis();
         if (bgGen != Pal.gen) {   // palette changed (day / night): new background
             bgGen = Pal.gen;
             int w = Math.max(1, getWidth()), h = Math.max(1, getHeight());
@@ -180,7 +192,7 @@ final class DashView extends View {
             c.translate(0, Pal.PTY);
             c.scale(Pal.PS, Pal.PS);
             d.page = current;
-            try { p.draw(c, d, car); } catch (Throwable t) { android.util.Log.w(Pal.TAG, "draw " + p.name + ": " + t); }
+            try { p.draw(c, d, car); } catch (Throwable t) { L.w("draw " + p.name + ": " + t); }
             d.page = -1;
             if (p.animating()) postInvalidateDelayed(250);
             if (layer >= 0) c.restoreToCount(layer);
@@ -190,7 +202,10 @@ final class DashView extends View {
         if (!cameraMode) rail(c);
         ripple(c, now);
         c.restore();
-        if (sl < 1 || d.moving || now - ripAt < RIPPLE_MS) postInvalidateOnAnimation();
+        // Tab slides and taps at the screen's own rate; the gliding numbers and bars (nearly always moving
+        // while driving) at 25 frames a second, which looks the same and costs the head unit far less (2026-12-19)
+        if (sl < 1 || now - ripAt < RIPPLE_MS) postInvalidateOnAnimation();
+        else if (d.moving) postInvalidateDelayed(40);
     }
 
     /** A soft ring spreading from where the finger touched, so every tap answers at once. */
@@ -399,7 +414,8 @@ final class DashView extends View {
         int tcol = m.playing ? Pal.TEXT : Pal.DIM;
         c.save();
         c.clipRect(tx - 4, 0, x1 + 4, Pal.HEAD);
-        d.textFit(c, tx + off, 47, line, 24, x1 - tx, (alpha << 24) | (tcol & 0xFFFFFF), Draw.MED, Draw.L);   // as big as the header allows
+        // full size; a long name pans through (2026-12-19)
+        if (d.marquee(c, "song", tx + off, 47, line, 24, x1 - tx, (alpha << 24) | (tcol & 0xFFFFFF), Draw.MED)) postInvalidateDelayed(50);
         c.restore();
     }
 
@@ -443,9 +459,18 @@ final class DashView extends View {
                 d.rect(c, x, y0, SLOT_W, 3, 0, 0xFFFF4D5E);
             }
             int col = on ? Pal.RAIL_TEXT : Pal.RAIL_DIM;
+            if (i == flashSection && !on) {
+                // blinks twice a second: lit, then plain
+                if ((System.currentTimeMillis() / 500) % 2 == 0) {
+                    d.rect(c, x, y0 + 3, SLOT_W, Pal.H - y0 - 3, 0, Pal.RAIL_SEL);
+                    d.rect(c, x, y0, SLOT_W, 3, 0, 0xFFFF4D5E);
+                    col = Pal.RAIL_TEXT;
+                }
+                postInvalidateDelayed(500);
+            }
             String lab = SECTIONS[i][0];
             float tw = d.width(lab, 18, Draw.MED), gw = 30 + 12 + tw, gx = x + (SLOT_W - gw) / 2;
-            railIcon(c, i, gx + 15, cy, col);
+            railIcon(c, ICONS[i], gx + 15, cy, col);
             d.text(c, gx + 42, cy + 7, lab, 18, col, Draw.MED, Draw.L);
         }
         d.text(c, (Pal.HAVAL_X + Pal.W) / 2, cy + 7, "HAVAL", 18, Pal.RAIL_TEXT, Draw.BOLD, Draw.C, 6);
@@ -476,6 +501,11 @@ final class DashView extends View {
                 icon.moveTo(ox + 8 * k, oy + 18 * k); icon.lineTo(ox + 14 * k, oy + 18 * k);
                 icon.quadTo(ox + 18 * k, oy + 15 * k, ox + 14 * k, oy + 12 * k); icon.lineTo(ox + 10 * k, oy + 12 * k);
                 icon.quadTo(ox + 6 * k, oy + 9 * k, ox + 10 * k, oy + 6 * k); icon.lineTo(ox + 16 * k, oy + 6 * k);
+                break;
+            case 6:   // house
+                icon.moveTo(ox + 4 * k, oy + 11 * k); icon.lineTo(ox + 12 * k, oy + 4 * k); icon.lineTo(ox + 20 * k, oy + 11 * k);
+                icon.moveTo(ox + 6 * k, oy + 10 * k); icon.lineTo(ox + 6 * k, oy + 20 * k); icon.lineTo(ox + 18 * k, oy + 20 * k); icon.lineTo(ox + 18 * k, oy + 10 * k);
+                icon.moveTo(ox + 10 * k, oy + 20 * k); icon.lineTo(ox + 10 * k, oy + 14 * k); icon.lineTo(ox + 14 * k, oy + 14 * k); icon.lineTo(ox + 14 * k, oy + 20 * k);
                 break;
             case 4:   // car
                 icon.moveTo(ox + 4 * k, oy + 16 * k); icon.lineTo(ox + 4 * k, oy + 12 * k); icon.lineTo(ox + 6 * k, oy + 7 * k);
@@ -511,7 +541,7 @@ final class DashView extends View {
             try {
                 if (tone == null) tone = new android.media.ToneGenerator(android.media.AudioManager.STREAM_NOTIFICATION, 100);
                 tone.startTone(android.media.ToneGenerator.TONE_PROP_BEEP2, 300);
-            } catch (Throwable t) { Log.w(Pal.TAG, "tilt beep: " + t); }
+            } catch (Throwable t) { L.w("tilt beep: " + t); }
         }
         postInvalidateDelayed(200);   // keep blinking
     }

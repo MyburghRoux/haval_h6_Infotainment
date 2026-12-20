@@ -37,8 +37,7 @@ final class ServicePage extends Page {
         d.text(c, x + 24 + bw + 12, y + 140, o != null ? "km overdue" : s != null ? "km to service" : "not reported", 20, Pal.SILVER, Draw.MED, Draw.L);
         // a 15 000 km interval, as the car's own service reminder counts down
         d.bar(c, x + 24, y + 172, w - 48, 10, o != null ? 1 : s == null ? Double.NaN : 1 - Math.min(1, s / 15000.0), o != null ? Pal.RED : Pal.BLUE);
-        d.text(c, x + 24, y + 270, "Odometer", 19, Pal.TEXT, Draw.MED, Draw.L);
-        d.text(c, x + w - 24, y + 272, Double.isNaN(car.odoKm) ? Draw.DASH : Draw.grouped(car.odoKm) + " km", 30, Pal.TEXT, Draw.COND, Draw.R);
+        // (no odometer: the driver doesn't want it shown, 2026-12-19)
         d.line(c, x + 24, y + 296, x + w - 24, y + 296, Pal.EDGE, 1);
         double soh = car.battSoh;
         d.text(c, x + 24, y + 340, "12 V battery health", 19, Pal.TEXT, Draw.MED, Draw.L);

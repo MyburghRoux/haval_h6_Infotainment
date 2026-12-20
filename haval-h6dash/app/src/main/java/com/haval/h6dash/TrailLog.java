@@ -60,7 +60,7 @@ final class TrailLog {
         try {
             JSONArray a = new JSONArray(prefs().getString("trail.runs", "[]"));
             for (int i = 0; i < a.length(); i++) past.add(Run.of(a.getJSONObject(i)));
-        } catch (Throwable t) { Log.w(Pal.TAG, "trail log: " + t); }
+        } catch (Throwable t) { L.w("trail log: " + t); }
     }
 
     SharedPreferences prefs() { return ctx.getSharedPreferences("h6dash", Context.MODE_PRIVATE); }
@@ -77,7 +77,7 @@ final class TrailLog {
             if (!active) return;
             run = new Run(); run.start = now;
             altRef = c.altM; lastLat = lastLon = Double.NaN;
-            Log.i(Pal.TAG, "trail log: run started");
+            L.i("trail log: run started");
         }
         if (!engine || now - lastActive > END_AFTER_MS) { finish(now); return; }
         Run r = run;
@@ -117,8 +117,8 @@ final class TrailLog {
             JSONArray a = new JSONArray();
             for (Run q : past) a.put(q.json());
             prefs().edit().putString("trail.runs", a.toString()).apply();
-        } catch (Throwable t) { Log.w(Pal.TAG, "trail log: save " + t); }
-        Log.i(Pal.TAG, String.format(java.util.Locale.US, "trail log: run saved, %.1f km, %.0f m up", r.km, r.climb));
+        } catch (Throwable t) { L.w("trail log: save " + t); }
+        L.i(String.format(java.util.Locale.US, "trail log: run saved, %.1f km, %.0f m up", r.km, r.climb));
     }
 
     // ---------------------------------------------------------------- the sun (NOAA's simplified equations)

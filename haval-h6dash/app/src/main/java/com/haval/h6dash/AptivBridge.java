@@ -2,6 +2,7 @@ package com.haval.h6dash;
 
 import android.content.Context;
 import android.os.Handler;
+import android.util.Log;
 
 import java.lang.reflect.Constructor;
 import java.lang.reflect.Method;
@@ -111,14 +112,14 @@ final class AptivBridge {
                 o = k.newInstance(a0, a1);
                 break;
             }
-            if (o == null) { android.util.Log.w(Pal.TAG, "volume: no matching AptivCarAudio constructor"); return false; }
+            if (o == null) { L.w("volume: no matching AptivCarAudio constructor"); return false; }
             vgMedia = vg.getField("VG_MEDIA").get(null);
             mGetVol = ac.getMethod("getGroupVolume", vg);
             mSetVol = ac.getMethod("setGroupVolume", vg, int.class);
             mMaxVol = ac.getMethod("getGroupMaxVolume", vg);
             audio = o;
             return true;
-        } catch (Throwable t) { android.util.Log.w(Pal.TAG, "volume: " + CarBridge.why(t)); return false; }
+        } catch (Throwable t) { L.w("volume: " + CarBridge.why(t)); return false; }
     }
 
     /** An object of the wanted type: one of the two clients, or what one of their getters returns. */
@@ -150,6 +151,7 @@ final class AptivBridge {
     }
 
     final Backoff backoff = new Backoff();
+    static final long SLOW_MS = 800;
 
     /** The value, or null. -128 is the vendor's own "not valid" (it logs a failure for it). */
     Integer value(int fn) {
@@ -157,6 +159,10 @@ final class AptivBridge {
         long k = Backoff.key(fn, 0), now = System.currentTimeMillis();
         if (backoff.skip(k, now)) return null;
         Integer v = call(mGetVal, setting, fn);
+        long took = System.currentTimeMillis() - now;
+        // A slow answer (the car service took seconds, 2026-12-19: speed and rpm froze behind it) counts
+        // as a miss too, so that one reading is left alone for a while instead of holding up the rest.
+        if (took > SLOW_MS) { backoff.pause(k, now); L.w("aptiv: function " + fn + " took " + took + " ms, skipping it for a while"); return v == null || v == -128 ? null : v; }
         if (v == null) return null;              // the call broke, or no such method: no verdict
         if (v == -128) backoff.miss(k, now); else backoff.hit(k);
         return v;

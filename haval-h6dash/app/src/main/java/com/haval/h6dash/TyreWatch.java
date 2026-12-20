@@ -148,7 +148,7 @@ final class TyreWatch {
     synchronized void tyresSet(long now) {
         resetAt = now; drive.clear();
         for (int i = 0; i < 4; i++) { alert[i] = null; fast[i] = false; }
-        Log.i(Pal.TAG, "tyres: set, watching from now");
+        L.i("tyres: set, watching from now");
         save();
     }
 
@@ -172,7 +172,7 @@ final class TyreWatch {
                 for (int k = 0; k < 4; k++) s.bar[k] = x.getDouble(k + 1);
                 samples.add(s);
             }
-        } catch (Throwable t) { Log.w(Pal.TAG, "tyres: load " + t); }
+        } catch (Throwable t) { L.w("tyres: load " + t); }
     }
 
     private void save() {
@@ -185,6 +185,6 @@ final class TyreWatch {
             }
             FileOutputStream out = new FileOutputStream(file);
             try { out.write(new JSONObject().put("reset", resetAt).put("cold", a).toString().getBytes("UTF-8")); } finally { out.close(); }
-        } catch (Throwable t) { Log.w(Pal.TAG, "tyres: save " + t); }
+        } catch (Throwable t) { L.w("tyres: save " + t); }
     }
 }

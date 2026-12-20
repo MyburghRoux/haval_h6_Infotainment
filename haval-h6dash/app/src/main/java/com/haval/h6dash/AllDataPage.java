@@ -294,7 +294,7 @@ final class AllDataPage extends Page {
         new Thread(new Runnable() { public void run() {
             final List<Entry> list = new ArrayList<Entry>();
             List<CarBridge.Prop> got;
-            try { got = car.bridge.listProps(); } catch (Throwable t) { android.util.Log.w(Pal.TAG, "list: " + t); got = new ArrayList<CarBridge.Prop>(); }
+            try { got = car.bridge.listProps(); } catch (Throwable t) { L.w("list: " + t); got = new ArrayList<CarBridge.Prop>(); }
             final List<CarBridge.Prop> props = got;
             for (CarBridge.Prop p : props)
                 list.add(new Entry(0, p.id, p.area, p.name, "property " + p.id + " · 0x" + Integer.toHexString(p.id) + (p.area != 0 ? " · area " + p.area : "")));
@@ -374,7 +374,7 @@ final class AllDataPage extends Page {
         reading = true;
         new Thread(new Runnable() { public void run() {
             try { for (Entry e : todo) e.val = read(e); }
-            catch (Throwable t) { android.util.Log.w(Pal.TAG, "all data read: " + t); }   // never leave the page stuck on "reading"
+            catch (Throwable t) { L.w("all data read: " + t); }   // never leave the page stuck on "reading"
             h.post(new Runnable() { public void run() {
                 reading = false;
                 if (changedOnly) applyFilter(); else if (adapter != null) adapter.notifyDataSetChanged();
@@ -433,13 +433,13 @@ final class AllDataPage extends Page {
                 }
                 byte[] data = b.toString().getBytes("UTF-8");
                 java.io.File f = null;
-                try { f = write(ctx.getExternalFilesDir(null), data); } catch (Throwable t) { android.util.Log.w(Pal.TAG, "report: external storage: " + t); }
+                try { f = write(ctx.getExternalFilesDir(null), data); } catch (Throwable t) { L.w("report: external storage: " + t); }
                 if (f == null) f = write(ctx.getFilesDir(), data);   // system-uid apps may not see /sdcard
                 where = f.getAbsolutePath();
-                android.util.Log.i(Pal.TAG, "report saved: " + where + " (" + todo.size() + " signals)");
+                L.i("report saved: " + where + " (" + todo.size() + " signals)");
             } catch (Throwable t) {
                 where = null;
-                android.util.Log.w(Pal.TAG, "report failed: " + t);
+                L.w("report failed: " + t);
             }
             final String w = where;
             h.post(new Runnable() { public void run() {

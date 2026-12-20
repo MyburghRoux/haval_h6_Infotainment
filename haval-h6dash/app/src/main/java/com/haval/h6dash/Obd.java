@@ -69,7 +69,7 @@ final class Obd {
             if (!sup[base]) break;
             String cmd = String.format(java.util.Locale.US, "01%02X", base);
             String a = askDump(l, cmd, 3000);
-            Log.i(Pal.TAG, t + "7DF " + cmd + " = " + a.replace("\n", " | "));
+            L.i(t + "7DF " + cmd + " = " + a.replace("\n", " | "));
             n++;
             // Any ECU's bitmap counts: headers on, so find "41xx" anywhere in each line.
             for (String ln : a.split("\n")) {
@@ -84,24 +84,24 @@ final class Obd {
         for (int pid = 1; pid < 0x100; pid++) {
             if (!sup[pid] || pid % 0x20 == 0) continue;
             String cmd = String.format(java.util.Locale.US, "01%02X", pid);
-            Log.i(Pal.TAG, t + "7DF " + cmd + " = " + askDump(l, cmd, 2000).replace("\n", " | "));
+            L.i(t + "7DF " + cmd + " = " + askDump(l, cmd, 2000).replace("\n", " | "));
             n++;
         }
         for (String cmd : new String[]{"0900", "0902", "0904", "0906", "090A"}) {
-            Log.i(Pal.TAG, t + "7DF " + cmd + " = " + askDump(l, cmd, 3000).replace("\n", " | "));
+            L.i(t + "7DF " + cmd + " = " + askDump(l, cmd, 3000).replace("\n", " | "));
             n++;
         }
         for (String[] ecu : Elm.GWM_22) {
             askDump(l, "ATSH" + ecu[0], 1500);
             for (int i = 1; i < ecu.length; i++) {
-                Log.i(Pal.TAG, t + ecu[0] + " 22" + ecu[i] + " = " + askDump(l, "22" + ecu[i], 2500).replace("\n", " | "));
+                L.i(t + ecu[0] + " 22" + ecu[i] + " = " + askDump(l, "22" + ecu[i], 2500).replace("\n", " | "));
                 n++;
             }
         }
         // ATZ puts the header and everything else back; the next round starts over.
         for (String c : Elm.INIT) ask(l, c, c.equals("ATZ") ? 3000 : 1500);
         hasKnown = false;
-        Log.i(Pal.TAG, t + "done, " + n + " requests in " + (System.currentTimeMillis() - t0) + " ms");
+        L.i(t + "done, " + n + " requests in " + (System.currentTimeMillis() - t0) + " ms");
     }
 
     /** Ask for the fault codes. They are read in the next round, if the car is answering. */
@@ -145,7 +145,7 @@ final class Obd {
         dtcPending = pe == null ? java.util.Collections.<String>emptyList() : pe;
         dtcAt = System.currentTimeMillis();
         dtcState = DTC_DONE;
-        Log.i(Pal.TAG, "obd: fault codes stored " + dtcStored + " pending " + dtcPending);
+        L.i("obd: fault codes stored " + dtcStored + " pending " + dtcPending);
     }
     private final double[] val = new double[0x60];
     private final long[] at = new long[0x60];
@@ -219,7 +219,7 @@ final class Obd {
             } catch (Throwable e) {
                 if (!alive(g)) return;
                 error = String.valueOf(e.getMessage());
-                Log.w(Pal.TAG, "obd: " + e);
+                L.w("obd: " + e);
                 state = CANT_REACH;
             } finally {
                 Link l = link;
@@ -273,7 +273,7 @@ final class Obd {
                 // the functional address: the H6's engine ECU answers 7F 01 11 (not supported) to 01 sent to 7E0.
                 gwmOn = protocol.equals("6") || protocol.equals("A6");
                 gwmMiss = 0;
-                Log.i(Pal.TAG, "obd: connected, protocol " + protocol + ", coolant " + has[0x05] + " map " + has[0x0B]
+                L.i("obd: connected, protocol " + protocol + ", coolant " + has[0x05] + " map " + has[0x0B]
                         + " intake " + has[0x0F] + " volts " + has[0x42] + " oil " + has[0x5C]);
             }
             int got = 0;
@@ -408,11 +408,11 @@ final class Obd {
                     else if (m == 1) s = dev.createInsecureRfcommSocketToServiceRecord(SPP);
                     else s = dev.createRfcommSocketToServiceRecord(SPP);
                     s.connect();
-                    Log.i(Pal.TAG, "obd: connected by method " + m + " in " + (System.currentTimeMillis() - t0) + " ms");
+                    L.i("obd: connected by method " + m + " in " + (System.currentTimeMillis() - t0) + " ms");
                     return new SocketLink(s);
                 } catch (Throwable e) {
                     Throwable c = e instanceof java.lang.reflect.InvocationTargetException ? e.getCause() : e;
-                    Log.w(Pal.TAG, "obd: method " + m + " failed after " + (System.currentTimeMillis() - t0) + " ms: " + c);
+                    L.w("obd: method " + m + " failed after " + (System.currentTimeMillis() - t0) + " ms: " + c);
                     last = c instanceof IOException ? (IOException) c : new IOException(String.valueOf(c));
                     if (s != null) try { s.close(); } catch (Throwable ignore) {}
                 }

@@ -40,7 +40,7 @@ final class Draw {
             if (dir != null) return Typeface.createFromFile(dir + "/" + name + ".ttf");
             return Typeface.createFromAsset(c.getAssets(), "fonts/" + name + ".ttf");
         } catch (Throwable t) {
-            android.util.Log.w(Pal.TAG, "font " + name + ": " + t);
+            com.haval.h6dash.L.w("font " + name + ": " + t);
             return fallback;
         }
     }
@@ -64,7 +64,9 @@ final class Draw {
     /** Set when something is still on its way: DashView draws again on the next frame. */
     boolean moving;
     private long frameT;
-    private final java.util.HashMap<Long, float[]> glides = new java.util.HashMap<Long, float[]>();
+    // value and last frame time as doubles: a float can't hold a millisecond clock (it rounds it to ~131 s,
+    // so glides stood still and then jumped: the speed and the temperature froze, 2026-12-19)
+    private final java.util.HashMap<Long, double[]> glides = new java.util.HashMap<Long, double[]>();
     static final float GLIDE_MS = 120;   // time constant: about 0.4 s to settle
 
     /** DashView calls this at the start of each frame. */
@@ -89,17 +91,17 @@ final class Draw {
 
     float glide(long key, float target, float eps) {
         if (!animate || Float.isNaN(target) || frameT == 0) return target;
-        float[] g = glides.get(key);
-        if (g == null || frameT - (long) g[1] > 1500 || Float.isNaN(g[0])) {
-            if (g == null) { g = new float[2]; glides.put(key, g); }
+        double[] g = glides.get(key);
+        if (g == null || frameT - g[1] > 1500 || frameT < g[1] || Double.isNaN(g[0])) {
+            if (g == null) { g = new double[2]; glides.put(key, g); }
             g[0] = target; g[1] = frameT;
             return target;
         }
-        float dt = Math.max(0, Math.min(100, frameT - (long) g[1]));
+        double dt = Math.max(0, Math.min(100, frameT - g[1]));
         g[1] = frameT;
-        g[0] += (target - g[0]) * (1 - (float) Math.exp(-dt / GLIDE_MS));
+        g[0] += (target - g[0]) * (1 - Math.exp(-dt / GLIDE_MS));
         if (Math.abs(target - g[0]) <= eps) g[0] = target; else moving = true;
-        return g[0];
+        return (float) g[0];
     }
 
     /** A plain number ("412", "-3", "14.1", "2.31") a big figure shows, so it can glide; null otherwise. */
@@ -231,6 +233,32 @@ final class Draw {
     }
 
     /** Shrinks text to fit maxW. */
+    /**
+     * Left-aligned text that keeps its size: when it is wider than maxW it rests 2 s, then pans through at
+     * 45 px/s and comes round again (the song name, 2026-12-19: "pan through it, don't shrink the font").
+     * The caller clips to the box. True while it pans, so the caller keeps redrawing (about 30 fps).
+     */
+    private final java.util.HashMap<String, long[]> marquees = new java.util.HashMap<String, long[]>();
+    static final long MARQUEE_REST_MS = 2000;
+    static final float MARQUEE_PX_S = 45, MARQUEE_GAP = 80;
+    boolean marquee(Canvas c, String id, float x, float y, String s, float size, float maxW, int col, Typeface tf) {
+        float w = width(s, size, tf);
+        if (w <= maxW || s == null) { marquees.remove(id); text(c, x, y, s, size, col, tf, L); return false; }
+        long now = System.currentTimeMillis();
+        long[] m = marquees.get(id);
+        if (m == null || m[0] != s.hashCode()) { m = new long[]{s.hashCode(), now}; marquees.put(id, m); }
+        float loop = w + MARQUEE_GAP;
+        long t = now - m[1];
+        float off = 0;
+        if (t > MARQUEE_REST_MS) {
+            off = (t - MARQUEE_REST_MS) / 1000f * MARQUEE_PX_S;
+            if (off >= loop) { m[1] = now; off = 0; }   // back at the start: rest again
+        }
+        text(c, x - off, y, s, size, col, tf, L);
+        if (off > 0) text(c, x - off + loop, y, s, size, col, tf, L);
+        return true;
+    }
+
     float textFit(Canvas c, float x, float y, String s, float size, float maxW, int col, Typeface tf, int align) {
         float w = width(s, size, tf);
         if (w > maxW && w > 0) size = size * maxW / w;

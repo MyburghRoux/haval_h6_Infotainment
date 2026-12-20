@@ -45,7 +45,7 @@ final class Controls {
     boolean enabled() { return car.prefs.getBoolean("controls.on", true); }
     void setEnabled(boolean on) {
         car.prefs.edit().putBoolean("controls.on", on).apply();
-        Log.i(Pal.TAG, "control: controls turned " + (on ? "on" : "off"));
+        L.i("control: controls turned " + (on ? "on" : "off"));
         report(on ? "Controls on: taps on this tab now change the car" : "Controls off", on ? 1 : 0);
     }
 
@@ -169,7 +169,7 @@ final class Controls {
                     if (e == null) e = a.sendHvacValue(fn, TEMP_RELEASE);
                     if (e != null) return e;
                     for (int w = 0; w < 6; w++) { sleep(200); if (took(a)) return null; }
-                    Log.i(Pal.TAG, "control: temp " + tenths + " not read back after send " + (i + 1));
+                    L.i("control: temp " + tenths + " not read back after send " + (i + 1));
                 }
                 return null;
             }
@@ -236,7 +236,7 @@ final class Controls {
             }
             quietH.removeCallbacks(unquiet);
             quietH.postDelayed(unquiet, QUIET_MS);
-        } catch (Throwable t) { Log.w(Pal.TAG, "volume popup: " + t); }
+        } catch (Throwable t) { L.w("volume popup: " + t); }
     }
 
     private final Runnable unquiet = new Runnable() { public void run() {
@@ -244,7 +244,7 @@ final class Controls {
             if (quietWas < 0) return;
             try {
                 if (quietWas != 1) android.provider.Settings.System.putInt(car.context().getContentResolver(), AUDIO_HMI, quietWas);
-            } catch (Throwable t) { Log.w(Pal.TAG, "volume popup: " + t); }
+            } catch (Throwable t) { L.w("volume popup: " + t); }
             quietWas = -1;
         }
     }};
@@ -321,7 +321,7 @@ final class Controls {
             android.provider.Settings.System.putInt(cr, key, on ? 1 : 0);
             boolean ok = android.provider.Settings.System.getInt(cr, key, -1) == (on ? 1 : 0);
             sent++;
-            Log.i(Pal.TAG, "control: " + what + (ok ? " set" : " not kept"));
+            L.i("control: " + what + (ok ? " set" : " not kept"));
             car.readProjection();
             report(what + (ok ? okNote : ": the setting didn't keep"), ok ? 1 : -1);
         } catch (Throwable t) {
@@ -344,16 +344,16 @@ final class Controls {
             for (ThemeBridge.Theme x : tb.themes()) if (x.id == t.id) installed = true;
             if (!installed) { refuse(what); return; }
             String err = tb.switchTo(t);
-            if (err != null) { Log.w(Pal.TAG, "control: " + what + " not sent: " + err); report(what + ": not sent (" + err + ")", -1); return; }
+            if (err != null) { L.w("control: " + what + " not sent: " + err); report(what + ": not sent (" + err + ")", -1); return; }
             sent++;
-            Log.i(Pal.TAG, "control: sent " + what);
+            L.i("control: sent " + what);
             long end = System.currentTimeMillis() + THEME_MS;
             boolean ok = false;
             while (!ok && System.currentTimeMillis() < end) {
                 try { Thread.sleep(500); } catch (InterruptedException e) { return; }
                 ok = tb.current() == t.id;
             }
-            Log.i(Pal.TAG, "control: " + what + (ok ? " confirmed by the car" : " sent, not confirmed in " + THEME_MS / 1000 + " s"));
+            L.i("control: " + what + (ok ? " confirmed by the car" : " sent, not confirmed in " + THEME_MS / 1000 + " s"));
             report(what + (ok ? ": car confirmed" : ": sent, car didn't confirm"), ok ? 1 : 0);
         }});
     }
@@ -381,9 +381,9 @@ final class Controls {
             if (err == null) err = a.sendSetting(Car.F_STEERING, p[1]);
             if (err == null) err = a.sendSetting(Car.F_STEERING, 3);
             if (err == null) err = a.sendSetting(Car.F_ESP_MODE, p[2]);
-            if (err != null) { Log.w(Pal.TAG, "control: " + what + " not sent: " + err); report(what + ": not sent (" + err + ")", -1); return; }
+            if (err != null) { L.w("control: " + what + " not sent: " + err); report(what + ": not sent (" + err + ")", -1); return; }
             sent++;
-            Log.i(Pal.TAG, "control: sent " + what + " drive " + p[0] + " steer " + p[1] + " esp " + p[2]);
+            L.i("control: sent " + what + " drive " + p[0] + " steer " + p[1] + " esp " + p[2]);
             long end = System.currentTimeMillis() + verifyMs;
             boolean ok = false;
             while (!ok && System.currentTimeMillis() < end) {
@@ -391,7 +391,7 @@ final class Controls {
                 Integer d = a.value(Car.F_EXPERT_DRIVE), e = a.value(Car.F_ESP_MODE);
                 ok = d != null && d == p[0] && e != null && e == p[2];
             }
-            Log.i(Pal.TAG, "control: " + what + (ok ? " confirmed by the car" : " sent, car did not confirm"));
+            L.i("control: " + what + (ok ? " confirmed by the car" : " sent, car did not confirm"));
             report(what + (ok ? ": car confirmed" : ": sent, car didn't confirm"), ok ? 1 : 0);
         }});
     }
@@ -406,7 +406,7 @@ final class Controls {
         if (sys != null && sys == EXPERT_SYS_4L) return "exit 4L first (the car allows Expert Mode only outside 4L)";
         String err = a.sendSetting(Car.F_EXPERT_ON, 1);
         if (err != null) return "Expert Mode not switched on (" + err + ")";
-        Log.i(Pal.TAG, "control: Expert Mode on (210 = 1)");
+        L.i("control: Expert Mode on (210 = 1)");
         for (int i = 0; i < 20; i++) {
             try { Thread.sleep(200); } catch (InterruptedException e) { return "stopped"; }
             Integer on = a.value(Car.F_EXPERT_ON);
@@ -465,7 +465,7 @@ final class Controls {
     private interface Op { String go(AptivBridge a); boolean took(AptivBridge a); }
 
     private void refuse(String name) {
-        Log.w(Pal.TAG, "control: refused (not on the list): " + name);
+        L.w("control: refused (not on the list): " + name);
         report(name + ": not allowed", -1);
     }
 
@@ -482,7 +482,7 @@ final class Controls {
         if (!allowedSetting(fn, v)) { refuse(name); return; }
         if (!fitted(fn)) { report(name + ": not fitted to this car", -1); return; }
         if (!parked()) { report(name + ": not while moving", -1); return; }
-        Log.i(Pal.TAG, "control: auto " + name);
+        L.i("control: auto " + name);
         send(name, new Op() {
             public String go(AptivBridge a) { return a.sendSetting(fn, v); }
             public boolean took(AptivBridge a) {
@@ -497,17 +497,34 @@ final class Controls {
      */
     void autoCloseRoof(final String name) {
         if (!car.roofFitted) return;
-        Log.i(Pal.TAG, "control: auto " + name);
+        L.i("control: auto " + name);
         send(name, new Op() {
             public String go(AptivBridge a) { return a.sendSetting(Car.F_ROOF, Car.ROOF_CLOSE); }
             public boolean took(AptivBridge a) { Integer r = a.value(Car.F_ROOF); return r != null && r == Car.ROOF_CLOSE; }
         }, bodyMs, true);
     }
 
+    /** Close all when leaving (2026-12-19): the open windows and the sunroof, closing only, as an automation. */
+    void autoCloseAll(final String name) {
+        final java.util.List<int[]> steps = new java.util.ArrayList<int[]>();
+        if (car.winFitted) for (int i = 0; i < 4; i++) if (car.winPos[i] == null || car.winPos[i] != Car.POS_UP) steps.add(new int[]{Car.F_WIN[i], Car.WIN_CLOSE});
+        if (car.roofFitted && car.roof != null && !"Closed".equals(Car.roofText(car.roof, false))) steps.add(new int[]{Car.F_ROOF, Car.ROOF_CLOSE});
+        if (steps.isEmpty()) return;
+        for (int[] st : steps) if (!allowedSetting(st[0], st[1])) { refuse(name); return; }
+        L.i("control: auto " + name);
+        send(name, new Op() {
+            public String go(AptivBridge a) {
+                for (int[] st : steps) { String e = a.sendSetting(st[0], st[1]); if (e != null) return e; sleep(PRESS_MS); }
+                return null;
+            }
+            public boolean took(AptivBridge a) { for (int[] st : steps) if (!bodyTook(a, st[0], st[1])) return false; return true; }
+        }, bodyMs, true);
+    }
+
     /** Auto climate's sunshade (driver's pick, 2026-12-18): closing only, at any speed (the safe direction). */
     void autoCloseShade(final String name) {
         if (!car.shadeFitted) return;
-        Log.i(Pal.TAG, "control: auto " + name);
+        L.i("control: auto " + name);
         send(name, new Op() {
             public String go(AptivBridge a) { return a.sendSetting(Car.F_SHADE, Car.ROOF_CLOSE); }
             public boolean took(AptivBridge a) { Integer r = a.value(Car.F_SHADE); return r != null && r == Car.ROOF_CLOSE; }
@@ -522,23 +539,23 @@ final class Controls {
             AptivBridge a = car.aptiv;
             String err = op.go(a);
             if (err != null) {
-                Log.w(Pal.TAG, "control: " + what + " not sent: " + err);
+                L.w("control: " + what + " not sent: " + err);
                 report(what + ": not sent (" + err + ")", -1);
                 return;
             }
             sent++;
-            Log.i(Pal.TAG, "control: sent " + what);
+            L.i("control: sent " + what);
             long end = System.currentTimeMillis() + verify;
             boolean ok = false;
             while (!ok && System.currentTimeMillis() < end) {
                 try { Thread.sleep(stepMs); } catch (InterruptedException e) { return; }
                 ok = op.took(a);
             }
-            Log.i(Pal.TAG, "control: " + what + (ok ? " confirmed by the car" : " sent, car did not confirm in " + verify / 1000 + " s"));
+            L.i("control: " + what + (ok ? " confirmed by the car" : " sent, car did not confirm in " + verify / 1000 + " s"));
             report(what + (ok ? ": car confirmed" : ": sent, car didn't confirm"), ok ? 1 : 0);
             car.climateNow();
         }});
     }
 
-    private void report(String s, int ok) { last = s; lastOk = ok; lastAt = System.currentTimeMillis(); Log.i(Pal.TAG, "control: " + s); }
+    private void report(String s, int ok) { last = s; lastOk = ok; lastAt = System.currentTimeMillis(); L.i("control: " + s); }
 }

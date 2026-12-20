@@ -83,8 +83,8 @@ final class RoadWatch {
         try {
             sm = (SensorManager) ctx.getSystemService(Context.SENSOR_SERVICE);
             Sensor a = sm == null ? null : sm.getDefaultSensor(Sensor.TYPE_ACCELEROMETER);
-            if (a == null || !sm.registerListener(l, a, SensorManager.SENSOR_DELAY_GAME)) { sm = null; Log.i(Pal.TAG, "road: no accelerometer"); }
-        } catch (Throwable t) { sm = null; Log.w(Pal.TAG, "road: " + t); }
+            if (a == null || !sm.registerListener(l, a, SensorManager.SENSOR_DELAY_GAME)) { sm = null; L.i("road: no accelerometer"); }
+        } catch (Throwable t) { sm = null; L.w("road: " + t); }
     }
 
     /** Only the Car that started the sensor feeds the road watch (screen and background service hand over). */
@@ -142,7 +142,7 @@ final class RoadWatch {
         rms = avgRms(); lastPeak = p;
         if (moving && now - lastLog > 10000) {
             lastLog = now;
-            Log.i(Pal.TAG, String.format(Locale.US, "road: rms=%.2f peak=%.2f kmh=%.0f %s", rms, p, v, rough ? "rough" : "smooth"));
+            L.i(String.format(Locale.US, "road: rms=%.2f peak=%.2f kmh=%.0f %s", rms, p, v, rough ? "rough" : "smooth"));
         }
 
         // surface, with patience both ways (one bad patch isn't gravel)
@@ -152,10 +152,10 @@ final class RoadWatch {
         if (!rough && roughSince > 0 && now - roughSince > 20000) {
             rough = true;
             if (!Double.isNaN(smoothLat)) { tarLat = smoothLat; tarLon = smoothLon; saveTar(); }
-            Log.i(Pal.TAG, "road: rough surface" + (Double.isNaN(tarLat) ? "" : ", tar left behind"));
+            L.i("road: rough surface" + (Double.isNaN(tarLat) ? "" : ", tar left behind"));
         } else if (rough && smoothSince > 0 && now - smoothSince > 30000) {
             rough = false;
-            Log.i(Pal.TAG, "road: smooth again");
+            L.i("road: smooth again");
         }
         if (!rough && smoothSince > 0 && now - smoothSince > 60000 && !Double.isNaN(tarLat)) { tarLat = tarLon = Double.NaN; saveTar(); }
         if (!rough && moving && fix && rms < SMOOTH_RMS) { smoothLat = c.lat; smoothLon = c.lon; }
@@ -193,22 +193,22 @@ final class RoadWatch {
     // Handbrake on while driving, and hot brakes (2026-12-18): above potholes in the header, one beep each time.
     /** The header shows the alert in red (handbrake, hot brakes). */
     volatile boolean alertUrgent;
-    private long hbSince;
-    private boolean hbWarned, hotWarned, hotHidden;
+    private volatile boolean alertLeave;
+    private boolean hotWarned, hotHidden;
 
     /** The warnings that outrank the rest; true when one is showing. */
     private boolean carAlert(Car c, long now) {
-        double v = c.speedKmh;
-        boolean hb = (c.handbrake == 1 || c.handbrake == 2) && !Double.isNaN(v) && v > 8;
-        if (hb) { if (hbSince == 0) hbSince = now; } else { hbSince = 0; hbWarned = false; }
-        if (hb && now - hbSince > 2000) {
-            if (!hbWarned) { hbWarned = true; if (soundOn()) beep(); Log.i(Pal.TAG, "road: handbrake on at " + Math.round(v) + " km/h"); }
-            alert = "Handbrake is on"; alertTapSwitches = false; alertUrgent = true;
+        long left = Auto.leaveAt - now;
+        if (Auto.leaveAt > 0 && left > 0) {
+            alert = "Closing windows and sunroof in " + (left / 1000 + 1) + " s · tap to keep them open";
+            alertTapSwitches = false; alertUrgent = false; alertLeave = true;
             return true;
         }
+        alertLeave = false;
+        // (no handbrake warning: the car's electric handbrake releases itself on driving off; driver, 2026-12-19)
         double t = c.brakeC;
         if (!Double.isNaN(t) && t >= Car.BRAKES_HOT_C && !hotHidden) {
-            if (!hotWarned) { hotWarned = true; if (soundOn()) beep(); Log.i(Pal.TAG, "road: brakes hot, about " + Math.round(t) + " C"); }
+            if (!hotWarned) { hotWarned = true; if (soundOn()) beep(); L.i("road: brakes hot, about " + Math.round(t) + " C"); }
             alert = (t >= Car.BRAKES_VERY_HOT_C ? "Brakes very hot" : "Brakes hot") + " ≈" + Math.round(t / 10) * 10 + " °C · shift down, let the engine brake";
             alertTapSwitches = false; alertUrgent = true;
             return true;
@@ -247,7 +247,7 @@ final class RoadWatch {
                 if (warnedNear && behind && wd > PASSED_M) {
                     if (!(warnedPeak > POTHOLE / 2)) {
                         warned.misses++;
-                        if (warned.misses >= 3 && warned.misses > warned.hits) { synchronized (potholes) { potholes.remove(warned); } Log.i(Pal.TAG, "road: pothole forgotten (passed without a jolt)"); }
+                        if (warned.misses >= 3 && warned.misses > warned.hits) { synchronized (potholes) { potholes.remove(warned); } L.i("road: pothole forgotten (passed without a jolt)"); }
                         savePotholes();
                     }
                     warned = null;
@@ -277,6 +277,7 @@ final class RoadWatch {
 
     /** The header banner was tapped. */
     void alertTapped(Car c) {
+        if (alertLeave) { Auto.leaveCancel(); alert = null; alertLeave = false; return; }
         // hot brakes: a tap hides it until they've cooled (the handbrake warning comes back while it's on)
         if (alertUrgent && alert != null && alert.startsWith("Brakes")) { hotHidden = true; alert = null; alertUrgent = false; return; }
         if (alertTapSwitches) c.controls.setting("Drive mode OFFROAD", Car.F_DRIVE_MODE, 10);
@@ -291,7 +292,7 @@ final class RoadWatch {
         try {
             if (tone == null) tone = new android.media.ToneGenerator(android.media.AudioManager.STREAM_NOTIFICATION, 90);
             tone.startTone(android.media.ToneGenerator.TONE_PROP_BEEP, 200);
-        } catch (Throwable t) { Log.w(Pal.TAG, "road beep: " + t); }
+        } catch (Throwable t) { L.w("road beep: " + t); }
     }
 
     // ---------------------------------------------------------------- potholes
@@ -306,7 +307,7 @@ final class RoadWatch {
             }
             hit.hits++; hit.at = now;
         }
-        Log.i(Pal.TAG, String.format(Locale.US, "road: pothole (%.1f m/s², %d hits)", p, hit.hits));
+        L.i(String.format(Locale.US, "road: pothole (%.1f m/s², %d hits)", p, hit.hits));
         savePotholes();
     }
 
@@ -318,7 +319,7 @@ final class RoadWatch {
         StringBuilder b = new StringBuilder();
         synchronized (potholes) { for (Pothole q : potholes) b.append(q.line()).append('\n'); }
         try (Writer w = new OutputStreamWriter(new FileOutputStream(file("potholes.txt")), "UTF-8")) { w.write(b.toString()); }
-        catch (Throwable t) { Log.w(Pal.TAG, "road: save " + t); }
+        catch (Throwable t) { L.w("road: save " + t); }
     }
 
     private void load() {
@@ -332,7 +333,7 @@ final class RoadWatch {
                 q.hits = Integer.parseInt(a[3]); q.misses = Integer.parseInt(a[4]); q.at = Long.parseLong(a[5]);
                 potholes.add(q);
             }
-        } catch (Throwable t) { Log.w(Pal.TAG, "road: load " + t); }
+        } catch (Throwable t) { L.w("road: load " + t); }
         SharedPreferences p = prefs();
         tarLat = p.getFloat("road.tar.lat", Float.NaN); tarLon = p.getFloat("road.tar.lon", Float.NaN);
         try {
@@ -344,7 +345,7 @@ final class RoadWatch {
                 e.peak = o.optDouble("g", Double.NaN); e.lat = o.optDouble("la", Double.NaN); e.lon = o.optDouble("lo", Double.NaN);
                 events.add(e);
             }
-        } catch (Throwable t) { Log.w(Pal.TAG, "road: events " + t); }
+        } catch (Throwable t) { L.w("road: events " + t); }
     }
 
     private void saveTar() {
@@ -379,7 +380,7 @@ final class RoadWatch {
         e.t = now; e.kind = kind; e.kmh = c.speedKmh; e.peak = g;
         if (!Double.isNaN(c.lat) && now - c.fixAt < 5000) { e.lat = c.lat; e.lon = c.lon; }
         pending = e;
-        Log.i(Pal.TAG, String.format(Locale.US, "road: %s at %.0f km/h (%.2f g), saving the 40 s around it", kind, c.speedKmh, g));
+        L.i(String.format(Locale.US, "road: %s at %.0f km/h (%.2f g), saving the 40 s around it", kind, c.speedKmh, g));
     }
 
     private void eventStep(Car c, long now) {
@@ -396,7 +397,7 @@ final class RoadWatch {
                 for (String r : rows) w.write(r + "\n");
             }
             e.file = f.getName();
-        } catch (Throwable t) { Log.w(Pal.TAG, "road: event file " + t); }
+        } catch (Throwable t) { L.w("road: event file " + t); }
         synchronized (events) {
             events.add(0, e);
             // the snapshot files of dropped events go too, so the folder doesn't grow forever
@@ -427,6 +428,6 @@ final class RoadWatch {
                 }
             }
             prefs().edit().putString("road.events", a.toString()).apply();
-        } catch (Throwable t) { Log.w(Pal.TAG, "road: save events " + t); }
+        } catch (Throwable t) { L.w("road: save events " + t); }
     }
 }

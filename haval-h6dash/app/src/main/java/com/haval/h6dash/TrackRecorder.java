@@ -53,7 +53,7 @@ final class TrackRecorder {
         prefs().edit().putBoolean(K_ON, on).apply();
         if (!on) close();
         else { pts.clear(); cum.clear(); km = 0; tail = null; }
-        Log.i(Pal.TAG, "track: recording " + (on ? "on" : "off"));
+        L.i("track: recording " + (on ? "on" : "off"));
     }
 
     private Pt tail;
@@ -130,13 +130,13 @@ final class TrackRecorder {
             w.write(String.format(Locale.US, "<trkpt lat=\"%.6f\" lon=\"%.6f\">%s<time>%s</time></trkpt>\n", p.lat, p.lon,
                     Double.isNaN(p.alt) ? "" : String.format(Locale.US, "<ele>%.0f</ele>", p.alt), iso.format(new Date(p.t))));
             w.flush();
-        } catch (Throwable t) { Log.w(Pal.TAG, "track: " + t); }
+        } catch (Throwable t) { L.w("track: " + t); }
     }
 
     /** Ends the GPX file (a file cut off by a crash still opens in most apps). */
     private void close() {
-        try { if (w != null) { w.write("</trkseg></trk>\n</gpx>\n"); w.close(); Log.i(Pal.TAG, "track: saved " + pts.size() + " points to " + file); } }
-        catch (Throwable t) { Log.w(Pal.TAG, "track: close " + t); }
+        try { if (w != null) { w.write("</trkseg></trk>\n</gpx>\n"); w.close(); L.i("track: saved " + pts.size() + " points to " + file); } }
+        catch (Throwable t) { L.w("track: close " + t); }
         w = null;
     }
 

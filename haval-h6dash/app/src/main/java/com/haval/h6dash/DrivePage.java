@@ -245,9 +245,8 @@ final class DrivePage extends Page {
         float fy = y + h - 30, fx = x + 24;
         fx += d.text(c, fx, fy, "Battery ", 19, Pal.SILVER, Draw.MED, Draw.L);
         String bv = Double.isNaN(v) ? (car.slotMapped[5] || car.slotObd[5] ? Draw.DASH : "see All data") : Draw.f1(v) + " V";
-        fx += d.text(c, fx, fy + 1, bv, Double.isNaN(v) && !car.slotMapped[5] ? 16 : 26, lowV ? Pal.WARN2 : Double.isNaN(v) ? Pal.FAINT : Pal.TEXT, Double.isNaN(v) && !car.slotMapped[5] ? Draw.MED : Draw.COND, Draw.L) + 36;
-        fx += d.text(c, fx, fy, "Odometer ", 19, Pal.SILVER, Draw.MED, Draw.L);
-        d.text(c, fx, fy + 1, Draw.grouped(car.odoKm) + " km", 26, Pal.TEXT, Draw.COND, Draw.L);
+        d.text(c, fx, fy + 1, bv, Double.isNaN(v) && !car.slotMapped[5] ? 16 : 26, lowV ? Pal.WARN2 : Double.isNaN(v) ? Pal.FAINT : Pal.TEXT, Double.isNaN(v) && !car.slotMapped[5] ? Draw.MED : Draw.COND, Draw.L);
+        // (no odometer: the driver doesn't want it shown, 2026-12-19; trips and the logbook still use it)
     }
 
     private void speed(Canvas c, Draw d, float x, float y, float w, float h) {

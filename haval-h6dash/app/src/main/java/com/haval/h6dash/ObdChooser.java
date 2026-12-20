@@ -62,7 +62,7 @@ final class ObdChooser {
         List<String[]> paired = new ArrayList<String[]>();
         try {
             for (BluetoothDevice d : ad.getBondedDevices()) paired.add(new String[]{nameOf(d), d.getAddress()});
-        } catch (Throwable t) { Log.w(Pal.TAG, "obd: paired list: " + t); }
+        } catch (Throwable t) { L.w("obd: paired list: " + t); }
         pick(order(paired), "Paired Bluetooth devices", true);
     }
 
@@ -86,7 +86,7 @@ final class ObdChooser {
                     })
                     .setNegativeButton("Cancel", null)
                     .show();
-        } catch (Throwable t) { Log.w(Pal.TAG, "obd: chooser: " + t); }
+        } catch (Throwable t) { L.w("obd: chooser: " + t); }
     }
 
     /** About 12 s of looking for nearby devices. The dongle needs power, so the ignition should be on. */
@@ -123,7 +123,7 @@ final class ObdChooser {
                     .show();
             h.postDelayed(done, 12000);
         } catch (Throwable t) {
-            Log.w(Pal.TAG, "obd: search: " + t);
+            L.w("obd: search: " + t);
             try { ctx.unregisterReceiver(rx); } catch (Throwable ignore) {}
         }
     }

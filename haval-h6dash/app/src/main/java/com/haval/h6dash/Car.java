@@ -96,7 +96,7 @@ final class Car {
                 expertPresets[i][2] = android.provider.Settings.System.getInt(cr, expertKey(i, "esp_setting"), 0);
             }
             expertRead = true;
-        } catch (Throwable t) { Log.w(Pal.TAG, "expert presets: " + t); }
+        } catch (Throwable t) { L.w("expert presets: " + t); }
     }
     static int modeIndex(int m) { for (int i = 0; i < MODES.length; i++) if (MODES[i] == m) return i; return -1; }
     static String builtInModeName(int m) { for (int i = 0; i < MODES.length; i++) if (MODES[i] == m) return MODE_NAMES[i]; return null; }
@@ -145,7 +145,8 @@ final class Car {
     final double[] tyreBar = {Double.NaN, Double.NaN, Double.NaN, Double.NaN};
     final double[] tyreC = {Double.NaN, Double.NaN, Double.NaN, Double.NaN};
     final int[] tyreRaw = new int[4];
-    volatile int gearSel = -1, gearCur = -1, ignition = -1, driveMode = -1;
+    volatile int gearSel = -1, gearCur = -1, ignition = -1, driveMode = -1, powerMode = -1;
+    static final int P_V_POWER_MODE = 0x21403013;
     volatile Integer parkBrake, night, fuelLow, diffFront, diffMid, diffRear;
     // climate
     volatile Integer hvacPower, ac, auto, recirc, dual, frontDef, rearDef;
@@ -284,7 +285,7 @@ final class Car {
     private long tick;
     /** The tab on screen (MainActivity sets it). Values only that tab shows are read less often elsewhere. */
     volatile int tab = 0;
-    static final int TAB_DRIVE = 0, TAB_TRAIL = 2, TAB_CLIMATE = 3, TAB_PERF = 6, TAB_CABIN = 7, TAB_HEALTH = 12, TAB_FUEL = 13, TAB_RUN = 14, TAB_ROAD = 15, TAB_SERVICE = 16, TAB_AUTOCLIM = 17;
+    static final int TAB_DRIVE = 0, TAB_TRAIL = 2, TAB_CLIMATE = 3, TAB_PERF = 6, TAB_CABIN = 7, TAB_HEALTH = 12, TAB_FUEL = 13, TAB_RUN = 14, TAB_ROAD = 15, TAB_SERVICE = 16, TAB_AUTOCLIM = 17, TAB_HOME = 18;
     private volatile long lastData;
 
     Car(Context c) {
@@ -293,6 +294,8 @@ final class Car {
         aptiv = new AptivBridge(ctx);
         themes = new ThemeBridge(ctx);
         prefs = ctx.getSharedPreferences("h6dash", Context.MODE_PRIVATE);
+        autoNight.shown = prefs.getBoolean(K_NIGHT_LAST, false);   // start in the look shown last
+        L.load(prefs);
         // "Invert pitch" was a switch on top of the learned forward direction. Since forward stopped flipping
         // between sessions (2026-12-17), the old switch just turned a right reading wrong: drop it once.
         if (!prefs.getBoolean("tilt.v2", false))
@@ -366,6 +369,7 @@ final class Car {
 
     // ---- vendor properties decoded from aptiv.support.car with baksmali (2026-12-17); bytes are little-endian.
     /** APTIV_OUTSIDE_TEMPERATURE (aptiv.support.car AptivCarHvac.getOutsideTemp): raw x 0.5 - 40, 254/255 invalid. */
+    static final String K_FUEL_LITRES = "fuel.litresSeen";
     static final int P_V_OUTSIDE = 0x21402039, A_V_OUTSIDE = 0x1000000;
     static final int P_V_FUEL = 0x21701819, P_V_SERVICE = 0x2170181c, P_V_OVERDUE = 0x2170181d;
     /** Litres from the head unit (int x 1e-6), NaN when absent. */
@@ -392,6 +396,7 @@ final class Car {
         if (demo) { headFuelL = 16.0; serviceKm = 14146; return; }
         byte[] f = bytes(P_V_FUEL), sv = bytes(P_V_SERVICE), od = bytes(P_V_OVERDUE);
         headFuelL = fuelLitres(le(f, 4));
+        if (!Double.isNaN(headFuelL) && !prefs.getBoolean(K_FUEL_LITRES, false)) prefs.edit().putBoolean(K_FUEL_LITRES, true).apply();
         long s = le(sv, 4), d = le(od, 4);
         serviceKm = s < 0 || s > 100000 ? null : Integer.valueOf((int) s);
         overdueKm = d <= 0 || d > 100000 ? null : Integer.valueOf((int) d);
@@ -508,11 +513,26 @@ final class Car {
         return Double.isNaN(cur) ? v : cur + k * (v - cur);
     }
 
+    /**
+     * The fuel reading can be trusted (driver, 2026-12-19: the fill-up prompt kept coming up, parked at
+     * home). At each app start the first readings came from the standard fuel property (100 %) before the
+     * head unit's own litres arrived (28 %): every restart looked like a fill-up. So fuel counts only from
+     * 2 minutes after the app starts, with the litres reading in. A real fill-up while the screen was off
+     * still shows then: the tank trip compares with the level saved before.
+     */
+    long bornAt = System.currentTimeMillis();   // tests move it back
+    static final long FUEL_SETTLE_MS = 120000;
+    private boolean fuelWasSettled;
+    boolean fuelSettled(long now) { return demo || (now - bornAt >= FUEL_SETTLE_MS && !Double.isNaN(fuelL)); }
+
     /** Once a second with live data. */
     void stepTrips(long now) {
         if (quiet) return;
+        boolean settled = fuelSettled(now);
+        if (settled && !fuelWasSettled) { fuelLSmooth = fuelL; fuelPctSmooth = fuelPct; }   // start the smoothing from the trusted value
+        fuelWasSettled = settled;
         smoothFuel(now);
-        double odo = odoKm, fuel = fuelPctSmooth, sp = speedKmh;
+        double odo = odoKm, fuel = settled ? fuelPctSmooth : Double.NaN, sp = speedKmh;
         boolean haveAny = !Double.isNaN(odo) || !Double.isNaN(sp);
         if (!haveAny) return;
         Trip drive = trips[TRIP_DRIVE], tank = trips[TRIP_TANK], a = trips[TRIP_A];
@@ -522,10 +542,10 @@ final class Car {
         if (lastTripStep == 0 && (drive.startedAt == 0 || now - drive.updatedAt > 30 * 60000L || now < drive.updatedAt)) drive.reset(now, odo, fuel);
         else if (ignOn && ignWasOff) drive.reset(now, odo, fuel);
         if (tank.startedAt == 0) tank.reset(now, odo, fuel);
-        else if (!Double.isNaN(fuelPct) && !Double.isNaN(tank.lastFuel) && fuelPct - tank.lastFuel >= 8 && (Double.isNaN(sp) || sp < 3)) {
+        else if (settled && !Double.isNaN(fuelPct) && !Double.isNaN(tank.lastFuel) && fuelPct - tank.lastFuel >= 8 && (Double.isNaN(sp) || sp < 3)) {
             tank.reset(now, odo, fuelPct);
             fuelPctSmooth = fuelPct; fuel = fuelPct;   // start the smoothing again from the full tank
-            Log.i(Pal.TAG, "trip: refuel seen, " + Math.round(fuel) + "% now");
+            L.i("trip: refuel seen, " + Math.round(fuel) + "% now");
         }
         if (a.startedAt == 0) a.reset(now, odo, fuel);
         if (ign >= 0) lastIgn = ign;
@@ -569,6 +589,10 @@ final class Car {
         poller = new Thread(new Runnable() { public void run() { loop(g); } }, "h6dash-poll");
         poller.setDaemon(true);
         poller.start();
+        if (!demo && !quiet) {
+            Thread w = new Thread(new Runnable() { public void run() { watch(g); } }, "h6dash-watch"); w.setDaemon(true); w.start();
+            Thread f = new Thread(new Runnable() { public void run() { fast(g); } }, "h6dash-fast"); f.setDaemon(true); f.start();
+        }
         if (!demo && !quiet) obd.start();
     }
 
@@ -596,7 +620,7 @@ final class Car {
             aptiv.drop();
             aptivTries = 0;
             lastTry = 0;
-            Log.i(Pal.TAG, aptiv.status());
+            L.i(aptiv.status());
         }
         boolean needBridge = !bridge.isConnected() && bridgeTries < 3;
         boolean needAptiv = !aptiv.ready() && aptivTries < 3;
@@ -606,7 +630,7 @@ final class Car {
         if (needBridge) {
             bridgeTries++;
             String st = bridge.connect();
-            Log.i(Pal.TAG, st);
+            L.i(st);
             if (st.contains("not on this device")) bridgeTries = 3;   // nothing to retry
             notifyUi();
         }
@@ -614,21 +638,55 @@ final class Car {
             aptivTries++;
             String st = aptiv.connect();
             if (!demo) themes.connect();
-            Log.i(Pal.TAG, st);
+            L.i(st);
             if (st.contains("not on this device")) aptivTries = 3;
             notifyUi();
+        }
+    }
+
+    /**
+     * Watchdog (driver, 2026-12-19: "speed randomly freezes"). Logs, at most every 10 s, what stopped:
+     * the reading loop stuck (with where it is stuck), the screen not drawing while in front, or the
+     * car's speed holding still while the GPS says it changed.
+     */
+    private volatile long tickStart;
+    private long speedSameSince, watchLogAt;
+    private double speedLast = Double.NaN;
+    private void watch(int g) {
+        while (running && g == gen) {
+            try { Thread.sleep(1000); } catch (InterruptedException e) { return; }
+            long now = System.currentTimeMillis(), ts = tickStart;
+            if (now - watchLogAt < 10000) continue;
+            String why = null;
+            if (ts > 0 && now - ts > 1500) {
+                StringBuilder sb = new StringBuilder("reading stuck " + (now - ts) + " ms at");
+                Thread p = poller;
+                StackTraceElement[] st = p == null ? new StackTraceElement[0] : p.getStackTrace();
+                for (int i = 0; i < Math.min(16, st.length); i++) if (!st[i].getClassName().startsWith("java.lang.reflect")) sb.append(' ').append(st[i].getClassName().replace("com.haval.h6dash.", "")).append('.').append(st[i].getMethodName()).append(':').append(st[i].getLineNumber());
+                why = sb.toString();
+            } else if (DashView.shown && DashView.drawnAt > 0 && now - DashView.drawnAt > 3000) {
+                why = "screen not drawn for " + (now - DashView.drawnAt) + " ms (reading fine)";
+            } else {
+                double sp = speedRaw;
+                if (sp != speedLast) { speedLast = sp; speedSameSince = now; }
+                else if (speedKmh > 5 && now - speedSameSince > 4000 && now - gpsSpeedAt < 3000 && Math.abs(gpsSpeedKmh - speedKmh) > 15)
+                    why = String.format(java.util.Locale.US, "car speed held at %.0f km/h for %d s, GPS says %.0f", speedKmh, (now - speedSameSince) / 1000, gpsSpeedKmh);
+            }
+            if (why != null) { watchLogAt = now; L.w("watch: " + why); }
         }
     }
 
     private void loop(int g) {
         while (running && g == gen) {
             long t0 = System.currentTimeMillis();
+            tickStart = t0;
             try {
                 if (!demo) ensureConnected();
                 if (demo) demoTick(); else readTick();
             } catch (Throwable t) {
-                Log.w(Pal.TAG, "poll: " + t);
+                L.w("poll: " + t);
             }
+            tickStart = 0;
             tick++;
             notifyUi();
             long dt = System.currentTimeMillis() - t0;
@@ -638,12 +696,12 @@ final class Car {
 
     private void notifyUi() {
         ui.post(new Runnable() { public void run() {
-            for (Runnable r : listeners) { try { r.run(); } catch (Throwable t) { Log.w(Pal.TAG, "ui: " + t); } }
+            for (Runnable r : listeners) { try { r.run(); } catch (Throwable t) { L.w("ui: " + t); } }
         }});
     }
 
-    private void readTick() {
-        boolean slow = quiet || tick % 4 == 0;      // ~1 Hz for slow-moving values (the quiet car ticks once a second)
+    /** Speed and rpm: from the reading loop, and from the fast thread while that loop is busy. */
+    private void readSpeedRpm() {
         CarBridge b = bridge;
         double sp = b.num(P_SPEED, 0);
         speedRaw = sp;
@@ -651,10 +709,34 @@ final class Car {
         // step: the car said 409 while GPS said 22.7 km/h. Other firmware may give km/h or AOSP's m/s, so
         // a few seconds of GPS speed settle it (learnSpeedUnit) and the answer is kept.
         speedKmh = sane(Math.abs(sp) * speedScale(), 0, 300);
-        rpm = sane(b.num(P_RPM, 0), 0, 9000);
+        double r = sane(b.num(P_RPM, 0), 0, 9000);
         // ENGINE_RPM reads 0 on this H6 (ZA, 2026-12-16) even with the engine running: the dongle's is real.
         double obdRpm = sane(obd.value(Elm.PID_RPM), 0, 9000);
-        if (!Double.isNaN(obdRpm) && (Double.isNaN(rpm) || rpm == 0)) rpm = obdRpm;
+        if (!Double.isNaN(obdRpm) && (Double.isNaN(r) || r == 0)) r = obdRpm;
+        rpm = r;
+    }
+
+    /**
+     * Speed and rpm keep moving (driver, 2026-12-19: on Drive, speed and rpm froze now and then). The reading
+     * loop does everything in turn (car service and vendor calls, files, automations), so one slow step held
+     * the dial up. While the loop is busy for more than 400 ms, this reads just those two and redraws.
+     */
+    private void fast(int g) {
+        while (running && g == gen) {
+            try { Thread.sleep(250); } catch (InterruptedException e) { return; }
+            long ts = tickStart;
+            if (ts > 0 && System.currentTimeMillis() - ts > 400) {
+                try { readSpeedRpm(); } catch (Throwable t) { L.w("fast: " + t); }
+                notifyUi();
+            }
+        }
+    }
+
+    private void readTick() {
+        boolean slow = quiet || tick % 4 == 0;      // ~1 Hz for slow-moving values (the quiet car ticks once a second)
+        readSpeedRpm();
+        CarBridge b = bridge;
+        double sp = speedRaw;
         // The stock GWM launcher takes the gear from the vendor API; the standard prop is the fallback.
         int ag = fromAptivGear(aptiv.gear());
         gearSel = ag != -1 ? ag : toInt(b.num(P_GEAR_SEL, 0));
@@ -671,7 +753,7 @@ final class Car {
         sprint.step(System.currentTimeMillis(), speedKmh);
         learnTilt(System.currentTimeMillis());
         readSlots(false);
-        if (climateDirty && !demo) { climateDirty = false; readClimate(); try { readCabin(); } catch (Throwable t) { Log.w(Pal.TAG, "cabin: " + t); } }
+        if (climateDirty && !demo) { climateDirty = false; readClimate(); try { readCabin(); } catch (Throwable t) { L.w("cabin: " + t); } }
         if (!slow) return;
 
         // Outside: the car's own sensor value first (half degrees; dump 2026-12-16: raw 128 = 24.0 °C while the
@@ -690,7 +772,8 @@ final class Car {
         // One source only (2026-12-17): when the car gives litres, readGwm sets the percentage from them.
         // Taking this reading too made the two take turns, and every swap counted as fuel used
         // (191 L "used" in 18 minutes parked).
-        if (Double.isNaN(fuelL)) fuelPct = fuelPercent(lvl, cap);
+        // ... and not at all on a car whose head unit gives litres (the standard property read 100 % here)
+        if (Double.isNaN(fuelL) && !prefs.getBoolean(K_FUEL_LITRES, false)) fuelPct = fuelPercent(lvl, cap);
         double tl = tankLitres(cap);
         if (!Double.isNaN(tl)) { tankL = tl; tankAssumed = false; }
         double rng = b.num(P_RANGE, 0);
@@ -707,6 +790,11 @@ final class Car {
         speedDisplayRaw = b.num(P_SPEED_DISPLAY, 0);
         odoKm = sane(b.num(P_ODO, 0), 0, 2000000);
         ignition = toInt(b.num(P_IGN, 0));
+        // The car's power mode (vendor 0x21403013, seen 2026-12-17/19): 2 on, 0 off, 3 starting. It stays 2 while
+        // auto stop-start has the engine stopped, unlike the engine state. This car sends no ignition, and the
+        // dongle's last rpm stays behind after switching off, so "engine on" comes from here (2026-12-19).
+        int pm = toInt(b.num(P_V_POWER_MODE, 0));
+        powerMode = demo ? 2 : pm >= 0 && pm <= 7 ? pm : -1;
         parkBrake = toBool(b.num(P_PBRAKE, 0));
         night = toBool(b.num(P_NIGHT, 0));
         fuelLow = toBool(b.num(P_FUEL_LOW, 0));
@@ -719,10 +807,10 @@ final class Car {
             diffFront = level(aptiv.live(F_DIFF_FRONT), 3); diffMid = level(aptiv.live(F_DIFF_MID), 3); diffRear = level(aptiv.live(F_DIFF_REAR), 3);
             baroKpa = sane(baroToKpa(aptiv.live(F_BARO)), 30, 110);
         }
-        if (slow || tab == TAB_DRIVE || tab == TAB_TRAIL || tab == TAB_PERF) { try { readDriveline(); } catch (Throwable t) { Log.w(Pal.TAG, "driveline: " + t); } }
-        if (every5) { try { readVendorProps(); } catch (Throwable t) { Log.w(Pal.TAG, "vendor props: " + t); } }
+        if (slow || tab == TAB_DRIVE || tab == TAB_TRAIL || tab == TAB_PERF) { try { readDriveline(); } catch (Throwable t) { L.w("driveline: " + t); } }
+        if (every5 || Double.isNaN(headFuelL)) { try { readVendorProps(); } catch (Throwable t) { L.w("vendor props: " + t); } }
         try { telltales = demo ? 0 : telltaleWord(bytes(P_V_TELLTALE)); } catch (Throwable t) { telltales = -1; }
-        if (every5 || tab == TAB_CABIN) { try { readCabin(); } catch (Throwable t) { Log.w(Pal.TAG, "cabin: " + t); } }
+        if (every5 || tab == TAB_CABIN) { try { readCabin(); } catch (Throwable t) { L.w("cabin: " + t); } }
         soc = sane(intToD(aptiv.live(F_SOC)), 0, 100);
         mediaVol = aptiv.mediaVolume();
         if (mediaVolMax <= 0) mediaVolMax = aptiv.mediaVolumeMax();
@@ -741,7 +829,7 @@ final class Car {
         steering = st == null || st < 0 || st > 3 ? null : st;
         Integer em = aptiv.live(F_ESP_MODE);
         espMode = em == null || em < 0 || em > 2 ? null : em;
-        if (every5 || tab == TAB_DRIVE) { try { readExpert(); } catch (Throwable t) { Log.w(Pal.TAG, "expert: " + t); } }
+        if (every5 || tab == TAB_DRIVE) { try { readExpert(); } catch (Throwable t) { L.w("expert: " + t); } }
         for (int i = 0; i < 4 && offRoad; i++) {
             Integer p = aptiv.live(F_TP[i]);
             tyreRaw[i] = p == null || p == 0xFFFF ? 0 : p;
@@ -751,32 +839,32 @@ final class Car {
         }
         if (every5 || tab == TAB_CLIMATE) readClimate();
         // Remember drive mode / automatic heating, once a drive (2026-12-17)
-        if (slow) { try { Auto.tick(this); } catch (Throwable t) { Log.w(Pal.TAG, "auto: " + t); } }
+        if (slow) { try { Auto.tick(this); } catch (Throwable t) { L.w("auto: " + t); } }
         // Comfort › Auto climate (2026-12-18): arrive cool, recirculate in tunnels / on dust, sunshade
-        if (slow && Auto.owns(this)) { try { ClimateAuto.tick(this); } catch (Throwable t) { Log.w(Pal.TAG, "climate auto: " + t); } }
+        if (slow && Auto.owns(this)) { try { ClimateAuto.tick(this); } catch (Throwable t) { L.w("climate auto: " + t); } }
         long nowT = System.currentTimeMillis();
         gStep(nowT, speedKmh);
         tiltAlarmStep();
         RoadWatch road = RoadWatch.get(ctx);
-        if (road.owner(this)) { try { road.tick(this, nowT); } catch (Throwable t) { Log.w(Pal.TAG, "road: " + t); } }
+        if (road.owner(this)) { try { road.tick(this, nowT); } catch (Throwable t) { L.w("road: " + t); } }
         if (slow) {
             boolean on = Auto.running(this);
             if (on && !engineWasOn && !demo && (Double.isNaN(speedKmh) || speedKmh < 3)) engineOnAt = nowT;
             engineWasOn = on;
             // logbook and fuel costs, slow-puncture watch, track recorder (2026-12-17)
             smoothFuel(nowT);
-            try { Logbook.get(ctx).step(this, nowT); } catch (Throwable t) { Log.w(Pal.TAG, "logbook: " + t); }
-            try { TyreWatch.get(ctx).step(this, nowT); } catch (Throwable t) { Log.w(Pal.TAG, "tyres: " + t); }
-            try { TrackRecorder.get(ctx).step(this, nowT); } catch (Throwable t) { Log.w(Pal.TAG, "track: " + t); }
-            if (road.owner(this)) { try { TrailLog.get(ctx).step(this, nowT); } catch (Throwable t) { Log.w(Pal.TAG, "trail log: " + t); } }
+            try { Logbook.get(ctx).step(this, nowT); } catch (Throwable t) { L.w("logbook: " + t); }
+            try { TyreWatch.get(ctx).step(this, nowT); } catch (Throwable t) { L.w("tyres: " + t); }
+            try { TrackRecorder.get(ctx).step(this, nowT); } catch (Throwable t) { L.w("track: " + t); }
+            if (road.owner(this)) { try { TrailLog.get(ctx).step(this, nowT); } catch (Throwable t) { L.w("trail log: " + t); } }
         }
         readSlots(true);
         readEngine();
         peaks.note(speedKmh, rpm, slot[4], slot[0], slot[1], slot[2]);
         if (sprint.dirty) { SharedPreferences.Editor e = prefs.edit(); sprint.save(e); e.apply(); }
         if (!Double.isNaN(outsideC) || !Double.isNaN(odoKm)) lastData = System.currentTimeMillis();
-        try { stepTrips(System.currentTimeMillis()); } catch (Throwable t) { Log.w(Pal.TAG, "trip: " + t); }
-        if (!demo && !quiet && lastData != 0) driveLog.write(this);
+        try { stepTrips(System.currentTimeMillis()); } catch (Throwable t) { L.w("trip: " + t); }
+        if (!demo && !quiet && lastData != 0 && L.on) driveLog.write(this);   // the per-second drive file: Diagnostic logging only
     }
 
     private void readClimate() {
@@ -1279,28 +1367,52 @@ final class Car {
     int theme() { int t = prefs.getInt("theme", THEME_AUTO); return t < 0 || t > 2 ? THEME_AUTO : t; }
     void setTheme(int t) { prefs.edit().putInt("theme", t).apply(); }
     final AutoNight autoNight = new AutoNight();
+    { autoNight.fresh = true; }
 
     /** True when the night look should show now. Called on the screen thread. */
     boolean wantNight(long now) {
         int t = theme();
         if (t == THEME_DAY) return false;
         if (t == THEME_NIGHT) return true;
-        return autoNight.step(night, now);
+        // Sunset and sunrise where the car is (driver, 2026-12-19: the headlight flag doesn't work on this car).
+        // The place: the GPS now, else where it was last seen; only with neither, the car's night flag.
+        double la = lat, lo = lon;
+        if (!Double.isNaN(la) && gpsFresh()) {
+            if (now - locSavedAt > 600000) { locSavedAt = now; prefs.edit().putFloat("loc.lat", (float) la).putFloat("loc.lon", (float) lo).apply(); }
+        } else if (prefs.contains("loc.lat")) { la = prefs.getFloat("loc.lat", 0); lo = prefs.getFloat("loc.lon", 0); }
+        else return remember(autoNight.step(night, now));
+        boolean dark = TrailLog.sunElevation(now, la, lo) < SUNSET_DEG;
+        return remember(autoNight.step(dark ? 1 : 0, now));
     }
+    /**
+     * The look shown last is kept (driver, 2026-12-19): H6 Dash starts in it, so it doesn't open in day and
+     * flick to night a few seconds later. The first answer after a start is taken at once.
+     */
+    private boolean remember(boolean shown) {
+        if (shown != prefs.getBoolean(K_NIGHT_LAST, false)) prefs.edit().putBoolean(K_NIGHT_LAST, shown).apply();
+        return shown;
+    }
+    static final String K_NIGHT_LAST = "night.last";
+    /** The sun's centre this far below the horizon is sunset / sunrise (as the almanac gives them). */
+    static final double SUNSET_DEG = -0.833;
+    private long locSavedAt;
 
     /**
-     * Follows the car's night flag (the same one that dims the car's own screens when the
-     * headlights come on), with a short wait each way so a tunnel or a bridge doesn't flick
+     * Follows sunset and sunrise (2026-12-19; before, the car's night flag, which doesn't come on here),
+     * with a short wait each way so a tunnel or a bridge doesn't flick
      * the screen back and forth: 3 s of night before going dark, 20 s of day before going light.
      * With no flag from the car it stays as it is.
      */
     static final class AutoNight {
         static final long TO_NIGHT_MS = 3000, TO_DAY_MS = 20000;
         boolean shown;
+        /** Just started: the first answer counts at once. */
+        boolean fresh;
         private long since = -1;
         boolean step(Integer flag, long now) {
             if (flag == null) { since = -1; return shown; }
             boolean want = flag != 0;
+            if (fresh) { fresh = false; shown = want; since = -1; return shown; }
             if (want == shown) { since = -1; return shown; }
             if (since < 0 || now < since) since = now;
             if (now - since >= (want ? TO_NIGHT_MS : TO_DAY_MS)) { shown = want; since = -1; }
@@ -1452,7 +1564,7 @@ final class Car {
                 if (f != null && fwdL.n - fwdSavedN >= 10) {
                     boolean first = !prefs.contains("fwd.x");
                     put3("fwd", f); fwdSavedN = fwdL.n;
-                    if (first) Log.i(Pal.TAG, String.format(Locale.US, "tilt: forward learned (%.2f, %.2f, %.2f) from %d s, agreement %.2f",
+                    if (first) L.i(String.format(Locale.US, "tilt: forward learned (%.2f, %.2f, %.2f) from %d s, agreement %.2f",
                             f[0], f[1], f[2], fwdL.n, fwdL.agreement()));
                     computeTilt();
                 }
@@ -1461,7 +1573,7 @@ final class Car {
                 levelL.add(d3(grav));
                 double[] u = levelL.up();
                 if (u != null && levelL.n % 60 == 0) {
-                    if (!prefs.contains("auto.x")) Log.i(Pal.TAG, String.format(Locale.US, "tilt: level from driving (%.2f, %.2f, %.2f)", u[0], u[1], u[2]));
+                    if (!prefs.contains("auto.x")) L.i(String.format(Locale.US, "tilt: level from driving (%.2f, %.2f, %.2f)", u[0], u[1], u[2]));
                     put3("auto", u); computeTilt();
                 }
             }
@@ -1496,7 +1608,7 @@ final class Car {
         if (++votes >= 8 && u != speedUnit) {
             speedUnit = u;
             prefs.edit().putInt("speed.unit", u).apply();
-            Log.i(Pal.TAG, "speed unit set from GPS: " + unitName(u) + " (car " + raw + ", GPS " + g + " km/h)");
+            L.i("speed unit set from GPS: " + unitName(u) + " (car " + raw + ", GPS " + g + " km/h)");
         }
     }
     private static String unitName(int u) {
@@ -1523,7 +1635,7 @@ final class Car {
         if (f == null) f = Tilt.guessForward(up);
         if (f == null) return;
         put3("fwd", new double[]{-f[0], -f[1], -f[2]});
-        Log.i(Pal.TAG, "tilt: forward turned round by Invert pitch");
+        L.i("tilt: forward turned round by Invert pitch");
         maxPitch = Double.NaN;
         computeTilt();
     }
@@ -1545,7 +1657,7 @@ final class Car {
         if (now - engineActiveAt < 10000) return;
         boolean engineOff = true;
         if (engineOff && v < BATT_LOW_V && (Double.isNaN(battLowV) || v < battLowV)) {
-            if (Double.isNaN(battLowV)) Log.i(Pal.TAG, "battery: " + v + " V with the engine off");
+            if (Double.isNaN(battLowV)) L.i("battery: " + v + " V with the engine off");
             battLowV = v; battLowAt = now;
         }
     }
@@ -1568,7 +1680,7 @@ final class Car {
     void zeroTilt() {
         if (!haveGrav) return;
         prefs.edit().putFloat("zero.x", grav[0]).putFloat("zero.y", grav[1]).putFloat("zero.z", grav[2]).apply();
-        Log.i(Pal.TAG, String.format(Locale.US, "tilt: level set at (%.2f, %.2f, %.2f)", grav[0], grav[1], grav[2]));
+        L.i(String.format(Locale.US, "tilt: level set at (%.2f, %.2f, %.2f)", grav[0], grav[1], grav[2]));
         maxPitch = maxRoll = Double.NaN;
         computeTilt();
     }
@@ -1624,7 +1736,7 @@ final class Car {
         try {
             lm.requestLocationUpdates(LocationManager.GPS_PROVIDER, 1000L, 0f, locL, Looper.getMainLooper());
         } catch (SecurityException e) {
-            gpsDenied = true; Log.w(Pal.TAG, "gps: location permission denied: " + e.getMessage()); return;
+            gpsDenied = true; L.w("gps: location permission denied: " + e.getMessage()); return;
         }
         try {
             android.location.GnssStatus.Callback cb = new android.location.GnssStatus.Callback() {
@@ -1636,13 +1748,13 @@ final class Car {
                 @Override public void onStopped() { satsSeen = -1; }
             };
             if (lm.registerGnssStatusCallback(cb, h)) gnssCb = cb;
-        } catch (Throwable t) { Log.w(Pal.TAG, "gnss status: " + t); }
+        } catch (Throwable t) { L.w("gnss status: " + t); }
         try {
             android.location.OnNmeaMessageListener nl = new android.location.OnNmeaMessageListener() {
                 @Override public void onNmeaMessage(String message, long timestamp) { onNmea(message); }
             };
             if (lm.addNmeaListener(nl, h)) nmeaL = nl;
-        } catch (Throwable t) { Log.w(Pal.TAG, "nmea: " + t); }
+        } catch (Throwable t) { L.w("nmea: " + t); }
         Location last = lm.getLastKnownLocation(LocationManager.GPS_PROVIDER);
         if (last == null) last = lm.getLastKnownLocation(LocationManager.PASSIVE_PROVIDER);
         // A last-known fix only seeds the altitude if it is recent (the car may have moved since).
@@ -1676,10 +1788,10 @@ final class Car {
             tiltSensor = gravSensor || accOn;
             Sensor s = gravSensor ? gs : as;
             tiltSensorName = s == null ? "" : s.getName() + " (" + s.getVendor() + ")";
-            Log.i(Pal.TAG, "tilt: " + (gs == null ? "no gravity sensor" : "gravity " + gs.getName() + "/" + gs.getVendor())
+            L.i("tilt: " + (gs == null ? "no gravity sensor" : "gravity " + gs.getName() + "/" + gs.getVendor())
                     + ", " + (as == null ? "no accelerometer" : "accelerometer " + as.getName() + "/" + as.getVendor() + " range " + as.getMaximumRange()));
-        } catch (Throwable t) { tiltSensor = false; Log.w(Pal.TAG, "tilt: " + t); }
-        try { startGps(); } catch (Throwable t) { Log.w(Pal.TAG, "gps: " + t); }
+        } catch (Throwable t) { tiltSensor = false; L.w("tilt: " + t); }
+        try { startGps(); } catch (Throwable t) { L.w("gps: " + t); }
         RoadWatch.get(ctx).start(this);   // potholes, surface, snapshots (2026-12-18)
     }
 
@@ -1714,23 +1826,23 @@ final class Car {
             int n = 0;
             try {
                 for (CarBridge.Prop p : bridge.listProps()) {
-                    Log.i(Pal.TAG, "dump " + l + " p 0x" + Integer.toHexString(p.id) + ":" + p.area + " " + p.name + " = " + dumpText(bridge.get(p.id, p.area)));
+                    L.i("dump " + l + " p 0x" + Integer.toHexString(p.id) + ":" + p.area + " " + p.name + " = " + dumpText(bridge.get(p.id, p.area)));
                     n++;
                 }
                 for (int fn = 0; fn <= 1830; fn = fn == 400 ? 1790 : fn + 1) {
                     Integer v = aptiv.value(fn);
-                    if (v != null) { Log.i(Pal.TAG, "dump " + l + " f " + fn + " = " + v); n++; }
+                    if (v != null) { L.i("dump " + l + " f " + fn + " = " + v); n++; }
                 }
                 for (int fn = 0; fn <= 1830; fn = fn == 400 ? 1790 : fn + 1) {
                     int[] a = aptiv.valueArray(fn);
-                    if (a != null && a.length > 0) { Log.i(Pal.TAG, "dump " + l + " a " + fn + " = " + java.util.Arrays.toString(a)); n++; }
+                    if (a != null && a.length > 0) { L.i("dump " + l + " a " + fn + " = " + java.util.Arrays.toString(a)); n++; }
                 }
                 for (int fn = 0; fn <= 80; fn++) {
                     Integer v = aptiv.hvacValue(fn);
-                    if (v != null) { Log.i(Pal.TAG, "dump " + l + " h " + fn + " = " + v); n++; }
+                    if (v != null) { L.i("dump " + l + " h " + fn + " = " + v); n++; }
                 }
-            } catch (Throwable t) { Log.w(Pal.TAG, "dump " + l + ": " + t); }
-            Log.i(Pal.TAG, "dump " + l + " done, " + n + " values");
+            } catch (Throwable t) { L.w("dump " + l + ": " + t); }
+            L.i("dump " + l + " done, " + n + " values");
         }}, "h6dash-dump").start();
     }
 }

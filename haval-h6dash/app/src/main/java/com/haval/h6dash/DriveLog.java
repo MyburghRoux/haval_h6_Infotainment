@@ -65,7 +65,7 @@ final class DriveLog {
             w.write(b.append('\n').toString());
             if (++lines % 10 == 0) w.flush();
         } catch (Throwable t) {
-            Log.w(Pal.TAG, "drive log: " + t);
+            L.w("drive log: " + t);
             enabled = false;        // one failure (full storage, no folder) stops it rather than retrying every second
             close();
         }
@@ -85,7 +85,7 @@ final class DriveLog {
         w = new BufferedWriter(new FileWriter(file, true));
         w.write(HEADER + "\n");
         lines = 0;
-        Log.i(Pal.TAG, "drive log: " + file);
+        L.i("drive log: " + file);
     }
 
     private void prune() {

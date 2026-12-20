@@ -64,7 +64,7 @@ final class TestPage extends Page {
     /** Stepper values not sent yet, per row. */
     private final Map<TestTable.Row, Integer> stepVal = new HashMap<TestTable.Row, Integer>();
 
-    private TextView tControls, tArm, tFitted, tCount, tLast, tSpeed, tMark, tChanged, tRec, tFast;
+    private TextView tControls, tArm, tFitted, tCount, tLast, tSpeed, tMark, tChanged, tRec, tFast, tLog;
     final SignalRecorder recorder;
 
     TestPage(Context ctx, Car car) {
@@ -122,7 +122,7 @@ final class TestPage extends Page {
         tArm = button(box, new View.OnClickListener() { public void onClick(View v) {
             car.controls.testArmed = !car.controls.testArmed;
             pendRow = null;
-            android.util.Log.i(Pal.TAG, "control: test writes " + (car.controls.testArmed ? "on" : "off"));
+            L.i("control: test writes " + (car.controls.testArmed ? "on" : "off"));
             sync(); refreshVisible();
         }});
         tFitted = button(box, new View.OnClickListener() { public void onClick(View v) {
@@ -136,6 +136,11 @@ final class TestPage extends Page {
         LinearLayout.LayoutParams mp = new LinearLayout.LayoutParams(Ui.MATCH, Ui.WRAP);
         mp.topMargin = ui.px(10);
         box.addView(marks, mp);
+        // Diagnostic logging (2026-12-19): off by default; Send logs and decoding need it on
+        tLog = button(box, new View.OnClickListener() { public void onClick(View v) {
+            L.set(car.prefs, !L.on);
+            sync();
+        }});
         tRec = button(box, new View.OnClickListener() { public void onClick(View v) {
             if (recorder.running()) recorder.stop(); else recorder.start();
             sync();
@@ -184,7 +189,7 @@ final class TestPage extends Page {
     /** Remember every value now, so the ones that move when something is done on the car stand out. */
     void mark() {
         for (Live l : live.values()) l.mark = l.text;
-        android.util.Log.i(Pal.TAG, "test: values marked");
+        L.i("test: values marked");
         tMark.setText("Marked: do something, then Changed");
         applyFilter();
     }
@@ -212,6 +217,8 @@ final class TestPage extends Page {
         boolean rf = recorder.running() && recorder.fast(), ra = recorder.running() && !recorder.fast();
         tRec.setText(ra ? "Recording all signals: " + recorder.status() + " (tap to stop)" : "Record all signals (for decoding)");
         ui.lit(tRec, ra);
+        tLog.setText(L.on ? "Diagnostic logging ON: log and drive file kept (tap to turn off)" : "Diagnostic logging OFF (tap to keep a log for fault finding)");
+        ui.lit(tLog, L.on);
         tFast.setText(rf ? "Fast drivetrain recording: " + recorder.status() + " (tap to stop)" : "Fast drivetrain recording (AWD, gearbox, ABS)");
         ui.lit(tFast, rf);
         int rows = 0;

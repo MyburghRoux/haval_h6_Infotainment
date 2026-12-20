@@ -29,6 +29,9 @@ final class Backoff {
         misses.put(k, c);
     }
 
+    /** Leave it alone for PAUSE_MS straight away (it answered too slowly). */
+    void pause(long k, long now) { until.put(k, now + PAUSE_MS); }
+
     void hit(long k) {
         if (misses.remove(k) != null) until.remove(k);
     }

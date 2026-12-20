@@ -55,7 +55,8 @@ final class PerfPage extends Page {
             d.rect(c, bx, by, bw, bh, 12, Pal.TRACK);
             if (!Double.isNaN(frac[i])) {
                 float f = (float) Math.max(0, Math.min(1, frac[i]));
-                float fh = d.glide(9000 + i, f, 0.002f) * bh;
+                // the brake is on or off: drawn straight, no glide (it showed ON without filling on the car, 2026-12-19)
+                float fh = (i == 0 ? f : d.glide(9000 + i, f, 0.002f)) * bh;
                 if (fh > 2) d.rect(c, bx, by + bh - fh, bw, fh, 12, col[i]);
             }
             float cx = bx + bw / 2;

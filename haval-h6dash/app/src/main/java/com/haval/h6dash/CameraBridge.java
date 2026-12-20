@@ -50,10 +50,10 @@ final class CameraBridge {
             helper = hc.getConstructor(Context.class, lc).newInstance(ctx, listener);
             Object r = hc.getMethod("connect").invoke(helper);
             note = "connecting (" + r + ")";
-            Log.i(Pal.TAG, "camera: connect " + r);
+            L.i("camera: connect " + r);
         } catch (Throwable t) {
             note = "camera service not available: " + t;
-            Log.w(Pal.TAG, "camera: " + t);
+            L.w("camera: " + t);
         }
     }
 
@@ -65,16 +65,16 @@ final class CameraBridge {
             note = "connected";
             list(avm, "avm", avmMethods);
             list(rvc, "rvc", rvcMethods);
-            Log.i(Pal.TAG, "camera: status " + status());
+            L.i("camera: status " + status());
         } catch (Throwable t) {
             note = "connected, managers failed: " + t;
-            Log.w(Pal.TAG, "camera: " + t);
+            L.w("camera: " + t);
         }
     }
 
     private static void list(Object o, String tag, List<String> out) {
         out.clear();
-        if (o == null) { Log.i(Pal.TAG, "camera: " + tag + " manager null"); return; }
+        if (o == null) { L.i("camera: " + tag + " manager null"); return; }
         Method[] ms = o.getClass().getMethods();
         Arrays.sort(ms, BY_NAME);
         for (Method m : ms) {
@@ -84,7 +84,7 @@ final class CameraBridge {
             for (int i = 0; i < ps.length; i++) b.append(i > 0 ? "," : "").append(ps[i].getSimpleName());
             out.add(b.append(')').toString());
         }
-        Log.i(Pal.TAG, "camera: " + tag + " methods " + out);
+        L.i("camera: " + tag + " methods " + out);
     }
 
     // ---------------------------------------------------------------- 360 single-camera test
@@ -102,7 +102,7 @@ final class CameraBridge {
                 if (x.getName().equals(name) && x.getParameterTypes().length == args.length) { m = x; break; }
             r = m == null ? "no such method" : m.invoke(avm, args);
         } catch (Throwable t) { r = "error " + (t.getCause() != null ? t.getCause() : t); }
-        Log.i(Pal.TAG, "camera: avm." + name + Arrays.toString(args) + " -> " + r);
+        L.i("camera: avm." + name + Arrays.toString(args) + " -> " + r);
         return r;
     }
 

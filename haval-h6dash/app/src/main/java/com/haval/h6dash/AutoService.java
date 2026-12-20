@@ -32,7 +32,7 @@ public class AutoService extends Service {
     };
 
     static void kick(Context c) {
-        try { c.startService(new Intent(c, AutoService.class)); } catch (Throwable t) { Log.w(Pal.TAG, "auto service: " + t); }
+        try { c.startService(new Intent(c, AutoService.class)); } catch (Throwable t) { L.w("auto service: " + t); }
     }
 
     /** The logbook always wants every drive. */
@@ -43,6 +43,7 @@ public class AutoService extends Service {
             registerReceiver(wake, new IntentFilter(Intent.ACTION_SCREEN_ON));
             registered = true;
         }
+        SoundFx.apply(getSharedPreferences("h6dash", MODE_PRIVATE));   // the equaliser and loudness from boot too
         window(i != null && i.getBooleanExtra("boot", false) ? "boot" : "start");
         return START_STICKY;
     }
@@ -52,7 +53,7 @@ public class AutoService extends Service {
         if (!wanted(p) || screenUp) return;
         until = System.currentTimeMillis() + WINDOW_MS;
         if (car == null) {
-            Log.i(Pal.TAG, "auto service: watching the start (" + why + ")");
+            L.i("auto service: watching the start (" + why + ")");
             car = new Car(this);
             car.startQuiet();
             car.startSensors();   // GPS for the logbook and track
@@ -61,8 +62,34 @@ public class AutoService extends Service {
         h.postDelayed(check, CHECK_MS);
     }
 
+    /**
+     * Open H6 Dash when the car starts, like the car's own home screen (driver, 2026-12-19). Once each time
+     * the engine goes on (or the head unit wakes with it on), after a few seconds so the car's own start-up
+     * screens finish first; never in reverse (the camera is up then). Settings › "Open H6 Dash at start".
+     */
+    static final String K_OPEN = "open.atStart";
+    static final long OPEN_AFTER_MS = 6000;
+    static boolean openOn(SharedPreferences p) { return p.getBoolean(K_OPEN, true); }
+    private boolean wasRunning;
+    private long runningSince;
+    private boolean opened;
+
+    private void openStep() {
+        boolean on = Auto.running(car);
+        long now = System.currentTimeMillis();
+        if (!on) { wasRunning = false; opened = false; return; }
+        if (!wasRunning) { wasRunning = true; runningSince = now; }
+        if (opened || now - runningSince < OPEN_AFTER_MS) return;
+        opened = true;
+        if (!openOn(car.prefs) || screenUp || "R".equals(car.gearLabel())) return;
+        L.i("auto service: car on, opening H6 Dash");
+        try { startActivity(new Intent(this, MainActivity.class).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK).putExtra("tab", Car.TAB_HOME)); }   // opens on Home
+        catch (Throwable t) { L.w("auto service: open " + t); }
+    }
+
     private final Runnable check = new Runnable() { public void run() {
         if (car == null) return;
+        if (!car.demo) openStep();
         if (screenUp || (System.currentTimeMillis() > until && !Auto.running(car))) { stopCar(); return; }
         if (Auto.running(car)) until = Math.max(until, System.currentTimeMillis() + 60000);   // engine off: one more minute
         h.postDelayed(this, CHECK_MS);
@@ -70,7 +97,7 @@ public class AutoService extends Service {
 
     private void stopCar() {
         if (car == null) return;
-        Log.i(Pal.TAG, "auto service: done" + (Auto.last.isEmpty() ? "" : " (" + Auto.last + ")"));
+        L.i("auto service: done" + (Auto.last.isEmpty() ? "" : " (" + Auto.last + ")"));
         car.stopSensors();
         car.release();   // stop and let go of the car service: a new Car binds again each time the screen closes
         car = null;
@@ -89,7 +116,7 @@ public class AutoService extends Service {
     public static class Boot extends BroadcastReceiver {
         @Override public void onReceive(Context c, Intent i) {
             if (!Intent.ACTION_BOOT_COMPLETED.equals(i.getAction())) return;
-            try { c.startService(new Intent(c, AutoService.class).putExtra("boot", true)); } catch (Throwable t) { Log.w(Pal.TAG, "auto boot: " + t); }
+            try { c.startService(new Intent(c, AutoService.class).putExtra("boot", true)); } catch (Throwable t) { L.w("auto boot: " + t); }
         }
     }
 }

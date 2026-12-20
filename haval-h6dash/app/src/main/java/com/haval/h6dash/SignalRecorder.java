@@ -65,7 +65,7 @@ final class SignalRecorder {
         t.setDaemon(true);
         thread = t;
         t.start();
-        Log.i(Pal.TAG, "signals: recording to " + file);
+        L.i("signals: recording to " + file);
     }
 
     synchronized void stop() {
@@ -107,10 +107,10 @@ final class SignalRecorder {
             }
         } catch (InterruptedException ignore) {
         } catch (Throwable t) {
-            Log.w(Pal.TAG, "signals: " + t);
+            L.w("signals: " + t);
         } finally {
             try { if (w != null) w.close(); } catch (Throwable ignore) {}
-            Log.i(Pal.TAG, "signals: stopped, " + passes + " passes, " + changes + " changes, " + bytes / 1024 + " kB in " + file);
+            L.i("signals: stopped, " + passes + " passes, " + changes + " changes, " + bytes / 1024 + " kB in " + file);
             synchronized (this) { if (thread == Thread.currentThread()) thread = null; }
         }
     }

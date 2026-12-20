@@ -54,8 +54,8 @@ final class NowPlaying {
                         public Object invoke(Object proxy, java.lang.reflect.Method m, Object[] args) {
                             String n = m.getName();
                             if (n.equals("onConnected")) {
-                                try { ipod = am.getMethod("getIPodManager").invoke(aptivMedia); Log.i(Pal.TAG, "now playing: CarPlay / iPod source ready"); }
-                                catch (Throwable t) { Log.w(Pal.TAG, "now playing: iPod manager: " + t); }
+                                try { ipod = am.getMethod("getIPodManager").invoke(aptivMedia); L.i("now playing: CarPlay / iPod source ready"); }
+                                catch (Throwable t) { L.w("now playing: iPod manager: " + t); }
                             } else if (n.startsWith("onDisconnected") || n.startsWith("onServiceDisconnected")) ipod = null;
                             else if (n.equals("hashCode")) return System.identityHashCode(proxy);
                             else if (n.equals("equals")) return proxy == args[0];
@@ -65,7 +65,7 @@ final class NowPlaying {
                     });
             aptivMedia = am.getConstructor(Context.class, cb).newInstance(ctx, listener);
             am.getMethod("connect").invoke(aptivMedia);
-        } catch (Throwable t) { Log.i(Pal.TAG, "now playing: no CarPlay source (" + t + ")"); }
+        } catch (Throwable t) { L.i("now playing: no CarPlay source (" + t + ")"); }
     }
 
     /** CarPlay / iPod now: {title, artist, album, playing "1"/"0", durMs, posMs}, or null; art goes to ipodArt. */
@@ -121,10 +121,10 @@ final class NowPlaying {
                     else if (code == CP_PREVIOUS) tc.skipToPrevious();
                     else if (playing) tc.pause(); else tc.play();
                 } else return;
-                Log.i(Pal.TAG, "now playing: " + (code == CP_NEXT ? "next" : code == CP_PREVIOUS ? "previous" : "play / pause") + " on " + source);
+                L.i("now playing: " + (code == CP_NEXT ? "next" : code == CP_PREVIOUS ? "previous" : "play / pause") + " on " + source);
                 ui.removeCallbacks(poll);
                 ui.postDelayed(poll, 400);   // show the new song soon
-            } catch (Throwable t) { Log.w(Pal.TAG, "now playing: control " + code + ": " + t); }
+            } catch (Throwable t) { L.w("now playing: control " + code + ": " + t); }
         }}).start();
     }
 
@@ -148,7 +148,7 @@ final class NowPlaying {
     private final Runnable poll = new Runnable() { public void run() {
         if (!running) return;
         try { read(); } catch (Throwable t) {
-            if (!warned) { warned = true; Log.w(Pal.TAG, "now playing: " + t); }
+            if (!warned) { warned = true; L.w("now playing: " + t); }
         }
         ui.postDelayed(this, POLL_MS);
     }};
@@ -197,7 +197,7 @@ final class NowPlaying {
         boolean diff = !eq(t, title) || !eq(a, artist) || pl != playing;
         title = t; artist = a; source = src; playing = pl;
         if (diff) {
-            Log.i(Pal.TAG, "now playing: " + (t == null ? "nothing" : "\"" + t + "\" by " + a + " from " + src + (pl ? "" : " (paused)")));
+            L.i("now playing: " + (t == null ? "nothing" : "\"" + t + "\" by " + a + " from " + src + (pl ? "" : " (paused)")));
             if (changed != null) changed.run();
         }
     }

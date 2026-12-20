@@ -75,14 +75,14 @@ final class TrailCamera {
 
     /** A short message for the Trail tab (why the camera didn't open), or "". */
     String note() { return System.currentTimeMillis() - noteAt < 6000 ? note : ""; }
-    private void say(String s) { note = s; noteAt = System.currentTimeMillis(); Log.i(Pal.TAG, "camera: " + s); }
+    private void say(String s) { note = s; noteAt = System.currentTimeMillis(); L.i("camera: " + s); }
 
     void toggle() { if (on()) close("button"); else open(); }
 
     /** The car's own full 360 view, as its camera button opens it (the header's apps panel). */
     void openCarView() {
         new Thread(new Runnable() { public void run() {
-            try { bridge.avm("setAvmStartByKey"); } catch (Throwable t) { android.util.Log.w(Pal.TAG, "360: " + t); }
+            try { bridge.avm("setAvmStartByKey"); } catch (Throwable t) { L.w("360: " + t); }
         }}).start();
     }
 
@@ -108,14 +108,14 @@ final class TrailCamera {
         Object dm = bridge.avm("getDMode");
         if (dm instanceof Integer && (Integer) dm != 0) bridge.avm("setDMode");   // 3D: back to 2D
         Object r = bridge.avm("setViewAngleSwitchMode", 0, v);
-        Log.i(Pal.TAG, "control: trail camera " + (v == LEFT ? "left" : "right") + " -> " + r);
+        L.i("control: trail camera " + (v == LEFT ? "left" : "right") + " -> " + r);
         if (dash != null) dash.invalidate();
     }
 
     /** Camera off: this window goes; the 360 system is switched off, except in reverse (the car's view is underneath). */
     void close(String why) {
         if (root == null) return;
-        Log.i(Pal.TAG, "camera: trail camera off (" + why + ")");
+        L.i("camera: trail camera off (" + why + ")");
         h.removeCallbacksAndMessages(null);
         if ("app closed".equals(why)) { if (bridge.working()) bridge.avm("setAvmExit"); remove(); return; }
         boolean exit = !"reverse".equals(why) && !"360 off".equals(why) && bridge.working();
@@ -139,9 +139,9 @@ final class TrailCamera {
 
     private void remove() {
         if (root == null) return;
-        try { wm.removeViewImmediate(root); } catch (Throwable t) { Log.w(Pal.TAG, "camera: remove " + t); }
+        try { wm.removeViewImmediate(root); } catch (Throwable t) { L.w("camera: remove " + t); }
         root = null; dash = null; closing = false;
-        Log.i(Pal.TAG, "camera: trail camera window removed");
+        L.i("camera: trail camera window removed");
     }
 
     /** Redraws the copy with live data, and watches for reverse and the 360 system going off. */
@@ -196,6 +196,6 @@ final class TrailCamera {
         lp.width = -1; lp.height = -1;
         lp.setTitle("H6DashTrailCamera");
         wm.addView(root, lp);
-        Log.i(Pal.TAG, "camera: trail camera on, dash at " + r[0] + "," + r[1] + " " + r[2] + "x" + r[3]);
+        L.i("camera: trail camera on, dash at " + r[0] + "," + r[1] + " " + r[2] + "x" + r[3]);
     }
 }

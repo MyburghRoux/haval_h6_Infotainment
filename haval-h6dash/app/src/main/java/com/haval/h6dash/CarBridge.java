@@ -203,7 +203,7 @@ final class CarBridge {
                 }
             }
         } catch (Throwable t) {
-            Log.w(Pal.TAG, "listProps: " + t);
+            L.w("listProps: " + t);
         }
         Collections.sort(out, new Comparator<Prop>() {
             public int compare(Prop a, Prop b) {
@@ -301,12 +301,12 @@ final class CarBridge {
             try {
                 Thread.sleep(i == 0 ? 3000 : 10000);
                 Object diag = carCls.getMethod("getCarManager", String.class).invoke(c, "diagnostic");
-                if (diag == null) { android.util.Log.i(Pal.TAG, "obd2: no diagnostic manager"); return; }
+                if (diag == null) { L.i("obd2: no diagnostic manager"); return; }
                 Object sup = diag.getClass().getMethod("isLiveFrameSupported").invoke(diag);
                 Object f = diag.getClass().getMethod("getLatestLiveFrame").invoke(diag);
-                android.util.Log.i(Pal.TAG, "obd2: live supported=" + sup + " frame=" + f);
+                L.i("obd2: live supported=" + sup + " frame=" + f);
             } catch (Throwable t) {
-                android.util.Log.i(Pal.TAG, "obd2: " + (t.getCause() != null ? t.getCause() : t));
+                L.i("obd2: " + (t.getCause() != null ? t.getCause() : t));
             }
         }
     }

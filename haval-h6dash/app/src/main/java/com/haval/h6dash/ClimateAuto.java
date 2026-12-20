@@ -31,6 +31,11 @@ final class ClimateAuto {
     static final double COOL_C = 28;
     static final int COOL_TENTHS = 160, COOL_FAN = 6;
     static final long COOL_MS = 120000, WAIT_MS = 90000;
+    /** With a park file: cool when the cabin is estimated this hot, for longer the hotter it got (1 to 5 min). */
+    static final double CABIN_HOT_C = 30;
+    static final long COOL_MIN_MS = 60000, COOL_MAX_MS = 300000;
+    static final String K_COOL_MS = "clim.coolMs";
+    private static long coolMs = COOL_MS;
     // Tunnels and saved spots
     static final double TUNNEL_KMH = 30;
     static final long TUNNEL_LOST_MS = 4000, TUNNEL_BACK_MS = 5000, TUNNEL_MAX_MS = 10 * 60000, FIX_RECENT_MS = 30000;
@@ -55,10 +60,20 @@ final class ClimateAuto {
     static volatile String lastCool = "", lastRecirc = "", lastShade = "";
 
     /** From the car's poll loop, about once a second (only the Car that owns the automations). */
+    static final String K_COOL_AT = "clim.coolAt", K_COOL_T = "clim.coolT", K_COOL_F = "clim.coolF";
+
     static synchronized void tick(Car c) {
         if (c.demo) return;
         long now = System.currentTimeMillis();
+        // a cool-down from before a restart still hands the driver's settings back (safeguard, 2026-12-19)
+        if (coolAt == 0 && c.prefs.contains(K_COOL_AT)) {
+            coolAt = Math.max(1, c.prefs.getLong(K_COOL_AT, now));
+            coolWasTenths = c.prefs.getInt(K_COOL_T, -1); coolWasFan = c.prefs.getInt(K_COOL_F, -1);
+            coolMs = c.prefs.getLong(K_COOL_MS, COOL_MS);
+            L.i("climate auto: cool-down from before a restart, handing back on time");
+        }
         if (!Auto.running(c)) {
+            if (!Auto.knownOff(c)) return;   // can't tell: change nothing
             if (coolAt > 0) coolBack(c, "engine off");
             if (ownRecirc && c.recirc != null && c.recirc == 1) {
                 c.controls.toggle("Engine off: fresh air", Car.H_RECIRC, false, true);
@@ -70,8 +85,9 @@ final class ClimateAuto {
         if (!cycleOn) {
             cycleOn = true; onAt = now;
             boolean moving = !Double.isNaN(c.speedKmh) && c.speedKmh > 3;
-            coolDone = moving;   // opened mid-drive: no cool-down this drive
-            shadeDone = false;
+            coolDone = moving || Auto.continuing || !Auto.away;   // opened mid-drive, restarted during it, or never left the car: no cool-down
+            if (!Auto.away && !Auto.continuing) lastCool = "Not needed: you didn't leave the car";
+            shadeDone = Auto.continuing;
         }
         SharedPreferences p = c.prefs;
         cool(c, p, now);
@@ -83,9 +99,29 @@ final class ClimateAuto {
     }
 
     // ------------------------------------------------------------------ arrive cool
+    /**
+     * The driver takes over (2026-12-19: "if I change them manually, stop them immediately"). Once the car
+     * has shown the cool-down's own 16 °C and fan, any other temperature or fan, the A/C off or the climate
+     * off means the driver changed it: Arrive cool stops there and hands nothing back.
+     */
+    private static boolean coolSeen;
+    private static boolean coolOurs(Car c) {
+        return Math.abs(c.tDriver - COOL_TENTHS / 10.0) < 0.3 && Math.abs(c.fan - COOL_FAN) < 0.5
+                && (c.ac == null || c.ac == 1) && (c.hvacPower == null || c.hvacPower == 1);
+    }
+
     private static void cool(Car c, SharedPreferences p, long now) {
         if (coolAt > 0) {
-            if (now - coolAt >= COOL_MS) coolBack(c, "after two minutes");
+            if (Double.isNaN(c.tDriver) || Double.isNaN(c.fan)) { /* can't tell yet */ }
+            else if (coolOurs(c)) coolSeen = true;
+            else if (coolSeen) {
+                coolAt = 0; coolSeen = false;
+                p.edit().remove(K_COOL_AT).remove(K_COOL_T).remove(K_COOL_F).remove(K_COOL_MS).apply();
+                lastCool = "You changed the climate: Arrive cool stopped, left as you set it";
+                L.i("climate auto: " + lastCool);
+                return;
+            }
+            if (now - coolAt >= coolMs) coolBack(c, "after " + ParkState.span(coolMs));
             return;
         }
         if (coolDone) return;
@@ -93,7 +129,16 @@ final class ClimateAuto {
         double out = c.outsideC, t = c.tDriver, f = c.fan;
         if (Double.isNaN(out) || Double.isNaN(t) || Double.isNaN(f)) { if (now - onAt > WAIT_MS) coolDone = true; return; }
         coolDone = true;
-        if (out < COOL_C) return;
+        // The cabin estimated from the last park (time parked, the outside air then and now, the sun), or the
+        // outside air alone before there's a park file.
+        // ... it only adds reasons: hot outside still cools as before (2026-12-19)
+        double est = Auto.startCabin;
+        if (out < COOL_C && (Double.isNaN(est) || est < CABIN_HOT_C)) {
+            if (!Double.isNaN(est)) { lastCool = "Not needed: " + Auto.startNote; L.i("climate auto: " + lastCool); }
+            return;
+        }
+        double hot = Double.isNaN(est) ? out + 4 : Math.max(est, out + 4);   // a closed car is a few degrees over the air at least
+        coolMs = Math.max(COOL_MIN_MS, Math.min(COOL_MAX_MS, COOL_MIN_MS + Math.round((hot - CABIN_HOT_C) * 15000)));
         coolWasTenths = (int) Math.round(t * 2) * 5;
         coolWasFan = (int) Math.round(f);
         if (c.hvacPower != null && c.hvacPower == 0) c.controls.toggle("Arrive cool: climate", Car.H_POWER, true, true);
@@ -102,12 +147,14 @@ final class ClimateAuto {
         if (c.dual != null && c.dual == 1 && !Double.isNaN(c.tPass)) c.controls.temp("Arrive cool: passenger 16 °C", Car.H_T_PASS, COOL_TENTHS, true);
         c.controls.fan("Arrive cool: fan " + COOL_FAN, COOL_FAN, true);
         coolAt = now;
-        lastCool = String.format(Locale.US, "%.0f °C outside: A/C at 16 °C, fan %d for two minutes", out, COOL_FAN);
-        Log.i(Pal.TAG, "climate auto: " + lastCool);
+        p.edit().putLong(K_COOL_AT, now).putInt(K_COOL_T, coolWasTenths).putInt(K_COOL_F, coolWasFan).putLong(K_COOL_MS, coolMs).apply();
+        lastCool = String.format(Locale.US, "%s: A/C at 16 °C, fan %d for %s", Double.isNaN(est) ? String.format(Locale.US, "%.0f °C outside", out) : Auto.startNote, COOL_FAN, ParkState.span(coolMs));
+        L.i("climate auto: " + lastCool);
     }
 
     private static void coolBack(Car c, String why) {
-        coolAt = 0;
+        coolAt = 0; coolSeen = false;
+        c.prefs.edit().remove(K_COOL_AT).remove(K_COOL_T).remove(K_COOL_F).remove(K_COOL_MS).apply();
         // Only what still reads as the cool-down goes back: a change by the driver stays.
         boolean tempOurs = Math.abs(c.tDriver - COOL_TENTHS / 10.0) < 0.3, fanOurs = Math.abs(c.fan - COOL_FAN) < 0.5;
         if (tempOurs && coolWasTenths >= Controls.TEMP_MIN && coolWasTenths <= Controls.TEMP_MAX && coolWasTenths != COOL_TENTHS) {
@@ -118,7 +165,7 @@ final class ClimateAuto {
         if (fanOurs && coolWasFan >= 1 && coolWasFan <= Controls.FAN_MAX && coolWasFan != COOL_FAN)
             c.controls.fan("Arrive cool: fan back to " + coolWasFan, coolWasFan, true);
         lastCool = "Cooled down, then your settings came back (" + why + ")" + (tempOurs && fanOurs ? "" : "; what you changed stayed");
-        Log.i(Pal.TAG, "climate auto: " + lastCool);
+        L.i("climate auto: " + lastCool);
     }
 
     // ------------------------------------------------------------------ recirculation reasons
@@ -168,7 +215,7 @@ final class ClimateAuto {
             if (r == 1 && want != 0) { own(c, true); reasons = want; recircAt = now; lastRecirc = why(want) + ": still recirculating"; return; }
             if (r == 1) { c.controls.toggle("Recirculation from the last drive: fresh air", Car.H_RECIRC, false, true); lastRecirc = "Back to fresh air after the last drive"; }
             own(c, false);
-            Log.i(Pal.TAG, "climate auto: recirculation from the last drive " + (r == 1 ? "switched back" : "already off"));
+            L.i("climate auto: recirculation from the last drive " + (r == 1 ? "switched back" : "already off"));
         }
         if (want != 0 && reasons == 0) {
             overridden = false;
@@ -178,19 +225,19 @@ final class ClimateAuto {
                 own(c, true); recircAt = now;
                 lastRecirc = why(want) + ": switched to recirculate";
             }
-            Log.i(Pal.TAG, "climate auto: " + lastRecirc);
+            L.i("climate auto: " + lastRecirc);
         } else if (want != 0 && ownRecirc && !overridden && now - recircAt > 15000 && r != null && r == 0) {
             overridden = true;   // the driver went back to fresh air: leave it
             own(c, false);
             lastRecirc = "You switched to fresh air: left as you set it";
-            Log.i(Pal.TAG, "climate auto: driver chose fresh air");
+            L.i("climate auto: driver chose fresh air");
         } else if (want == 0 && reasons != 0) {
             if (ownRecirc && r != null && r == 1) {
                 c.controls.toggle(why(reasons) + " passed: fresh air", Car.H_RECIRC, false, true);
                 lastRecirc = why(reasons) + " passed: back to fresh air";
             } else lastRecirc = why(reasons) + " passed";
             own(c, false); overridden = false;
-            Log.i(Pal.TAG, "climate auto: " + lastRecirc);
+            L.i("climate auto: " + lastRecirc);
         }
         reasons = want;
     }
@@ -212,7 +259,7 @@ final class ClimateAuto {
         if (c.shade == Car.ROOF_CLOSE) return;
         c.controls.autoCloseShade("Sunshade closed: sun overhead");
         lastShade = String.format(Locale.US, "Sun %.0f° up, %.0f °C: sunshade closed", el, out);
-        Log.i(Pal.TAG, "climate auto: " + lastShade);
+        L.i("climate auto: " + lastShade);
     }
 
     static double sunNow(Car c, long now) {
@@ -249,7 +296,7 @@ final class ClimateAuto {
 
     /** For tests. */
     static synchronized void reset() {
-        cycleOn = coolDone = shadeDone = false; coolAt = 0; reasons = 0; ownRecirc = overridden = false;
+        cycleOn = coolDone = shadeDone = coolSeen = false; coolAt = 0; reasons = 0; ownRecirc = overridden = false;
         lostAt = backAt = tunnelAt = smoothAt = 0; lastCool = lastRecirc = lastShade = "";
     }
 }

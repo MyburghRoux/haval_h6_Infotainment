@@ -90,10 +90,16 @@ final class SongCard extends View {
         // source and state
         String src = m.source == null ? "" : m.source.toUpperCase(Locale.US);
         d.text(c, ix, top + 14, src + (m.playing ? "  ·  PLAYING" : "  ·  PAUSED"), 13, m.playing ? Pal.AMB2 : Pal.DIM, Draw.MED, Draw.L, 2.5f);
-        d.textFit(c, ix, top + 58, m.title, 34, tw, Pal.TEXT, Draw.COND, Draw.L);
+        // full size; long names pan through (2026-12-19)
         String ar = m.artist, al = m.album;
-        if (ar != null && !ar.isEmpty()) d.textFit(c, ix, top + 94, ar, 22, tw, Pal.TEXT, Draw.MED, Draw.L);
-        if (al != null && !al.isEmpty() && !al.equals(m.title)) d.textFit(c, ix, top + 124, al, 17, tw, Pal.DIM, Draw.MED, Draw.L);
+        boolean pan = false;
+        c.save();
+        c.clipRect(ix, top, ix + tw, top + 140);
+        if (m.title != null) pan |= d.marquee(c, "card.title", ix, top + 58, m.title, 34, tw, Pal.TEXT, Draw.COND);
+        if (ar != null && !ar.isEmpty()) pan |= d.marquee(c, "card.artist", ix, top + 94, ar, 22, tw, Pal.TEXT, Draw.MED);
+        if (al != null && !al.isEmpty() && !al.equals(m.title)) pan |= d.marquee(c, "card.album", ix, top + 124, al, 17, tw, Pal.DIM, Draw.MED);
+        c.restore();
+        if (pan) postInvalidateDelayed(50);
         // how far in
         long dur = m.durMs, pos = m.positionNow();
         float by = y + h - 40;

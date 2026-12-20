@@ -165,7 +165,7 @@ final class VehiclePage extends Page {
     private void flip(String key) {
         boolean on = !car.prefs.getBoolean(key, false);
         car.prefs.edit().putBoolean(key, on).apply();
-        android.util.Log.i(Pal.TAG, "auto: " + key + (on ? " on" : " off"));
+        L.i("auto: " + key + (on ? " on" : " off"));
         if (on) AutoService.kick(ctx);
         showAuto();
     }

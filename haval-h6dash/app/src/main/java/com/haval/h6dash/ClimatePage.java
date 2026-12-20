@@ -15,6 +15,9 @@ final class ClimatePage extends Page {
     private final Launcher launcher;
     private final RectF openBtn = new RectF(), ctlBtn = new RectF(), closeAllBtn = new RectF(), openAllBtn = new RectF();
     private long closeArmed, openArmed;
+    // windows, sunroof and sunshade controls (moved here from Cabin by the driver, 2026-12-19)
+    private final RectF[] winOpen = new RectF[4], winClose = new RectF[4], roofBtn = new RectF[4], shadeBtn = new RectF[3];
+    { for (int i = 0; i < 4; i++) { winOpen[i] = new RectF(); winClose[i] = new RectF(); roofBtn[i] = new RectF(); } for (int i = 0; i < 3; i++) shadeBtn[i] = new RectF(); }
     // Temperature: taps add up on screen and go to the car one second after the last one (the car is
     // slow to answer, so stepping from its read-back made fast taps fight it).
     static final long TEMP_SETTLE_MS = 1000;
@@ -69,7 +72,7 @@ final class ClimatePage extends Page {
             long until = System.currentTimeMillis() + 6000;
             pend[ps] = -1; shown[ps] = v; shownUntil[ps] = until;
             String t = String.format(java.util.Locale.US, "%.1f", v / 10.0) + " °C";
-            Log.i(Pal.TAG, "climate: send " + t + (both ? " both sides" : " " + fwho));
+            L.i("climate: send " + t + (both ? " both sides" : " " + fwho));
             if (both) {
                 // dual zone off: the car runs one temperature, set from the driver's side; sending the
                 // passenger's could switch dual zone on
@@ -131,6 +134,21 @@ final class ClimatePage extends Page {
             if (open) { closeArmed = 0; if (now - openArmed <= 5000) { openArmed = 0; car.controls.allOpenings(true); } else openArmed = now; }
             else { openArmed = 0; if (now - closeArmed <= 5000) { closeArmed = 0; car.controls.allOpenings(false); } else closeArmed = now; }
             return true;
+        }
+        if (car != null) {
+            Controls k = car.controls;
+            for (int i = 0; i < 4; i++) {
+                String w = Car.WIN_NAMES[i] + " window";
+                // one button a window: closes it when it's open (or part open), opens it when it's closed
+                if (winOpen[i].contains(x, y)) {
+                    boolean shut = car.winPos[i] == null || car.winPos[i] == Car.POS_UP;
+                    k.setting(w + (shut ? " open" : " close"), Car.F_WIN[i], shut ? Car.WIN_OPEN : Car.WIN_CLOSE);
+                    return true;
+                }
+                if (roofBtn[i].contains(x, y)) { k.setting("Sunroof " + CabinPage.ROOF_LABELS[i].toLowerCase(java.util.Locale.ROOT), Car.F_ROOF, CabinPage.ROOF_VALUES[i]); return true; }
+            }
+            for (int i = 0; i < 3; i++)
+                if (shadeBtn[i].contains(x, y)) { k.setting("Sunshade " + CabinPage.SHADE_LABELS[i].toLowerCase(java.util.Locale.ROOT), Car.F_SHADE, CabinPage.SHADE_VALUES[i]); return true; }
         }
         if (on() && control(x, y)) return true;
         // Tap a seat panel to say which side the car calls "driver" (asked only while parked).
@@ -213,7 +231,7 @@ final class ClimatePage extends Page {
         float x = CLI_X, w = CLI_W, ix = x + 24, iw = w - 48;
         d.card(c, x, top, w, bot - top, "CLIMATE", null, 0);
         DrivePage.caps(c, d, x + w - 24, top + 38, "OUTSIDE " + (Double.isNaN(car.outsideC) ? Draw.DASH : Math.round(car.outsideC) + "°")
-                + (Double.isNaN(car.cabinC) ? " · INSIDE NOT SENT BY THE CAR" : " · INSIDE " + Math.round(car.cabinC) + "°"), Pal.DIM);
+                + (Double.isNaN(car.cabinC) ? "" : " · INSIDE " + Math.round(car.cabinC) + "°"), Pal.DIM);   // no "not sent" note (driver, 2026-12-19)
         // fan: seven steps, tap one to set it
         double fan = car.fan;
         float fy = top + 62;
@@ -266,37 +284,44 @@ final class ClimatePage extends Page {
     }
 
     /** The cabin at a glance (the board's left card): windows, roof, comfort switches, warning lights. */
+    /** Windows, then Open all / Close all, then sunroof and sunshade (driver's layout, 2026-12-19). */
     private void cabin(Canvas c, Draw d, float x, float y, float w, float h) {
-        d.card(c, x, y, w, h, "CABIN", null, 0);
-        DrivePage.caps(c, d, x + w - 24, y + 38, "DETAILS ON CABIN", Pal.DIM);
-        float ix = x + 24, cw = (w - 48 - 24) / 2;
-        int[] wo = {1, 0, 2, 3};   // as seen from above: passenger, driver / rear left, rear right
-        for (int i = 0; i < 6; i++) {
-            float cx = ix + (i % 2) * (cw + 24), ry = y + 76 + (i / 2) * 34;
-            String lab, st;
-            if (i < 4) { lab = Car.WIN_NAMES[wo[i]]; st = car.winFitted ? Car.windowText(car.winPos[wo[i]]) : "—"; }
-            else if (i == 4) { lab = "Sunroof"; st = car.roofFitted ? Car.roofText(car.roof, false) : "—"; }
-            else { lab = "Sunshade"; st = car.shadeFitted ? Car.roofText(car.shade, true) : "—"; }
-            if (st == null) st = Draw.DASH;
-            boolean open = !"Closed".equals(st) && !Draw.DASH.equals(st) && !"—".equals(st);
-            d.text(c, cx, ry, lab, 17, Pal.SILVER, Draw.MED, Draw.L);
-            d.text(c, cx + cw, ry, st.toLowerCase(java.util.Locale.ROOT), 19, open ? Pal.AMB : Pal.TEXT, Draw.BOLD, Draw.R);
+        d.card(c, x, y, w, h, "WINDOWS & ROOF", null, 0);
+        float ix = x + 24, iw = w - 48;
+        int[] wo = {1, 0, 2, 3};   // passenger, driver, rear left, rear right
+        // 2 x 2 as seen from above (passenger, driver / rear left, rear right), one Open-or-Close button each
+        float gap = 12, tw = (iw - gap) / 2, th = 96;
+        for (int r = 0; r < 4; r++) {
+            int i = wo[r];
+            float tx = ix + (r % 2) * (tw + gap), ty = y + 56 + (r / 2) * (th + 10);
+            String st = car.winFitted ? Car.windowText(car.winPos[i]) : "not fitted";
+            boolean open = car.winPos[i] != null && car.winPos[i] != Car.POS_UP;
+            d.rect(c, tx, ty, tw, th, 14, Pal.CARD2);
+            d.text(c, tx + 14, ty + 28, Car.WIN_NAMES[i], 16, Pal.SILVER, Draw.MED, Draw.L);
+            d.text(c, tx + tw - 14, ty + 28, st == null ? Draw.DASH : st.toLowerCase(java.util.Locale.ROOT), 16, open ? Pal.AMB : Pal.TEXT, Draw.BOLD, Draw.R);
+            winClose[i].setEmpty();
+            if (!car.winFitted) { winOpen[i].setEmpty(); continue; }
+            TrailPage.flatButton(c, d, tx + 10, ty + 44, tw - 20, 42, open ? "Close" : "Open", open, winOpen[i]);
+            winOpen[i].set(tx, ty, tx + tw, ty + th);   // the whole tile is the button (driver, 2026-12-19)
         }
-        float by = y + 186;
+        float by = y + 276;
         long now = System.currentTimeMillis();
         boolean oArmed = openArmed != 0 && now - openArmed <= 5000, cArmed = closeArmed != 0 && now - closeArmed <= 5000;
-        float bw2 = (w - 48 - 12) / 2;
+        float bw2 = (iw - 12) / 2;
         TrailPage.flatButton(c, d, ix, by, bw2, 44, oArmed ? "Tap again" : "Open all", oArmed, openAllBtn);
         TrailPage.flatButton(c, d, ix + bw2 + 12, by, bw2, 44, cArmed ? "Tap again" : "Close all", cArmed, closeAllBtn);
-        d.line(c, ix, by + 64, ix + w - 48, by + 64, Pal.EDGE, 1);
-        String[][] rows = {
-                {"Head-up display", !car.hudFitted ? "not fitted" : car.hud == null ? Draw.DASH : car.hud != 0
-                        ? "on" + (car.hudBright == null ? "" : " · " + car.hudBright + (car.hudHeight == null ? "" : " · " + car.hudHeight)) : "off"},
-                {"Phone charger", !car.wpcFitted ? "not fitted" : car.wpc == null ? Draw.DASH : car.wpc != 0 ? "on" : "off"}};
-        for (int i = 0; i < rows.length; i++) {
-            float ry = by + 104 + i * 36;
-            d.text(c, ix, ry, rows[i][0], 17, Pal.SILVER, Draw.MED, Draw.L);
-            d.text(c, ix + w - 48, ry, rows[i][1], 19, Pal.TEXT, Draw.BOLD, Draw.R);
+        d.line(c, ix, by + 62, ix + iw, by + 62, Pal.EDGE, 1);
+        roofRow(c, d, ix, iw, by + 92, "Sunroof", car.roofFitted ? Car.roofText(car.roof, false) : "not fitted", CabinPage.ROOF_LABELS, roofBtn, car.roofFitted);
+        roofRow(c, d, ix, iw, by + 176, "Sunshade", car.shadeFitted ? Car.roofText(car.shade, true) : "not fitted", CabinPage.SHADE_LABELS, shadeBtn, car.shadeFitted);
+    }
+
+    private void roofRow(Canvas c, Draw d, float ix, float iw, float y, String name, String st, String[] labels, RectF[] out, boolean fitted) {
+        d.text(c, ix, y, name, 17, Pal.SILVER, Draw.MED, Draw.L);
+        d.text(c, ix + iw, y, st == null ? Draw.DASH : st.toLowerCase(java.util.Locale.ROOT), 17, Pal.TEXT, Draw.BOLD, Draw.R);
+        float g = 8, bw = (iw - g * 3) / 4;
+        for (int i = 0; i < out.length; i++) {
+            if (!fitted) { out[i].setEmpty(); continue; }
+            TrailPage.flatButton(c, d, ix + i * (bw + g), y + 14, bw, 40, labels[i], false, out[i]);
         }
     }
 

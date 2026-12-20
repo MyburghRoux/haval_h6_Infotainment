@@ -50,12 +50,16 @@ final class AutoClimatePage extends Page {
     private void cool(Canvas c, Draw d, float x, float y, float w, float h) {
         head(c, d, x, y, w, h, "ARRIVE COOL", ClimateAuto.K_COOL, coolSw);
         boolean on = ClimateAuto.on(car.prefs, ClimateAuto.K_COOL);
-        double out = car.outsideC;
-        boolean hot = !Double.isNaN(out) && out >= ClimateAuto.COOL_C;
-        d.text(c, x + 24, y + 140, Double.isNaN(out) ? Draw.DASH : String.valueOf(Math.round(out)), 72, Double.isNaN(out) ? Pal.FAINT : hot ? Pal.AMB2 : Pal.TEXT, Draw.COND, Draw.L);
-        d.text(c, x + 24, y + 172, "°C outside · cools from " + Math.round(ClimateAuto.COOL_C) + " °C", 17, Pal.SILVER, Draw.MED, Draw.L);
-        d.wrap(c, x + 24, y + 230, w - 48, "At a hot start: A/C on, 16 °C and fan " + ClimateAuto.COOL_FAN
-                + " for two minutes, then your own temperature and fan come back. Change either yourself and it stays as you set it.", 17, Pal.TEXT, Draw.MED, 25);
+        // the cabin at this start, estimated from the last park (2026-12-19); the outside air before there's one
+        double est = Auto.startCabin, out = car.outsideC;
+        boolean byPark = !Double.isNaN(est);
+        double big = byPark ? est : out;
+        boolean hot = !Double.isNaN(big) && big >= (byPark ? ClimateAuto.CABIN_HOT_C : ClimateAuto.COOL_C);
+        d.text(c, x + 24, y + 140, Double.isNaN(big) ? Draw.DASH : String.valueOf(Math.round(big)), 72, Double.isNaN(big) ? Pal.FAINT : hot ? Pal.AMB2 : Pal.TEXT, Draw.COND, Draw.L);
+        d.textFit(c, x + 24, y + 172, byPark ? "°C cabin at the start (≈) · " + Auto.startNote.replaceFirst(", cabin.*", "") : "°C outside · cools from " + Math.round(ClimateAuto.COOL_C) + " °C",
+                17, w - 48, Pal.SILVER, Draw.MED, Draw.L);
+        d.wrap(c, x + 24, y + 230, w - 48, "When the cabin got hot while parked (worked out from how long, the outside air and the sun): A/C on, 16 °C and fan " + ClimateAuto.COOL_FAN
+                + " for 1 to 5 minutes, then your own settings come back. Change either yourself and it stays as you set it.", 17, Pal.TEXT, Draw.MED, 25);
         last(c, d, x, y, w, h, on ? ClimateAuto.lastCool : "Off", "Not needed yet this drive.");
     }
 

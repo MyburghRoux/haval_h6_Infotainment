@@ -16,8 +16,8 @@ import java.util.ArrayList;
 import java.util.List;
 
 /**
- * H6 Dash. Eight tabs (Drive, Trip, Trail, Climate, Camera, Vehicle, All data, Perf) drawn
- * for the H6's 1920x720 screen. Reads the car only; never writes to it.
+ * H6 Dash: twenty pages in six sections (Home, Drive, Off-road, Comfort, Trips, Vehicle) drawn for
+ * the H6's 1920x720 screen. Reads the car; every change it sends goes through Controls' allow-list.
  */
 public class MainActivity extends Activity implements DashView.Host {
     private Car car;
@@ -61,7 +61,7 @@ public class MainActivity extends Activity implements DashView.Host {
     @Override protected void onCreate(Bundle b) {
         super.onCreate(b);
         guardWorkers();
-        try { Log.i(Pal.TAG, "H6 Dash " + getPackageManager().getPackageInfo(getPackageName(), 0).versionName + " starting"); } catch (Throwable ignore) {}
+        try { L.i("H6 Dash " + getPackageManager().getPackageInfo(getPackageName(), 0).versionName + " starting"); } catch (Throwable ignore) {}
         Draw.loadFonts(this);
         try { requestWindowFeature(Window.FEATURE_NO_TITLE); } catch (Throwable ignore) {}
         getWindow().addFlags(WindowManager.LayoutParams.FLAG_FULLSCREEN | WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON);
@@ -87,7 +87,9 @@ public class MainActivity extends Activity implements DashView.Host {
         pages.add(new LogPage(this, car));
         // Every car function with live values and decoded buttons (2026-12-17); last.
         pages.add(new TestPage(this, car));
-        pages.add(new SettingsPage(car, launcher));   // 11: Vehicle settings, as the concept board
+        SettingsPage settings = new SettingsPage(car, launcher);
+        settings.resetTrips = new Runnable() { public void run() { askResetAllTrips(); } };
+        pages.add(settings);                           // 11: Vehicle settings, as the concept board
         pages.add(new HealthPage(car));                // 12: battery, warm-up, engine health check
         pages.add(new FuelPage(car, new FuelPage.Asker() {   // 13: range and fill-ups
             public void editRefuel(Logbook.Refuel r) { askRefuel(r); }
@@ -98,6 +100,9 @@ public class MainActivity extends Activity implements DashView.Host {
         pages.add(new RoadPage(this, car));            // 15: pothole memory, hard-brake / jolt snapshots
         pages.add(new ServicePage(this, car));         // 16: service countdown, tyres, puncture watch
         pages.add(new AutoClimatePage(car));           // 17: arrive cool, recirculate in tunnels / on dust, sunshade
+        pages.add(new HomePage(car, new HomePage.Go() { public void to(int p) { onTab(p); } }));   // 18: Home, day-to-day at a glance
+        pages.add(new SoundPage(car));                 // 19: equaliser and loudness
+        SoundFx.apply(car.prefs);
 
         root = new FrameLayout(this);
         root.setBackgroundColor(Pal.BG);
@@ -226,7 +231,7 @@ public class MainActivity extends Activity implements DashView.Host {
         boolean full = (getWindow().getDecorView().getSystemUiVisibility() & View.SYSTEM_UI_FLAG_FULLSCREEN) != 0;
         int l = full ? 0 : insets[0], t = full ? 0 : insets[1], r = full ? 0 : insets[2], b = full ? 0 : insets[3];
         if (l != v.getPaddingLeft() || t != v.getPaddingTop() || r != v.getPaddingRight() || b != v.getPaddingBottom()) {
-            Log.i(Pal.TAG, "layout: system bars take l=" + l + " t=" + t + " r=" + r + " b=" + b + (full ? " (full screen)" : ""));
+            L.i("layout: system bars take l=" + l + " t=" + t + " r=" + r + " b=" + b + (full ? " (full screen)" : ""));
             v.setPadding(l, t, r, b);
         }
     }
@@ -276,7 +281,7 @@ public class MainActivity extends Activity implements DashView.Host {
                     })
                     .setNegativeButton("Cancel", null)
                     .show();
-        } catch (Throwable t) { Log.w(Pal.TAG, "ui: mode dialog: " + t); }
+        } catch (Throwable t) { L.w("ui: mode dialog: " + t); }
     }
 
     /** Reset button on Trip A: asks first, so a stray tap can't wipe it. */
@@ -302,7 +307,7 @@ public class MainActivity extends Activity implements DashView.Host {
                     .setMessage(sb.toString().trim())
                     .setPositiveButton("OK", null)
                     .show();
-        } catch (Throwable t) { Log.w(Pal.TAG, "ui: warnings dialog: " + t); }
+        } catch (Throwable t) { L.w("ui: warnings dialog: " + t); }
     }
 
     /** The exact pump price per litre, typed in (e.g. 26.35). */
@@ -333,7 +338,7 @@ public class MainActivity extends Activity implements DashView.Host {
             dlg.show();
             H6Dialog.popIn(dlg);
             in.requestFocus();
-        } catch (Throwable t) { Log.w(Pal.TAG, "ui: price dialog: " + t); }
+        } catch (Throwable t) { L.w("ui: price dialog: " + t); }
     }
 
     /**
@@ -381,7 +386,7 @@ public class MainActivity extends Activity implements DashView.Host {
             dlg.show();
             H6Dialog.popIn(dlg);
             litres.requestFocus();
-        } catch (Throwable t) { Log.w(Pal.TAG, "ui: refuel dialog: " + t); }
+        } catch (Throwable t) { L.w("ui: refuel dialog: " + t); }
     }
 
     private static double num(android.widget.EditText e) {
@@ -400,8 +405,12 @@ public class MainActivity extends Activity implements DashView.Host {
         if (System.currentTimeMillis() - last.grewAt < 90000) return;   // the gauge is still climbing: ask once it's settled
         car.prefs.edit().putLong("refuel.asked", last.at).apply();
         if (System.currentTimeMillis() - last.at > 30 * 60000L) return;   // an old one: don't pop up about it
-        askRefuel(last);
+        // No popup by itself (driver, 2026-12-19): the Trips button flashes; pressing it opens Fuel and asks there.
+        pendingRefuel = last;
+        dash.flashSection = DashView.sectionIndex("Trips");
+        dash.invalidate();
     }
+    private Logbook.Refuel pendingRefuel;
 
     void askResetTripA() {
         if (car.demo || isFinishing()) return;
@@ -414,7 +423,29 @@ public class MainActivity extends Activity implements DashView.Host {
                     })
                     .setNegativeButton("Cancel", null)
                     .show();
-        } catch (Throwable t) { Log.w(Pal.TAG, "ui: trip reset dialog: " + t); }
+        } catch (Throwable t) { L.w("ui: trip reset dialog: " + t); }
+    }
+
+    /** Vehicle › Settings: every trip (this drive, this tank, Trip A) from zero. Asks first, parked only. */
+    void askResetAllTrips() {
+        if (car.demo || isFinishing()) return;
+        if (car.moving()) { parkedOnly(); return; }
+        try {
+            new H6Dialog.Builder(this)
+                    .setTitle("Start every trip again from zero?")
+                    .setMessage("This drive, this tank and Trip A, and the logbook: every drive and fill-up is deleted.")
+                    .setPositiveButton("Reset all", new android.content.DialogInterface.OnClickListener() {
+                        public void onClick(android.content.DialogInterface di, int which) {
+                            for (int i = 0; i < car.trips.length; i++) car.resetTrip(i);
+                            try { Logbook.get(MainActivity.this).clear(); } catch (Throwable t) { L.w("logbook: clear " + t); }
+                            car.recentPer100 = Double.NaN;
+                            L.i("trip: all trips and the logbook reset by the driver");
+                            dash.invalidate();
+                        }
+                    })
+                    .setNegativeButton("Cancel", null)
+                    .show();
+        } catch (Throwable t) { L.w("ui: trips reset dialog: " + t); }
     }
 
     /** Reset button under the acceleration times: asks first, parked only. */
@@ -429,19 +460,19 @@ public class MainActivity extends Activity implements DashView.Host {
                     })
                     .setNegativeButton("Cancel", null)
                     .show();
-        } catch (Throwable t) { Log.w(Pal.TAG, "ui: best times dialog: " + t); }
+        } catch (Throwable t) { L.w("ui: best times dialog: " + t); }
     }
 
-    /** Day or night look, as the driver set it (or following the car's headlights). */
+    /** Day or night look, as the driver set it (or following sunset and sunrise where the car is). */
     void checkTheme() {
         try {
             if (Pal.apply(car.wantNight(System.currentTimeMillis()))) retheme();
-        } catch (Throwable t) { Log.w(Pal.TAG, "ui: theme: " + t); }
+        } catch (Throwable t) { L.w("ui: theme: " + t); }
     }
 
     /** The palette changed: canvas pages pick it up on the next frame; view pages are rebuilt. */
     private void retheme() {
-        Log.i(Pal.TAG, "theme: " + (Pal.night ? "night" : "day") + " look");
+        L.i("theme: " + (Pal.night ? "night" : "day") + " look");
         if (root != null) root.setBackgroundColor(Pal.BG);
         if (current >= 0 && pages.get(current).hasView()) {
             Page p = pages.get(current);
@@ -452,7 +483,7 @@ public class MainActivity extends Activity implements DashView.Host {
         dash.invalidate();
     }
 
-    static final String[] THEMES = {"Automatic (follows the car's headlights)", "Day", "Night"};
+    static final String[] THEMES = {"Automatic (sunset and sunrise)", "Day", "Night"};
 
     /** Tap on the clock: choose the look. Parked only, like the other settings. */
     @Override public void onClock() {
@@ -470,7 +501,7 @@ public class MainActivity extends Activity implements DashView.Host {
                     })
                     .setNegativeButton("Cancel", null)
                     .show();
-        } catch (Throwable t) { Log.w(Pal.TAG, "ui: theme dialog: " + t); }
+        } catch (Throwable t) { L.w("ui: theme dialog: " + t); }
     }
 
     /** Tap on a seat panel on Climate: check the sides against the car's own climate screen. */
@@ -490,14 +521,14 @@ public class MainActivity extends Activity implements DashView.Host {
                     })
                     .setNegativeButton("Cancel", null)
                     .show();
-        } catch (Throwable t) { Log.w(Pal.TAG, "ui: climate sides dialog: " + t); }
+        } catch (Throwable t) { L.w("ui: climate sides dialog: " + t); }
     }
 
     /** Tap on the wordmark: open the car's own home screen (the app keeps running behind it). */
     @Override public void onHome() {
         try {
             startActivity(new Intent(Intent.ACTION_MAIN).addCategory(Intent.CATEGORY_HOME).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK));
-        } catch (Throwable t) { Log.w(Pal.TAG, "ui: home: " + t); moveTaskToBack(true); }
+        } catch (Throwable t) { L.w("ui: home: " + t); moveTaskToBack(true); }
     }
 
     @Override public void onScale(float s, float ox, float oy) {
@@ -514,6 +545,16 @@ public class MainActivity extends Activity implements DashView.Host {
     }
 
     private void select(int i) {
+        if (pendingRefuel != null && dash != null && dash.sectionOf(i) == DashView.sectionIndex("Trips")) {
+            // the flashing Trips button was pressed: the Fuel page, then the fill-up popup
+            Logbook.Refuel r = pendingRefuel;
+            pendingRefuel = null;
+            dash.flashSection = -1;
+            int fuel = Car.TAB_FUEL;
+            if (fuel != current) select(fuel);
+            askRefuel(r);
+            return;
+        }
         if (i == current) return;
         if (current >= 0 && resumed) pages.get(current).onHide();
         current = i;
@@ -543,7 +584,7 @@ public class MainActivity extends Activity implements DashView.Host {
             host.addView(v, new FrameLayout.LayoutParams(FrameLayout.LayoutParams.MATCH_PARENT, FrameLayout.LayoutParams.MATCH_PARENT));
             host.setVisibility(View.VISIBLE);
         } catch (Throwable t) {
-            Log.w(Pal.TAG, "page " + p.name + ": " + t);
+            L.w("page " + p.name + ": " + t);
             host.setVisibility(View.GONE);
         }
     }

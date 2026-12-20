@@ -72,7 +72,7 @@ final class ThemeBridge {
         try {
             Object map = m.getClass().getMethod("getLocalThemeList").invoke(m);
             if (map instanceof Map) for (Object t : ((Map<?, ?>) map).values()) { Theme x = wrap(t); if (x != null) out.add(x); }
-        } catch (Throwable t) { Log.w(Pal.TAG, "themes: " + t); }
+        } catch (Throwable t) { L.w("themes: " + t); }
         java.util.Collections.sort(out, new java.util.Comparator<Theme>() { public int compare(Theme a, Theme b) { return a.id - b.id; } });
         return out;
     }

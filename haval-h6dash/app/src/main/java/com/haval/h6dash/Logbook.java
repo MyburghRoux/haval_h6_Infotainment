@@ -112,7 +112,7 @@ final class Logbook {
         double dt = lastStep == 0 ? 0 : Math.min(5, (now - lastStep) / 1000.0);
         lastStep = now;
         boolean on = Auto.running(c);
-        double v = c.speedKmh, fuel = c.fuelLSmooth;   // smoothed: see Car.smoothFuel
+        double v = c.speedKmh, fuel = c.fuelSettled(now) ? c.fuelLSmooth : Double.NaN;   // smoothed (Car.smoothFuel), and only once it can be trusted
         if (on) {
             lastOn = now;
             if (cur == null) {
@@ -127,13 +127,13 @@ final class Logbook {
                         if (!o.open) continue;
                         o.open = false;
                         if (o.km < MIN_KM) drives.remove(i);
-                        Log.i(Pal.TAG, "logbook: closed a drive that was cut off");
+                        L.i("logbook: closed a drive that was cut off");
                     }
                     recent = recentPer100();
                     cur = new Drive(); cur.start = now; cur.open = true; cur.price = price(); lowFuelL = Double.NaN;
                     drives.add(cur);
                     while (drives.size() > MAX_DRIVES) drives.remove(0);
-                    Log.i(Pal.TAG, "logbook: drive started");
+                    L.i("logbook: drive started");
                 }
             }
             cur.end = now;
@@ -172,7 +172,7 @@ final class Logbook {
                 }
                 r.litres += fuel - standFuelL;
                 r.grewAt = now;
-                Log.i(Pal.TAG, String.format(Locale.US, "logbook: refuel %.1f L", r.litres));
+                L.i(String.format(Locale.US, "logbook: refuel %.1f L", r.litres));
                 standFuelL = fuel;
                 save();
             }
@@ -221,8 +221,8 @@ final class Logbook {
         cur = null;
         d.open = false;
         lowFuelL = Double.NaN;
-        if (d.km < MIN_KM) { drives.remove(d); Log.i(Pal.TAG, "logbook: too short, not kept"); }
-        else Log.i(Pal.TAG, String.format(Locale.US, "logbook: drive %.1f km, %.2f L, %d min", d.km, d.litres, d.minutes()));
+        if (d.km < MIN_KM) { drives.remove(d); L.i("logbook: too short, not kept"); }
+        else L.i(String.format(Locale.US, "logbook: drive %.1f km, %.2f L, %d min", d.km, d.litres, d.minutes()));
         recent = recentPer100();
         save();
     }
@@ -303,7 +303,26 @@ final class Logbook {
                 Refuel f = new Refuel(); f.at = x.optLong("at"); f.litres = x.optDouble("l", 0); f.price = x.optDouble("p", 0);
                 refuels.add(f);
             }
-        } catch (Throwable t) { Log.w(Pal.TAG, "logbook: load " + t); }
+        } catch (Throwable t) { L.w("logbook: load " + t); }
+    }
+
+    /**
+     * Empty the logbook: every drive and fill-up (driver, 2026-12-19, with Reset all trips). The old file
+     * is kept once as logbook-before-reset.json, so a mistaken reset can still be undone by hand.
+     */
+    synchronized void clear() {
+        try {
+            if (file.exists()) {
+                java.io.File bak = new java.io.File(file.getParentFile(), "logbook-before-reset.json");
+                java.nio.file.Files.copy(file.toPath(), bak.toPath(), java.nio.file.StandardCopyOption.REPLACE_EXISTING);
+            }
+        } catch (Throwable t) { L.w("logbook: backup " + t); }
+        drives.clear(); refuels.clear();
+        cur = null; standRefuel = null;
+        lastFuelL = standFuelL = lowFuelL = Double.NaN;
+        recent = Double.NaN;
+        save();
+        L.i("logbook: cleared by the driver (old copy kept)");
     }
 
     synchronized void save() {
@@ -318,8 +337,8 @@ final class Logbook {
             File tmp = new File(file.getPath() + ".tmp");
             FileOutputStream out = new FileOutputStream(tmp);
             try { out.write(o.toString().getBytes("UTF-8")); out.getFD().sync(); } finally { out.close(); }
-            if (!tmp.renameTo(file)) Log.w(Pal.TAG, "logbook: rename failed");
-        } catch (Throwable t) { Log.w(Pal.TAG, "logbook: save " + t); }
+            if (!tmp.renameTo(file)) L.w("logbook: rename failed");
+        } catch (Throwable t) { L.w("logbook: save " + t); }
     }
 
     /** CSV for a tax logbook, in the app's files folder (tools/car.sh pull fetches it). Returns the file. */
@@ -341,7 +360,7 @@ final class Logbook {
                         + (d.business ? "business" : "private") + "," + num(d.lat0) + "," + num(d.lon0) + "," + num(d.lat1) + "," + num(d.lon1) + "\n");
             }
         } finally { w.close(); }
-        Log.i(Pal.TAG, "logbook: exported " + drives.size() + " drives to " + f);
+        L.i("logbook: exported " + drives.size() + " drives to " + f);
         return f;
     }
 

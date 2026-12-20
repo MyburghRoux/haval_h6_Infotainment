@@ -15,7 +15,10 @@ import java.util.Locale;
 final class SettingsPage extends Page {
     private final Car car;
     private final Launcher launcher;
-    private final RectF engBtn = new RectF(), cpSw = new RectF(), aaSw = new RectF(), modeSw = new RectF(), heatSw = new RectF(), hotSw = new RectF(),
+    private final RectF shareBtn = new RectF(), updBtn = new RectF(), tripsBtn = new RectF();
+    /** Asks, then resets every trip (MainActivity sets it). */
+    Runnable resetTrips;
+    private final RectF engBtn = new RectF(), cpSw = new RectF(), aaSw = new RectF(), modeSw = new RectF(), heatSw = new RectF(), hotSw = new RectF(), leaveSw = new RectF(), openSw = new RectF(),
             belowM = new RectF(), belowP = new RectF(), seatM = new RectF(), seatP = new RectF(), expertBtn = new RectF();
     private final RectF[] expertOnR = {new RectF(), new RectF()};
     private final RectF[] themeR = { new RectF(), new RectF(), new RectF(), new RectF() };
@@ -37,11 +40,16 @@ final class SettingsPage extends Page {
         Controls k = car.controls;
         android.content.SharedPreferences p = car.prefs;
         if (engBtn.contains(x, y)) { if (launcher != null) launcher.openEngineer(); return true; }
+        if (shareBtn.contains(x, y)) { if (PhoneShare.open()) PhoneShare.stop(); else PhoneShare.start(car.context()); return true; }
+        if (updBtn.contains(x, y)) { Updater.tap(car); return true; }
+        if (tripsBtn.contains(x, y)) { if (resetTrips != null) resetTrips.run(); return true; }
         for (int i = 0; i < themeAt.length; i++) if (themeAt[i] != null && themeR[i].contains(x, y)) { k.theme(themeAt[i]); return true; }
         if (cpSw.contains(x, y)) { Integer cur = car.carplayWireless; k.projection(Car.K_CARPLAY_WIRELESS, cur == null || cur == 0); return true; }
         if (aaSw.contains(x, y)) { Integer cur = car.androidAuto; k.projection(Car.K_ANDROID_AUTO, cur == null || cur == 0); return true; }
         if (modeSw.contains(x, y)) { flip(Auto.K_MODE); return true; }
         if (heatSw.contains(x, y)) { flip(Auto.K_HEAT); return true; }
+        if (openSw.contains(x, y)) { car.prefs.edit().putBoolean(AutoService.K_OPEN, !AutoService.openOn(car.prefs)).apply(); return true; }
+        if (leaveSw.contains(x, y)) { car.prefs.edit().putBoolean(Auto.K_LEAVE, !Auto.leaveOn(car.prefs)).apply(); return true; }
         if (hotSw.contains(x, y)) { car.prefs.edit().putBoolean(Auto.K_HOT, !Auto.hotOn(car.prefs)).apply(); return true; }
         if (belowM.contains(x, y) || belowP.contains(x, y)) {
             p.edit().putInt(Auto.K_HEAT_BELOW, Math.max(Auto.BELOW_MIN, Math.min(Auto.BELOW_MAX, Auto.below(p) + (belowP.contains(x, y) ? 1 : -1)))).apply(); return true;
@@ -74,7 +82,7 @@ final class SettingsPage extends Page {
     private void flip(String key) {
         boolean on = !car.prefs.getBoolean(key, false);
         car.prefs.edit().putBoolean(key, on).apply();
-        android.util.Log.i(Pal.TAG, "auto: " + key + (on ? " on" : " off"));
+        L.i("auto: " + key + (on ? " on" : " off"));
         if (on) AutoService.kick(car.context());
     }
 
@@ -161,9 +169,17 @@ final class SettingsPage extends Page {
         toggle(c, d, x + w - 24, y + 130, cp == null ? null : cp == 1, cpSw);
         Controls k = car.controls;
         String nt = note(k, "Wireless CarPlay", "Android Auto");
-        d.wrap(c, x + 24, y + 186, w - 48, nt != null ? nt : !k.enabled() ? "Controls are switched off on Data > Test bench. Wired CarPlay is always on."
-                : "Takes effect after the head unit restarts (car off, then on).", 15, nt != null ? Pal.AMB2 : Pal.SILVER, Draw.MED, 20);
-        TrailPage.flatButton(c, d, x + 24, y + h - 66, w - 48, 46, "Engineer mode", false, engBtn);
+        // logs to the phone and updates (2026-12-19): their status takes the note's place while there is one
+        boolean sharing = PhoneShare.open();
+        String st = sharing ? PhoneShare.status : !Updater.status.isEmpty() ? Updater.status : PhoneShare.status;
+        if (nt == null && !st.isEmpty()) nt = st;
+        d.wrap(c, x + 24, y + 170, w - 48, nt != null ? nt : !k.enabled() ? "Controls are switched off on Data > Test bench. Wired CarPlay is always on."
+                : "Takes effect after the head unit restarts (car off, then on).", sharing ? 17 : 15, nt != null ? Pal.AMB2 : Pal.SILVER, Draw.MED, 22);
+        float bw = (w - 48 - 12) / 2, by = y + h - 106;
+        TrailPage.flatButton(c, d, x + 24, by, bw, 42, "Engineer mode", false, engBtn);
+        TrailPage.flatButton(c, d, x + 36 + bw, by, bw, 42, "Reset all trips", false, tripsBtn);
+        TrailPage.flatButton(c, d, x + 24, by + 52, bw, 42, sharing ? "Stop sending" : "Send logs", sharing, shareBtn);
+        TrailPage.flatButton(c, d, x + 36 + bw, by + 52, bw, 42, Updater.busy ? "Working…" : Updater.offerUrl != null ? "Install update" : "Updates", Updater.offerUrl != null, updBtn);
     }
 
     private void auto(Canvas c, Draw d, float x, float y, float w, float h) {
@@ -179,9 +195,14 @@ final class SettingsPage extends Page {
         stepper(c, d, x + w - 24, y + 202, Auto.below(p) + " °C", belowM, belowP);
         d.text(c, x + 44, y + 270, "seat level", 18, Pal.SILVER, Draw.MED, Draw.L);
         stepper(c, d, x + w - 24, y + 264, String.valueOf(Auto.seatLevel(p)), seatM, seatP);
-        d.text(c, x + 24, y + 340, "Hot-day air dump", 19, Pal.TEXT, Draw.MED, Draw.L);
-        d.text(c, x + 24, y + 366, car.roofFitted ? "Above 30 °C at a parked start, the sunroof tilts for a minute, then closes." : "Needs a sunroof.", 15, Pal.DIM, Draw.MED, Draw.L);
-        toggle(c, d, x + w - 24, y + 334, Auto.hotOn(p), hotSw);
+        d.text(c, x + 24, y + 330, "Hot-day air dump", 19, Pal.TEXT, Draw.MED, Draw.L);
+        d.text(c, x + 24, y + 354, car.roofFitted ? "Above 30 °C at a parked start, the sunroof tilts for a minute, then closes." : "Needs a sunroof.", 15, Pal.DIM, Draw.MED, Draw.L);
+        toggle(c, d, x + w - 24, y + 324, Auto.hotOn(p), hotSw);
+        d.text(c, x + 24, y + 400, "Close all when leaving", 19, Pal.TEXT, Draw.MED, Draw.L);
+        d.text(c, x + 24, y + 424, "Engine off: open windows and sunroof close in 3 s.", 15, Pal.DIM, Draw.MED, Draw.L);
+        toggle(c, d, x + w - 24, y + 394, Auto.leaveOn(p), leaveSw);
+        d.text(c, x + 24, y + 470, "Open H6 Dash at start", 19, Pal.TEXT, Draw.MED, Draw.L);
+        toggle(c, d, x + w - 24, y + 464, AutoService.openOn(p), openSw);
         d.textFit(c, x + 24, y + h - 22, (Auto.last.isEmpty() ? "At each start, parked." : "Last: " + Auto.last + ".") + " Runs in the background too.",
                 15, w - 48, Pal.SILVER, Draw.MED, Draw.L);
     }
