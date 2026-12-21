@@ -43,6 +43,7 @@ public class AutoTest {
         AptivCarSettingFunction.GEAR = null;
         AptivCarHvacFunction.VALUES.clear();
         AptivCarHvacFunction.SENT.clear();
+        AptivCarHvacFunction.ignore = false;
         CarPropertyManager.put(Car.P_SPEED, 0, 0f);
         CarPropertyManager.put(Car.P_IGN, 0, 4);                  // ignition on
         CarPropertyManager.put(Car.P_V_OUTSIDE, Car.A_V_OUTSIDE, 100);   // raw x 0.5 - 40 = 10.0 °C
@@ -118,6 +119,43 @@ public class AutoTest {
         start(true, true, 30);
         pump(9000);
         assertTrue(AptivCarSettingFunction.SENT.toString(), AptivCarSettingFunction.SENT.isEmpty());
+    }
+
+    /** Arrive cool on a hot start whose fan reads 0 at first: the fan goes back to the driver's 2, not left at 6 (2026-12-21). */
+    @Test public void coolDownHandsTheFanBack() throws Exception {
+        coolStart();
+        backFrom(false);
+    }
+
+    /** The hand-back presses don't take the first time: sent again until the fan reads the driver's speed. */
+    @Test public void coolDownRetriesTheHandBack() throws Exception {
+        coolStart();
+        backFrom(true);
+    }
+
+    private void coolStart() throws Exception {
+        CarPropertyManager.put(Car.P_V_OUTSIDE, Car.A_V_OUTSIDE, 144);   // 32 °C
+        AptivCarHvacFunction.VALUES.put(Car.H_POWER, 1);
+        AptivCarHvacFunction.VALUES.put(Car.H_T10_DRIVER, 220);
+        AptivCarHvacFunction.VALUES.put(Car.H_FAN8, 0);   // the climate not up yet: reads 0
+        android.content.SharedPreferences p = RuntimeEnvironment.getApplication().getSharedPreferences("h6dash", 0);
+        p.edit().clear().putBoolean("demo", false).putBoolean("controls.on", false).putInt(Auto.K_START_MODE, -1)
+                .putBoolean(Auto.K_HEAT, false).putInt(ClimateAuto.K_OWN_T, 220).putInt(ClimateAuto.K_OWN_F, 2).commit();
+        ac = Robolectric.buildActivity(MainActivity.class, new Intent().putExtra("demo", false).putExtra("tab", 11)).setup();
+        waitFor(() -> Integer.valueOf(6).equals(AptivCarHvacFunction.VALUES.get(Car.H_FAN8))
+                && Integer.valueOf(160).equals(AptivCarHvacFunction.VALUES.get(Car.H_T10_DRIVER)), 20000);
+        pump(6000);   // the car reads the cool-down back
+    }
+
+    private void backFrom(boolean firstIgnored) throws Exception {
+        Field f = ClimateAuto.class.getDeclaredField("coolAt");
+        f.setAccessible(true);
+        AptivCarHvacFunction.ignore = firstIgnored;
+        f.setLong(null, f.getLong(null) - ClimateAuto.COOL_MAX_MS);   // the cool-down's time is up
+        if (firstIgnored) { pump(6000); AptivCarHvacFunction.ignore = false; assertEquals(6, (int) AptivCarHvacFunction.VALUES.get(Car.H_FAN8)); }
+        waitFor(() -> Integer.valueOf(2).equals(AptivCarHvacFunction.VALUES.get(Car.H_FAN8))
+                && Integer.valueOf(220).equals(AptivCarHvacFunction.VALUES.get(Car.H_T10_DRIVER)), 30000);
+        assertTrue(ClimateAuto.lastCool, ClimateAuto.lastCool.startsWith("Cooled down"));
     }
 
     /** Hot start: the tilt opens a closed sunshade with it; once the sunroof is closed, the shade closes again (2026-12-21). */

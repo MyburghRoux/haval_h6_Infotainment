@@ -61,6 +61,11 @@ final class ClimateAuto {
 
     /** From the car's poll loop, about once a second (only the Car that owns the automations). */
     static final String K_COOL_AT = "clim.coolAt", K_COOL_T = "clim.coolT", K_COOL_F = "clim.coolF";
+    /** The driver's own temperature and fan from the drive so far (never the cool-down's), and a hand-back left undone at engine off. */
+    static final String K_OWN_T = "clim.ownT", K_OWN_F = "clim.ownF", K_LEFT_T = "clim.leftT", K_LEFT_F = "clim.leftF";
+    static final long OWN_SETTLE_MS = 20000, BACK_CHECK_MS = 15000;
+    private static long backCheckAt;
+    private static int backTries;
 
     static synchronized void tick(Car c) {
         if (c.demo) return;
@@ -74,7 +79,13 @@ final class ClimateAuto {
         }
         if (!Auto.running(c)) {
             if (!Auto.knownOff(c)) return;   // can't tell: change nothing
-            if (coolAt > 0) coolBack(c, "engine off");
+            if (coolAt > 0) {
+                // The climate may not take the fan presses as the engine stops (driver, 2026-12-21: the fan still at 6
+                // next time): keep what to hand back, for the next start.
+                c.prefs.edit().putInt(K_LEFT_T, coolWasTenths).putInt(K_LEFT_F, coolWasFan).apply();
+                coolBack(c, "engine off");
+            }
+            backCheckAt = 0;
             if (ownRecirc && c.recirc != null && c.recirc == 1) {
                 c.controls.toggle("Engine off: fresh air", Car.H_RECIRC, false, true);
                 lastRecirc = "Engine off: back to fresh air";
@@ -91,6 +102,7 @@ final class ClimateAuto {
         }
         SharedPreferences p = c.prefs;
         cool(c, p, now);
+        rememberOwn(c, p, now);
         int want = 0;
         if (on(p, K_TUNNEL)) want |= tunnel(c, now) | spot(c);
         if (on(p, K_DUST)) want |= dust(c, now);
@@ -113,7 +125,39 @@ final class ClimateAuto {
                 && (c.ac == null || c.ac == 1) && (c.hvacPower == null || c.hvacPower == 1);
     }
 
+    static int tenthsOf(double t) { return (int) Math.round(t * 2) * 5; }
+    static boolean coolLook(int tenths, int fan) { return tenths == COOL_TENTHS && fan == COOL_FAN; }
+
+    /** The driver's own settings, once the climate has settled after the start, outside a cool-down. */
+    private static void rememberOwn(Car c, SharedPreferences p, long now) {
+        if (coolAt > 0 || backCheckAt > 0 || now - onAt < OWN_SETTLE_MS) return;
+        if (Double.isNaN(c.tDriver) || Double.isNaN(c.fan) || c.fan < 1 || (c.hvacPower != null && c.hvacPower == 0)) return;
+        int t = tenthsOf(c.tDriver), f = (int) Math.round(c.fan);
+        if (t < Controls.TEMP_MIN || t > Controls.TEMP_MAX || coolLook(t, f)) return;
+        if (p.getInt(K_OWN_T, -1) != t || p.getInt(K_OWN_F, -1) != f) p.edit().putInt(K_OWN_T, t).putInt(K_OWN_F, f).apply();
+    }
+
+    /** After a hand-back: if the car still shows the cool-down's fan, the presses didn't take; send them again (twice at most). */
+    private static void checkBack(Car c, long now) {
+        if (backCheckAt == 0 || now < backCheckAt) return;
+        if (Double.isNaN(c.fan) || Double.isNaN(c.tDriver)) { backCheckAt = now + 2000; c.climateNow(); return; }
+        int f = (int) Math.round(c.fan), t = tenthsOf(c.tDriver);
+        boolean fanLeft = f == COOL_FAN && coolWasFan >= 1 && coolWasFan != COOL_FAN;
+        boolean tempLeft = t == COOL_TENTHS && coolWasTenths >= Controls.TEMP_MIN && coolWasTenths <= Controls.TEMP_MAX && coolWasTenths != COOL_TENTHS;
+        if ((!fanLeft && !tempLeft) || backTries >= 2) {
+            if (fanLeft || tempLeft) { lastCool = "Cooled down, but the car didn't take your settings back: set them by hand"; L.w("climate auto: " + lastCool); }
+            backCheckAt = 0;
+            return;
+        }
+        backTries++;
+        L.i("climate auto: hand-back didn't take (fan " + f + ", " + t / 10.0 + " °C), sending again");
+        if (tempLeft) c.controls.temp("Arrive cool: back to " + coolWasTenths / 10.0 + " °C", Car.H_T_DRIVER, coolWasTenths, true);
+        if (fanLeft) c.controls.fan("Arrive cool: fan back to " + coolWasFan, coolWasFan, true);
+        backCheckAt = now + BACK_CHECK_MS;
+    }
+
     private static void cool(Car c, SharedPreferences p, long now) {
+        checkBack(c, now);
         if (coolAt > 0) {
             boolean unread = Double.isNaN(c.tDriver) || Double.isNaN(c.fan);
             if (unread) c.climateNow();   // just restarted: read the climate now, not in 5 s
@@ -139,18 +183,38 @@ final class ClimateAuto {
         double out = c.outsideC, t = c.tDriver, f = c.fan;
         if (Double.isNaN(out) || Double.isNaN(t) || Double.isNaN(f)) { if (now - onAt > WAIT_MS) coolDone = true; return; }
         coolDone = true;
+        // What the driver had: the readings, unless they are the start-up zero or a cool-down left over from
+        // engine off; then the settings saved from the last drive (driver, 2026-12-21: the fan stayed at 6).
+        int nowT = tenthsOf(t), nowF = (int) Math.round(f);
+        int leftT = p.getInt(K_LEFT_T, -1), leftF = p.getInt(K_LEFT_F, -1);
+        p.edit().remove(K_LEFT_T).remove(K_LEFT_F).apply();
+        boolean leftover = coolLook(nowT, nowF);
+        int wasT = nowT, wasF = nowF;
+        if (leftover || nowF < 1 || nowT < Controls.TEMP_MIN || nowT > Controls.TEMP_MAX) {
+            int ownT = leftover && leftT > 0 ? leftT : p.getInt(K_OWN_T, -1), ownF = leftover && leftF > 0 ? leftF : p.getInt(K_OWN_F, -1);
+            if (ownT >= Controls.TEMP_MIN && ownT <= Controls.TEMP_MAX) wasT = ownT;
+            if (ownF >= 1 && ownF <= Controls.FAN_MAX) wasF = ownF;
+        }
         // The cabin estimated from the last park (time parked, the outside air then and now, the sun), or the
         // outside air alone before there's a park file.
         // ... it only adds reasons: hot outside still cools as before (2026-12-19)
         double est = Auto.startCabin;
         if (out < COOL_C && (Double.isNaN(est) || est < CABIN_HOT_C)) {
             if (!Double.isNaN(est)) { lastCool = "Not needed: " + Auto.startNote; L.i("climate auto: " + lastCool); }
+            if (leftover && (wasT != nowT || wasF != nowF)) {   // the last hand-back didn't take at engine off: do it now
+                coolWasTenths = wasT; coolWasFan = wasF;
+                if (wasT != nowT) c.controls.temp("Arrive cool: back to " + wasT / 10.0 + " °C", Car.H_T_DRIVER, wasT, true);
+                if (wasF != nowF) c.controls.fan("Arrive cool: fan back to " + wasF, wasF, true);
+                backCheckAt = now + BACK_CHECK_MS; backTries = 0;
+                lastCool = "Your settings back from the last cool-down";
+                L.i("climate auto: " + lastCool);
+            }
             return;
         }
         double hot = Double.isNaN(est) ? out + 4 : Math.max(est, out + 4);   // a closed car is a few degrees over the air at least
         coolMs = Math.max(COOL_MIN_MS, Math.min(COOL_MAX_MS, COOL_MIN_MS + Math.round((hot - CABIN_HOT_C) * 15000)));
-        coolWasTenths = (int) Math.round(t * 2) * 5;
-        coolWasFan = (int) Math.round(f);
+        coolWasTenths = wasT;
+        coolWasFan = wasF;
         if (c.hvacPower != null && c.hvacPower == 0) c.controls.toggle("Arrive cool: climate", Car.H_POWER, true, true);
         if (c.ac == null || c.ac == 0) c.controls.toggle("Arrive cool: A/C", Car.H_AC, true, true);
         c.controls.temp("Arrive cool: 16 °C", Car.H_T_DRIVER, COOL_TENTHS, true);
@@ -174,6 +238,7 @@ final class ClimateAuto {
         }
         if (fanOurs && coolWasFan >= 1 && coolWasFan <= Controls.FAN_MAX && coolWasFan != COOL_FAN)
             c.controls.fan("Arrive cool: fan back to " + coolWasFan, coolWasFan, true);
+        if (tempOurs || fanOurs) { backCheckAt = System.currentTimeMillis() + BACK_CHECK_MS; backTries = 0; }
         lastCool = "Cooled down, then your settings came back (" + why + ")" + (tempOurs && fanOurs ? "" : "; what you changed stayed");
         L.i("climate auto: " + lastCool);
     }
@@ -306,7 +371,7 @@ final class ClimateAuto {
 
     /** For tests. */
     static synchronized void reset() {
-        cycleOn = coolDone = shadeDone = coolSeen = false; coolAt = coolOffAt = 0; reasons = 0; ownRecirc = overridden = false;
+        cycleOn = coolDone = shadeDone = coolSeen = false; coolAt = coolOffAt = backCheckAt = 0; backTries = 0; reasons = 0; ownRecirc = overridden = false;
         lostAt = backAt = tunnelAt = smoothAt = 0; lastCool = lastRecirc = lastShade = "";
     }
 }
