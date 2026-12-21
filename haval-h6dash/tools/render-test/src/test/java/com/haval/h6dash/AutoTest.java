@@ -152,6 +152,19 @@ public class AutoTest {
         assertFalse(AptivCarSettingFunction.SENT.toString(), AptivCarSettingFunction.SENT.contains("setting " + Car.F_SHADE + "=" + Car.ROOF_CLOSE));
     }
 
+    /** Engine off with a window down, and the window readings drop out at the same moment: still closed (2026-12-21). */
+    @Test public void closesWhenReadingsDropAtEngineOff() throws Exception {
+        for (int i = 0; i < 4; i++) { AptivCarSettingFunction.VALUES.put(Car.F_WIN[i], 0); AptivCarSettingFunction.VALUES.put(Car.F_WIN_POS[i], Car.POS_UP); }
+        AptivCarSettingFunction.VALUES.put(Car.F_WIN_POS[0], Car.POS_DOWN);   // driver's window down
+        AptivCarSettingFunction.VALUES.put(Car.F_ROOF, Car.ROOF_CLOSE);
+        AptivCarSettingFunction.VALUES.put(Car.F_SHADE, Car.ROOF_CLOSE);
+        start(false, false, 5);
+        pump(7000);   // the cabin is read every 5 s
+        for (int i = 0; i < 4; i++) AptivCarSettingFunction.VALUES.remove(Car.F_WIN_POS[i]);
+        CarPropertyManager.put(Car.P_IGN, 0, 2);   // engine off
+        waitFor(() -> AptivCarSettingFunction.SENT.contains("setting " + Car.F_WIN[0] + "=" + Car.WIN_CLOSE), 15000);
+    }
+
     /** The fill-up popup with H6 Dash's own number pad: keys go into the field, litres follow (2026-12-21). */
     @Test public void refuelPadDialog() throws Exception {
         MainActivity a = start(false, false, 5);

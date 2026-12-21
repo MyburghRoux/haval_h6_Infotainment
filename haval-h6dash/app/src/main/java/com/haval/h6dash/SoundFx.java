@@ -66,6 +66,19 @@ final class SoundFx {
         saveBands(p, b, -1);
     }
 
+    /**
+     * The curve as sent: the same shape, lowered so the highest band sits at 0 dB (driver, 2026-12-21: "when
+     * it's on, audio volume fluctuates"). Boosts drove the output mix past full scale and the head unit's
+     * effect pulled the level back and forth; cutting instead never clips. Turn the volume up a notch.
+     */
+    static int[] headroom(int[] b) {
+        int max = 0;
+        for (int v : b) max = Math.max(max, v);
+        int[] out = new int[b.length];
+        for (int i = 0; i < b.length; i++) out[i] = clampMb(b[i] - max);
+        return out;
+    }
+
     /** Put the saved settings on the output (from the screen, the background service, and after each change). */
     static synchronized void apply(SharedPreferences p) {
         try {
@@ -77,10 +90,18 @@ final class SoundFx {
                     for (short i = 0; i < bandCount; i++) hz[i] = eq.getCenterFreq(i) / 1000;
                     centreHz = hz;
                     L.i("sound: equaliser on, " + bandCount + " bands");
+                    // Another app taking the output-mix equaliser and handing it back: put ours on again.
+                    final SharedPreferences pp = p;
+                    eq.setControlStatusListener(new android.media.audiofx.AudioEffect.OnControlStatusChangeListener() {
+                        public void onControlStatusChange(android.media.audiofx.AudioEffect e, boolean control) {
+                            L.i("sound: equaliser control " + (control ? "back" : "taken by another app"));
+                            if (control) apply(pp);
+                        }
+                    });
                 }
                 short[] range = eq.getBandLevelRange();
-                int[] b = bands(p);
-                for (short i = 0; i < bandCount; i++) eq.setBandLevel(i, (short) Math.max(range[0], Math.min(range[1], b[i])));
+                int[] lv = headroom(bands(p));
+                for (short i = 0; i < bandCount; i++) eq.setBandLevel(i, (short) Math.max(range[0], Math.min(range[1], lv[i])));
                 eq.setEnabled(true);
             } else if (eq != null) {
                 eq.setEnabled(false); eq.release(); eq = null;

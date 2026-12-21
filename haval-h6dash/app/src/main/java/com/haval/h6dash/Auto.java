@@ -40,16 +40,42 @@ final class Auto {
     private static Integer leaveLockWas;
     static void leaveCancel() { if (leaveAt > 0) { leaveAt = 0; L.i("auto: leave close cancelled"); } }
 
+    /** Some window, the sunroof or the sunshade can't be read right now. */
+    static boolean anyUnread(Car c) {
+        if (c.winFitted) for (Integer p : c.winPos) if (p == null) return true;
+        return (c.shadeFitted && c.shade == null) || (c.roofFitted && c.roof == null);
+    }
+
     static boolean anyOpen(Car c) {
         if (c.winFitted) for (Integer p : c.winPos) if (p != null && p != Car.POS_UP) return true;
         if (c.shadeFitted && c.shade != null && !"Closed".equals(Car.roofText(c.shade, true))) return true;
         return c.roofFitted && c.roof != null && !"Closed".equals(Car.roofText(c.roof, false));
     }
 
+    /**
+     * Whether anything reads open, or null when nothing can be read. At engine off the body readings can drop
+     * out (driver, 2026-12-21: switched off with a window open, no countdown): unread counted as closed, so
+     * nothing was closed. The last reading from while the engine ran stands in for them.
+     */
+    static Boolean openNow(Car c) {
+        boolean any = false, read = false;
+        if (c.winFitted) for (Integer p : c.winPos) if (p != null) { read = true; if (p != Car.POS_UP) any = true; }
+        if (c.shadeFitted && c.shade != null) { read = true; if (!"Closed".equals(Car.roofText(c.shade, true))) any = true; }
+        if (c.roofFitted && c.roof != null) { read = true; if (!"Closed".equals(Car.roofText(c.roof, false))) any = true; }
+        return read ? any : null;
+    }
+    private static boolean openWhileOn;
+
     private static void leaveStep(Car c, long now) {
         Integer lk = c.doorsLocked;
-        if (running(c)) { leaveAt = 0; leaveWasRunning = true; leaveLockWas = lk; return; }
-        boolean on = leaveOn(c.prefs), open = anyOpen(c);
+        if (running(c)) {
+            leaveAt = 0; leaveWasRunning = true; leaveLockWas = lk;
+            Boolean o = openNow(c);
+            if (o != null) openWhileOn = o;
+            return;
+        }
+        Boolean o = openNow(c);
+        boolean on = leaveOn(c.prefs), open = o != null ? o || (openWhileOn && anyUnread(c)) : openWhileOn;
         if (leaveWasRunning && knownOff(c)) {
             leaveWasRunning = false;
             ParkState.save(c, now, true);   // where and how the car was left, for the next start
@@ -61,10 +87,10 @@ final class Auto {
         // already locked from driving don't count (driver, 2026-12-20: off and straight on again, never left
         // the seat, and Arrive cool ran because the doors were still locked from the drive).
         boolean lockedNow = lk != null && lk == 1 && leaveLockWas != null && leaveLockWas == 0;
-        if (on && open && lockedNow) { leaveAt = 0; c.controls.autoCloseAll("Car locked: close all"); }
+        if (on && open && lockedNow) { leaveAt = 0; c.controls.autoCloseAll("Car locked: close all"); openWhileOn = false; }
         if (lockedNow && !c.prefs.getBoolean(K_PARK_LOCKED, false)) { c.prefs.edit().putBoolean(K_PARK_LOCKED, true).apply(); L.i("auto: locked while parked"); }
         leaveLockWas = lk;
-        if (leaveAt > 0 && now >= leaveAt) { leaveAt = 0; if (open) c.controls.autoCloseAll("Engine off: close all"); }
+        if (leaveAt > 0 && now >= leaveAt) { leaveAt = 0; if (open) c.controls.autoCloseAll("Engine off: close all"); openWhileOn = false; }
     }
     static final double HOT_C = 30;
     static final long HOT_OPEN_MS = 60000;

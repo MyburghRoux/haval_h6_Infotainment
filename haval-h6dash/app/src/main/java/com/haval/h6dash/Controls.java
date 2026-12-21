@@ -511,8 +511,9 @@ final class Controls {
     void autoCloseAll(final String name) {
         final java.util.List<int[]> steps = new java.util.ArrayList<int[]>();
         if (car.winFitted) for (int i = 0; i < 4; i++) if (car.winPos[i] == null || car.winPos[i] != Car.POS_UP) steps.add(new int[]{Car.F_WIN[i], Car.WIN_CLOSE});
-        if (car.roofFitted && car.roof != null && !"Closed".equals(Car.roofText(car.roof, false))) steps.add(new int[]{Car.F_ROOF, Car.ROOF_CLOSE});
-        if (car.shadeFitted && car.shade != null && !"Closed".equals(Car.roofText(car.shade, true))) steps.add(new int[]{Car.F_SHADE, Car.ROOF_CLOSE});
+        // unread (the body readings can drop out at engine off) counts as open, like the windows: closing a closed one does nothing
+        if (car.roofFitted && (car.roof == null || !"Closed".equals(Car.roofText(car.roof, false)))) steps.add(new int[]{Car.F_ROOF, Car.ROOF_CLOSE});
+        if (car.shadeFitted && (car.shade == null || !"Closed".equals(Car.roofText(car.shade, true)))) steps.add(new int[]{Car.F_SHADE, Car.ROOF_CLOSE});
         if (steps.isEmpty()) return;
         for (int[] st : steps) if (!allowedSetting(st[0], st[1])) { refuse(name); return; }
         L.i("control: auto " + name);
