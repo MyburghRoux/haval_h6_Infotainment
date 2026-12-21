@@ -65,6 +65,60 @@ final class H6Dialog {
         } catch (Throwable ignore) {}
     }
 
+    /**
+     * H6 Dash's own number pad beside the fields (driver, 2026-12-21: "can't you use a built in H6 Dash
+     * keyboard instead of the car's?"). The car's keyboard never opens: the fields take the pad's keys,
+     * whichever one is tapped (the first to begin with). Returns the row to give setView().
+     */
+    static View withPad(Context ctx, View fields, final EditText... ins) {
+        float sc = ctx.getResources().getDisplayMetrics().widthPixels / Pal.W;
+        final Ui ui = new Ui(ctx, Math.max(0.5f, Math.min(2f, sc)));
+        for (EditText e : ins) {
+            e.setShowSoftInputOnFocus(false);
+            e.setSelectAllOnFocus(true);
+            e.setCursorVisible(true);
+        }
+        LinearLayout row = ui.row();
+        row.setGravity(Gravity.TOP);
+        row.addView(fields, new LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f));
+        row.addView(ui.gap(24, 1));
+        LinearLayout pad = ui.col();
+        String[] keys = {"1", "2", "3", "4", "5", "6", "7", "8", "9", ".", "0", "⌫"};
+        for (int r = 0; r < 4; r++) {
+            LinearLayout line = ui.row();
+            for (int k = 0; k < 3; k++) {
+                final String key = keys[r * 3 + k];
+                TextView b = ui.text(key, 30, Pal.TEXT, Draw.COND);
+                b.setGravity(Gravity.CENTER);
+                b.setBackground(ui.box(Pal.CARD2, Pal.EDGE, 14, 1));
+                b.setClickable(true);
+                b.setOnClickListener(new View.OnClickListener() { public void onClick(View v) {
+                    EditText e = ins[0];
+                    for (EditText x : ins) if (x.hasFocus()) e = x;
+                    android.text.Editable t = e.getText();
+                    int a = Math.max(0, Math.min(e.getSelectionStart(), e.getSelectionEnd()));
+                    int z = Math.max(0, Math.max(e.getSelectionStart(), e.getSelectionEnd()));
+                    if (key.equals("⌫")) {
+                        if (z > a) t.delete(a, z);
+                        else if (a > 0) t.delete(a - 1, a);
+                    } else {
+                        if (key.equals(".") && t.toString().contains(".") && !t.subSequence(a, z).toString().contains(".")) return;
+                        t.replace(a, z, key);
+                    }
+                }});
+                LinearLayout.LayoutParams lp = new LinearLayout.LayoutParams(ui.px(84), ui.px(62));
+                if (k > 0) lp.leftMargin = ui.px(10);
+                line.addView(b, lp);
+            }
+            LinearLayout.LayoutParams lp = new LinearLayout.LayoutParams(ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.WRAP_CONTENT);
+            if (r > 0) lp.topMargin = ui.px(10);
+            pad.addView(line, lp);
+        }
+        row.addView(pad);
+        if (ins.length > 0) ins[0].requestFocus();
+        return row;
+    }
+
     static final class Builder {
         private final Context ctx;
         private final Ui ui;

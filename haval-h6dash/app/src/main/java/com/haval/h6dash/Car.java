@@ -732,9 +732,17 @@ final class Car {
         // a few seconds of GPS speed settle it (learnSpeedUnit) and the answer is kept.
         speedKmh = sane(Math.abs(sp) * speedScale(), 0, 300);
         double r = sane(b.num(P_RPM, 0), 0, 9000);
-        // ENGINE_RPM reads 0 on this H6 (ZA, 2026-12-16) even with the engine running: the dongle's is real.
-        double obdRpm = sane(obd.value(Elm.PID_RPM), 0, 9000);
-        if (!Double.isNaN(obdRpm) && (Double.isNaN(r) || r == 0)) r = obdRpm;
+        // ENGINE_RPM reads 0 on this H6 (ZA, 2026-12-16) even with the engine running. The dongle's is real and
+        // quick; without it, the vendor's engine speed (0x21701811, LE16 = rpm x 8; matched the dongle within
+        // ~15 rpm on the 2026-12-17 and 12-19 drives) updates about once a second.
+        if (Double.isNaN(r) || r == 0) {
+            double obdRpm = sane(obd.value(Elm.PID_RPM), 0, 9000);
+            if (!Double.isNaN(obdRpm)) r = obdRpm;
+            else if (!demo) {
+                double v = engineSpeed(bytes(P_V_ENGINE_SPEED));
+                if (!Double.isNaN(v)) r = v;
+            }
+        }
         rpm = r;
     }
 
@@ -1041,6 +1049,13 @@ final class Car {
     // 4000 at full throttle (r 0.69 with acceleration): how hard the rear axle is being clutched in.
     static final int P_V_ABS1 = 561002690, P_V_ABS2 = 561002691, P_V_DCT5 = 561002703, P_V_HALDEX1 = 561002701;
     static final int P_V_STEER = 0x2170389a;
+    /** The engine's speed as the car sends it: LE16, rpm x 8 (decoded 2026-12-21 against the dongle). */
+    static final int P_V_ENGINE_SPEED = 0x21701811;
+    static double engineSpeed(byte[] e) {
+        if (e == null || e.length < 2) return Double.NaN;
+        int raw = (e[0] & 0xff) | ((e[1] & 0xff) << 8);
+        return raw == 0xffff ? Double.NaN : sane(raw / 8.0, 0, 8000);
+    }
     // Decoded 2026-12-18 from the 2026-12-17 drive recordings (recon DECODED.md, "Raw CAN frames").
     static final int P_V_ECM1 = 0x217038c5, P_V_ECM2 = 0x217038c6, P_V_ECM4 = 0x217038c8, P_V_EPB1 = 0x217038cb;
     /** Torque fields: 0x8000 is 0 Nm. The scale is an estimate: the most seen (~21000) taken as the 2.0T's 385 Nm. */
@@ -1090,7 +1105,7 @@ final class Car {
         tcStep(now);
     }
 
-    /** Power from torque and revs, ≈ kW (needs the rpm: the dongle; this car's own rpm reads 0). */
+    /** Power from torque and revs, ≈ kW (the rpm from the dongle, else the car's engine speed signal). */
     double powerKw() { return Double.isNaN(torqueNm) || Double.isNaN(rpm) || rpm < 300 ? Double.NaN : torqueNm * rpm / 9549; }
 
     // ---------------------------------------------------------------- brake heat (2026-12-18)

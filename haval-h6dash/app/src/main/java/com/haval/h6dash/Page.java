@@ -21,6 +21,8 @@ abstract class Page {
     /** A button in the header, top right, for this tab (null: none), whether it is lit, and its tap. */
     /** True while the page shows something that moves on its own (DashView keeps redrawing). */
     boolean animating() { return false; }
+    /** The part of the page the map shows through (page units), or null. */
+    android.graphics.RectF mapHole() { return null; }
     String headerButton() { return null; }
     boolean headerLit() { return false; }
     void headerTap() {}

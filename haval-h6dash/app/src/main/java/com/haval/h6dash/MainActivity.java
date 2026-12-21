@@ -100,7 +100,7 @@ public class MainActivity extends Activity implements DashView.Host {
         pages.add(new RoadPage(this, car));            // 15: pothole memory, hard-brake / jolt snapshots
         pages.add(new ServicePage(this, car));         // 16: service countdown, tyres, puncture watch
         pages.add(new AutoClimatePage(car));           // 17: arrive cool, recirculate in tunnels / on dust, sunshade
-        pages.add(new HomePage(car, new HomePage.Go() { public void to(int p) { onTab(p); } }));   // 18: Home, day-to-day at a glance
+        pages.add(new HomePage(car, new HomePage.Go() { public void to(int p) { if (p == HomePage.TO_CARPLAY_MAPS) launcher.openCarPlay(3); else onTab(p); } }));   // 18: Home, day-to-day at a glance
         pages.add(new SoundPage(car));                 // 19: equaliser and loudness
         SoundFx.apply(car.prefs);
 
@@ -114,6 +114,8 @@ public class MainActivity extends Activity implements DashView.Host {
         });
         trail.cam = trailCam;
         root.addView(dash, new FrameLayout.LayoutParams(FrameLayout.LayoutParams.MATCH_PARENT, FrameLayout.LayoutParams.MATCH_PARENT));
+        // the offline map, under the dashboard: Home's Map card is see-through where it shows (2026-12-21)
+        try { MapHost.CURRENT[0] = MapHost.create(this, root); } catch (Throwable t) { L.w("map: " + t); }
         host = new FrameLayout(this);
         root.addView(host, new FrameLayout.LayoutParams(0, 0));
         startCard = new StartCard(this, car);   // on top of every tab for a few seconds after the engine starts
@@ -186,12 +188,14 @@ public class MainActivity extends Activity implements DashView.Host {
         super.onStart(); AutoService.screenUp = true; car.start(); AutoService.kick(this);
         if (car.music == null) car.music = new NowPlaying(this, new Runnable() { public void run() { if (dash != null) dash.invalidate(); } });
         if (!car.demo) car.music.start();
+        if (MapHost.CURRENT[0] != null) MapHost.CURRENT[0].start();
     }
     // Leaving the screen mid-drive (maps, CarPlay): the background service takes over the logbook, track
     // and puncture watch for the rest of the drive. Before, they stopped until the screen came back.
     @Override protected void onStop() {
         super.onStop(); car.stop(); AutoService.screenUp = false; AutoService.kick(this);
         if (car.music != null) car.music.stop();
+        if (MapHost.CURRENT[0] != null) MapHost.CURRENT[0].stop();
     }
 
     private PopupGuard popupGuard;
@@ -201,6 +205,7 @@ public class MainActivity extends Activity implements DashView.Host {
         ui.removeCallbacksAndMessages(null);
         if (trailCam != null) trailCam.close("app closed");
         car.release();
+        if (MapHost.CURRENT[0] != null) { MapHost.CURRENT[0].destroy(); MapHost.CURRENT[0] = null; }
         super.onDestroy();
     }
 
@@ -210,6 +215,7 @@ public class MainActivity extends Activity implements DashView.Host {
         if (!car.demo) popupGuard().engage();
         immersive();
         car.startSensors();
+        if (MapHost.CURRENT[0] != null) MapHost.CURRENT[0].resume();
         if (current >= 0) pages.get(current).onShow();
     }
 
@@ -219,6 +225,7 @@ public class MainActivity extends Activity implements DashView.Host {
         resumed = false;
         popupGuard().release();
         car.stopSensors();
+        if (MapHost.CURRENT[0] != null) MapHost.CURRENT[0].pause();
         if (current >= 0) pages.get(current).onHide();   // closes any camera preview
     }
 
@@ -323,7 +330,7 @@ public class MainActivity extends Activity implements DashView.Host {
             in.setHint("e.g. 26.35");
             final android.app.Dialog dlg = new H6Dialog.Builder(this)
                     .setTitle("Fuel price per litre (R)")
-                    .setView(in)
+                    .setView(H6Dialog.withPad(this, in, in))
                     .setPositiveButton("Save", new android.content.DialogInterface.OnClickListener() {
                         public void onClick(android.content.DialogInterface di, int which) {
                             try {
@@ -334,7 +341,7 @@ public class MainActivity extends Activity implements DashView.Host {
                     })
                     .setNegativeButton("Cancel", null)
                     .create();
-            dlg.getWindow().setSoftInputMode(WindowManager.LayoutParams.SOFT_INPUT_STATE_ALWAYS_VISIBLE);
+            dlg.getWindow().setSoftInputMode(WindowManager.LayoutParams.SOFT_INPUT_STATE_ALWAYS_HIDDEN);
             dlg.show();
             H6Dialog.popIn(dlg);
             in.requestFocus();
@@ -342,69 +349,139 @@ public class MainActivity extends Activity implements DashView.Host {
     }
 
     /**
-     * A fill-up from the pump slip: litres and price per litre. r null: add one the car missed (now).
-     * Also asked by itself after the car sees a fill-up, once parked.
+     * A fill-up from the pump (driver, 2026-12-21): the rand amount and the price per litre; the litres are
+     * worked out from them. r null: add one now. r the gauge's guess (not in the log): add it at its time.
+     * r already in the log: correct it, or delete it.
      */
     void askRefuel(final Logbook.Refuel r) {
         if (isFinishing()) return;
         if (car.moving()) { parkedOnly(); return; }
         try {
             final Logbook book = Logbook.get(this);
+            final boolean inLog;
+            synchronized (book) { inLog = r != null && book.refuels.contains(r); }
             android.widget.LinearLayout box = new android.widget.LinearLayout(this);
             box.setOrientation(android.widget.LinearLayout.VERTICAL);
-            final android.widget.EditText litres = new android.widget.EditText(this), price = new android.widget.EditText(this);
-            for (android.widget.EditText e : new android.widget.EditText[]{litres, price}) {
+            final android.widget.EditText rand = new android.widget.EditText(this), price = new android.widget.EditText(this);
+            for (android.widget.EditText e : new android.widget.EditText[]{rand, price}) {
                 e.setInputType(android.text.InputType.TYPE_CLASS_NUMBER | android.text.InputType.TYPE_NUMBER_FLAG_DECIMAL);
                 e.setSingleLine(true);
             }
-            litres.setHint("litres, e.g. 41.37");
-            price.setHint("price per litre, e.g. 26.35");
-            if (r != null) litres.setText(String.format(java.util.Locale.US, "%.2f", r.litres));
+            rand.setHint("amount paid, R (e.g. 300)");
+            price.setHint("price per litre, R (e.g. 25.85)");
             double p = r != null && r.price > 0 ? r.price : book.price();
+            if (inLog && r.price > 0 && r.litres > 0) rand.setText(String.format(java.util.Locale.US, "%.2f", r.litres * r.price));
             if (p > 0) price.setText(String.format(java.util.Locale.US, "%.2f", p));
-            box.addView(litres);
-            android.view.View gap = new android.view.View(this);
-            box.addView(gap, new android.widget.LinearLayout.LayoutParams(1, Math.round(14 * getResources().getDisplayMetrics().density)));
+            final android.widget.TextView litresOut = new android.widget.TextView(this);
+            litresOut.setTextColor(Pal.SILVER);
+            litresOut.setTypeface(Draw.MED);
+            litresOut.setTextSize(android.util.TypedValue.COMPLEX_UNIT_PX, 22 * getResources().getDisplayMetrics().density);
+            final Runnable showLitres = new Runnable() { public void run() {
+                double a = num(rand), pr = num(price);
+                litresOut.setText(a > 0 && pr > 0 ? String.format(java.util.Locale.US, "= %.2f litres", a / pr) : "");
+            }};
+            android.text.TextWatcher tw = new android.text.TextWatcher() {
+                public void beforeTextChanged(CharSequence x, int a, int b, int c) {}
+                public void onTextChanged(CharSequence x, int a, int b, int c) {}
+                public void afterTextChanged(android.text.Editable e) { showLitres.run(); }
+            };
+            rand.addTextChangedListener(tw); price.addTextChangedListener(tw);
+            showLitres.run();
+            int gapPx = Math.round(14 * getResources().getDisplayMetrics().density);
+            rand.setHint("amount paid, R");
+            price.setHint("price per litre, R");
+            box.addView(fieldLabel("Amount paid (R)"));
+            box.addView(rand);
+            box.addView(new android.view.View(this), new android.widget.LinearLayout.LayoutParams(1, gapPx));
+            box.addView(fieldLabel("Price per litre (R)"));
             box.addView(price);
+            box.addView(new android.view.View(this), new android.widget.LinearLayout.LayoutParams(1, gapPx));
+            box.addView(litresOut);
             String when = r == null ? "" : " (" + new java.text.SimpleDateFormat("EEE d MMM, HH:mm", java.util.Locale.US).format(new java.util.Date(r.at)) + ")";
-            final android.app.Dialog dlg = new H6Dialog.Builder(this)
-                    .setTitle(r == null ? "Add a fill-up" : "Fill-up" + when)
-                    .setMessage(r == null ? "Litres and price from the pump slip." : String.format(java.util.Locale.US, "The car saw about %.0f L go in. Correct it from the pump slip:", r.litres))
-                    .setView(box)
+            H6Dialog.Builder bld = new H6Dialog.Builder(this)
+                    .setTitle((inLog ? "Fill-up" : "How much fuel?") + when)
+                    .setView(H6Dialog.withPad(this, box, rand, price))
                     .setPositiveButton("Save", new android.content.DialogInterface.OnClickListener() {
                         public void onClick(android.content.DialogInterface di, int which) {
-                            double l = num(litres), pr = num(price);
-                            if (pr > 0 && pr < 1000) { pr = Math.round(pr * 100) / 100.0; book.setPrice(pr); }
-                            if (r != null) book.editRefuel(r, l > 0 && l < 200 ? l : 0, pr > 0 && pr < 1000 ? pr : 0);
-                            else if (l > 0 && l < 200) book.addRefuel(System.currentTimeMillis(), l, pr > 0 && pr < 1000 ? pr : book.price());
+                            double a = num(rand), pr = num(price);
+                            if (!(pr > 0 && pr < 1000)) pr = book.price();
+                            else { pr = Math.round(pr * 100) / 100.0; book.setPrice(pr); }
+                            double l = a > 0 && pr > 0 ? a / pr : 0;
+                            if (l <= 0 || l >= 200) return;
+                            if (inLog) book.editRefuel(r, l, pr);
+                            else book.addRefuel(r == null ? System.currentTimeMillis() : r.at, l, pr);
+                            if (r != null && book.seen == r) book.seen = null;
                             dash.invalidate();
                         }
-                    })
-                    .setNegativeButton("Cancel", null)
-                    .create();
-            dlg.getWindow().setSoftInputMode(WindowManager.LayoutParams.SOFT_INPUT_STATE_ALWAYS_VISIBLE);
+                    });
+            if (inLog) bld.setNegativeButton("Delete", new android.content.DialogInterface.OnClickListener() {
+                public void onClick(android.content.DialogInterface di, int which) { askDeleteRefuel(r); }
+            });
+            else bld.setNegativeButton("Cancel", null);
+            final android.app.Dialog dlg = bld.create();
+            dlg.getWindow().setSoftInputMode(WindowManager.LayoutParams.SOFT_INPUT_STATE_ALWAYS_HIDDEN);
             dlg.show();
             H6Dialog.popIn(dlg);
-            litres.requestFocus();
+            rand.requestFocus();
         } catch (Throwable t) { L.w("ui: refuel dialog: " + t); }
+    }
+
+    private android.widget.TextView fieldLabel(String t) {
+        android.widget.TextView v = new android.widget.TextView(this);
+        v.setText(t);
+        v.setTextColor(Pal.SILVER);
+        v.setTypeface(Draw.MED);
+        v.setTextSize(android.util.TypedValue.COMPLEX_UNIT_PX, 17 * getResources().getDisplayMetrics().density);
+        v.setPadding(0, 0, 0, Math.round(6 * getResources().getDisplayMetrics().density));
+        return v;
+    }
+
+    private void askDeleteRefuel(final Logbook.Refuel r) {
+        try {
+            new H6Dialog.Builder(this)
+                    .setTitle(String.format(java.util.Locale.US, "Delete the %.1f L fill-up?", r.litres))
+                    .setPositiveButton("Delete", new android.content.DialogInterface.OnClickListener() {
+                        public void onClick(android.content.DialogInterface di, int which) { Logbook.get(MainActivity.this).deleteRefuel(r); dash.invalidate(); }
+                    })
+                    .setNegativeButton("Keep", null)
+                    .show();
+        } catch (Throwable t) { L.w("ui: delete refuel dialog: " + t); }
+    }
+
+    /** The flashing Trips button was pressed: did they put in fuel? Yes: how much. */
+    private void askDidRefuel(final Logbook.Refuel r) {
+        if (car.moving()) { parkedOnly(); return; }
+        try {
+            new H6Dialog.Builder(this)
+                    .setTitle("Did you just put in fuel?")
+                    .setPositiveButton("Yes", new android.content.DialogInterface.OnClickListener() {
+                        public void onClick(android.content.DialogInterface di, int which) { askRefuel(r); }
+                    })
+                    .setNegativeButton("No", new android.content.DialogInterface.OnClickListener() {
+                        public void onClick(android.content.DialogInterface di, int which) {
+                            Logbook b = Logbook.get(MainActivity.this);
+                            if (b.seen == r) b.seen = null;
+                        }
+                    })
+                    .show();
+        } catch (Throwable t) { L.w("ui: did refuel dialog: " + t); }
     }
 
     private static double num(android.widget.EditText e) {
         try { return Double.parseDouble(e.getText().toString().trim().replace(',', '.')); } catch (NumberFormatException x) { return 0; }
     }
 
-    /** After the car sees a fill-up: ask for the pump slip once, when parked and nothing else is up. */
+    /** After the gauge sees a fill-up: flash Trips once it has settled, parked (never added by itself). */
     private void checkNewRefuel() {
         if (car.demo || car.moving() || isFinishing() || !resumed) return;
         Logbook book = Logbook.get(this);
-        Logbook.Refuel last;
-        synchronized (book) { last = book.refuels.isEmpty() ? null : book.refuels.get(book.refuels.size() - 1); }
+        Logbook.Refuel last = book.seen;
         if (last == null) return;
-        long seen = car.prefs.getLong("refuel.asked", 0);
-        if (last.at <= seen) return;
+        long asked = car.prefs.getLong("refuel.asked", 0);
+        if (last.at <= asked) return;
         if (System.currentTimeMillis() - last.grewAt < 90000) return;   // the gauge is still climbing: ask once it's settled
         car.prefs.edit().putLong("refuel.asked", last.at).apply();
-        if (System.currentTimeMillis() - last.at > 30 * 60000L) return;   // an old one: don't pop up about it
+        if (System.currentTimeMillis() - last.at > 30 * 60000L) return;   // an old one: don't ask about it
         // No popup by itself (driver, 2026-12-19): the Trips button flashes; pressing it opens Fuel and asks there.
         pendingRefuel = last;
         dash.flashSection = DashView.sectionIndex("Trips");
@@ -552,7 +629,7 @@ public class MainActivity extends Activity implements DashView.Host {
             dash.flashSection = -1;
             int fuel = Car.TAB_FUEL;
             if (fuel != current) select(fuel);
-            askRefuel(r);
+            askDidRefuel(r);
             return;
         }
         if (i == current) return;

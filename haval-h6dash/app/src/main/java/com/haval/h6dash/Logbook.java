@@ -104,6 +104,12 @@ final class Logbook {
     /** Once a second or so from a car's poll loop. */
     /** The fill-up of the current stop, while the gauge is still settling. */
     private Refuel standRefuel;
+    /**
+     * A fill-up the gauge saw, not in the log yet (driver, 2026-12-21: "don't auto add, rather flash the trips
+     * tab and ask"; the gauge said 18.9 L for a R300, 12 L fill). It goes in only when the driver says yes and
+     * gives the rand amount and price from the pump. Not saved: a restart forgets it.
+     */
+    volatile Refuel seen;
 
     synchronized void step(Car c, long now) {
         if (c.demo || now - lastStep < 900) return;
@@ -167,14 +173,13 @@ final class Logbook {
                 Refuel r = standRefuel != null && now - standRefuel.grewAt < 15 * 60000L ? standRefuel : null;
                 if (r == null) {
                     r = new Refuel(); r.at = now; r.price = price();
-                    refuels.add(r);
                     standRefuel = r;
+                    seen = r;
                 }
                 r.litres += fuel - standFuelL;
                 r.grewAt = now;
-                L.i(String.format(Locale.US, "logbook: refuel %.1f L", r.litres));
+                L.i(String.format(Locale.US, "logbook: gauge saw about %.1f L go in (asking the driver)", r.litres));
                 standFuelL = fuel;
-                save();
             }
             lastFuelL = fuel;
         }
@@ -204,6 +209,11 @@ final class Logbook {
         if (litres > 0) r.litres = litres;
         if (price > 0) r.price = price;
         save();
+    }
+
+    /** Take a fill-up out of the log (one the driver says is wrong). */
+    synchronized void deleteRefuel(Refuel r) {
+        if (refuels.remove(r)) save();
     }
 
     /** Add a fill-up by hand (the car didn't see it, e.g. the screen was off). */

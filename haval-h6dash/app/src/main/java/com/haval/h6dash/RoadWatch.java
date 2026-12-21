@@ -103,6 +103,10 @@ final class RoadWatch {
     volatile String alert;          // header banner text, or null
     volatile boolean alertTapSwitches;   // the banner is the loose-surface advice: a tap picks OFFROAD
     volatile double aheadM = Double.NaN;
+    /** The pothole being warned about (the map draws it red), or null. */
+    volatile Pothole ahead;
+    /** Goes up each time the saved potholes change, so the map knows to redraw them. */
+    volatile int changes;
     final List<Pothole> potholes = new ArrayList<Pothole>();
     final List<Event> events = new ArrayList<Event>();
 
@@ -219,6 +223,7 @@ final class RoadWatch {
     }
 
     private void updateAlert(Car c, long now, boolean fix) {
+        ahead = null;
         if (carAlert(c, now)) return;
         // pothole ahead, in the direction of travel and on this side of the road
         Pothole best = null; double bestD = Double.NaN;
@@ -255,6 +260,7 @@ final class RoadWatch {
             } else if (now - warnedAt > WARNED_MAX_MS) warned = null;
         }
         aheadM = bestD;
+        ahead = best;
         if (best != null) {
             if (best != warned) { warned = best; warnedAt = now; warnedNear = false; warnedPeak = 0; if (soundOn()) beep(); }
             alert = "Pothole ahead · " + (Math.round(bestD / 10) * 10) + " m" + (best.hits > 1 ? " (hit " + best.hits + " times)" : "");
@@ -310,6 +316,7 @@ final class RoadWatch {
     private File file(String name) { return new File(ctx.getFilesDir(), name); }
 
     private void savePotholes() {
+        changes++;
         StringBuilder b = new StringBuilder();
         synchronized (potholes) { for (Pothole q : potholes) b.append(q.line()).append('\n'); }
         try (Writer w = new OutputStreamWriter(new FileOutputStream(file("potholes.txt")), "UTF-8")) { w.write(b.toString()); }

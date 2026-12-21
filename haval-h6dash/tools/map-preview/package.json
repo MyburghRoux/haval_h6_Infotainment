@@ -1,0 +1,20 @@
+{
+  "name": "map-preview",
+  "version": "1.0.0",
+  "description": "",
+  "main": "index.js",
+  "scripts": {
+    "test": "echo \"Error: no test specified\" && exit 1"
+  },
+  "keywords": [],
+  "author": "",
+  "license": "ISC",
+  "type": "commonjs",
+  "dependencies": {
+    "maplibre-gl": "^6.23.0",
+    "pmtiles": "^4.5.0"
+  },
+  "devDependencies": {
+    "fontnik": "^0.7.7"
+  }
+}

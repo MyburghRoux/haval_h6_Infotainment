@@ -13,6 +13,8 @@ import android.graphics.RectF;
  */
 final class HomePage extends Page {
     interface Go { void to(int page); }
+    /** Not a tab: CarPlay's navigation screen. */
+    static final int TO_CARPLAY_MAPS = -3;
     static final int TO_DRIVE = 0, TO_TRIP = 1, TO_CLIMATE = 3, TO_FUEL = 13, TO_SOUND = 19;
     /** The quick climate buttons, in the Climate page's names and actions. */
     // the driver's pick (2026-12-20): air to the head and to head and feet in place of the defrosts
@@ -40,8 +42,18 @@ final class HomePage extends Page {
     HomePage(Car car, Go go) { super("Home"); this.car = car; this.go = go; }
 
     @Override void draw(Canvas c, Draw d, Car car) {
-        speed(c, d, 32, 80, 560, 250);
-        fuel(c, d, 32, 350, 560, 262);
+        // only what's drawn this time can be tapped
+        for (RectF r : new RectF[]{speedR, fuelR, openR, climR, musicR, tripR, prevBtn, playBtn, nextBtn, closeAllBtn, tempZone, fanZone}) r.setEmpty();
+        for (RectF r : acBtn) r.setEmpty();
+        holeOn = false;
+        boolean m = mapOn();
+        if (m && mapFull) { map(c, d, 32, 80, 1856, 532); return; }   // the expand button: the map fills the page
+        // the map takes the left column, with the speed on it (driver, 2026-12-21); off: Speed and Fuel
+        if (m) map(c, d, 32, 80, 560, 532);
+        else {
+            speed(c, d, 32, 80, 560, 250);
+            fuel(c, d, 32, 350, 560, 262);
+        }
         openings(c, d, 612, 80, 640, 250);
         drive(c, d, 612, 350, 640, 262);   // this drive where the climate summary was (driver, 2026-12-20)
         music(c, d, 1272, 80, 616, 250);
@@ -56,6 +68,7 @@ final class HomePage extends Page {
             else closeArmed = now;
             return true;
         }
+        if (mapTap(x, y)) return true;
         if (slide(x, y)) return true;
         for (int i = 0; i < acBtn.length; i++) {
             if (!acBtn[i].contains(x, y)) continue;
@@ -80,11 +93,29 @@ final class HomePage extends Page {
 
     // ------------------------------------------------------------------ sliders
     @Override boolean dragStart(float x, float y) {
+        // a finger on the map (not on its buttons) pans it; Re-centre follows the car again
+        if (holeOn && hole.contains(x, y) && !zinB.contains(x, y) && !zoutB.contains(x, y) && !upB.contains(x, y)
+                && !fullB.contains(x, y) && !recB.contains(x, y) && !navBtn.contains(x, y) && MapHost.CURRENT[0] != null) {
+            mapDrag = true; follow = false; dragX = x; dragY = y;
+            return true;
+        }
         dragging = !car.controls.enabled() ? -1 : tempZone.contains(x, y) ? 0 : fanZone.contains(x, y) ? 1 : -1;
         return dragging >= 0;
     }
-    @Override void dragMove(float x, float y) { if (dragging >= 0 && !Float.isNaN(x)) set(dragging, x); }
-    @Override void dragEnd(float x, float y) { if (dragging >= 0 && !Float.isNaN(x)) set(dragging, x); dragging = -1; }
+    @Override void dragMove(float x, float y) {
+        if (mapDrag) { panMap(x, y); return; }
+        if (dragging >= 0 && !Float.isNaN(x)) set(dragging, x); }
+    @Override void dragEnd(float x, float y) {
+        if (mapDrag) { panMap(x, y); mapDrag = false; return; }
+        if (dragging >= 0 && !Float.isNaN(x)) set(dragging, x); dragging = -1; }
+
+    private void panMap(float x, float y) {
+        MapHost mh = MapHost.CURRENT[0];
+        if (mh == null || Float.isNaN(x) || hole.height() <= 0) return;
+        float s = mh.heightPx() / hole.height();
+        mh.panBy((x - dragX) * s, (y - dragY) * s);
+        dragX = x; dragY = y;
+    }
 
     /** A tap on a slider's band sets it there. */
     private boolean slide(float x, float y) {
@@ -104,7 +135,7 @@ final class HomePage extends Page {
         }
     }
 
-    @Override boolean animating() { return panning || closeArmed > 0 && System.currentTimeMillis() - closeArmed <= 5000; }
+    @Override boolean animating() { return panning || holeOn || closeArmed > 0 && System.currentTimeMillis() - closeArmed <= 5000; }
 
     // ------------------------------------------------------------------ cards
     private void speed(Canvas c, Draw d, float x, float y, float w, float h) {
@@ -165,6 +196,297 @@ final class HomePage extends Page {
         TrailPage.flatButton(c, d, x + 24, y + h - 74, w - 48, 62, armed ? "Tap again to close all" : "Close all", armed, closeAllBtn);
     }
 
+
+    // ------------------------------------------------------------------ map (driver, 2026-12-21)
+    /**
+     * The offline map: the map and where you are (directions stay with CarPlay). Header button Map: on, it
+     * takes the left column (the speed shows on it); off, Speed and Fuel are back. The expand button on the
+     * map fills the page with it. Zoom only with + and −, in set distances (top to bottom of the map).
+     */
+    static final String K_MAP_ON = "map.on", K_ZSTEP = "map.zstep", K_UP = "map.up";
+    static final int[] STEPS = {200, 500, 1000, 2000, 5000, 10000, 20000, 50000};
+    private static final android.graphics.Paint CLEAR = new android.graphics.Paint(android.graphics.Paint.ANTI_ALIAS_FLAG);
+    static { CLEAR.setXfermode(new android.graphics.PorterDuffXfermode(android.graphics.PorterDuff.Mode.CLEAR)); }
+    private final android.graphics.Path mp = new android.graphics.Path();
+    private final android.graphics.Paint mpaint = new android.graphics.Paint(android.graphics.Paint.ANTI_ALIAS_FLAG);
+    /** The map's see-through part (page units) while it shows, for DashView to put the map there. */
+    private final RectF hole = new RectF();
+    private boolean holeOn, mapFull, follow = true, camDirty = true, mapDrag;
+    private final RectF zinB = new RectF(), zoutB = new RectF(), upB = new RectF(), fullB = new RectF(), recB = new RectF();
+    /** The Directions button: CarPlay's navigation screen (CarPlay does turn-by-turn). */
+    private final RectF navBtn = new RectF();
+    private long lastFixAt, roadAt;
+    private double lastHead;
+    private String road;
+    private float dragX, dragY;
+    /** The drive so far, lon / lat pairs, a point every 15 m or so. */
+    private final double[] trail = new double[2 * 800];
+    private int trailN;
+    /**
+     * The line's tip follows the car arrow (driver, 2026-12-21: "draws a red line where I've driven in sections,
+     * pops up and draws in front of the car"). The camera glides to each fix over a second, so the line ends
+     * where the camera is in that glide, not at the newest fix, and grows a little every frame.
+     */
+    private double glideFromLat = Double.NaN, glideFromLon, glideToLat, glideToLon;
+    private long glideAt, trailSentAt;
+    private int glideMs;
+    private boolean trailDirty, lastIsFix;
+    private double[] trailOut = new double[0];
+
+    boolean mapOn() { return car.prefs.getBoolean(K_MAP_ON, true); }
+    private boolean headingUp() { return car.prefs.getBoolean(K_UP, false); }
+    private int zstep() { return Math.max(0, Math.min(STEPS.length - 1, car.prefs.getInt(K_ZSTEP, 2))); }
+    static String stepName(int m) { return m < 1000 ? m + " m" : (m / 1000) + " km"; }
+
+    @Override String headerButton() { return "Map"; }
+    @Override boolean headerLit() { return mapOn(); }
+    @Override void headerTap() { car.prefs.edit().putBoolean(K_MAP_ON, !mapOn()).apply(); mapFull = false; camDirty = true; }
+    @Override android.graphics.RectF mapHole() { return holeOn ? hole : null; }
+
+    /** The zoom at which the map's height covers the set distance (512 px tiles, as MapLibre). */
+    private double zoomFor(double lat, int heightPx) {
+        return Math.log(40075016.686 * Math.cos(Math.toRadians(lat)) * Math.max(100, heightPx) / (512.0 * STEPS[zstep()])) / Math.log(2);
+    }
+
+    private void map(Canvas c, Draw d, float x, float y, float w, float h) {
+        MapHost mh = MapHost.CURRENT[0];
+        d.card(c, x, y, w, h, "MAP", car.gpsFix ? "© OPENSTREETMAP" : "NO GPS FIX · © OPENSTREETMAP", 0);
+        float mx = x + 16, my = y + 58, mw = w - 32, mH = h - 74;
+        hole.set(mx, my, mx + mw, my + mH);
+        holeOn = mh != null;
+        zinB.setEmpty(); zoutB.setEmpty(); upB.setEmpty(); fullB.setEmpty(); recB.setEmpty(); navBtn.setEmpty();
+        if (mh == null || !mh.ready()) {
+            d.rect(c, mx, my, mw, mH, 14, Pal.CARD2);
+            String why = mh == null ? "The map isn't in this build" : mh.problem();
+            d.textFit(c, mx + mw / 2, my + mH / 2, why, 22, mw - 48, Pal.DIM, Draw.MED, Draw.C);
+            if (mh != null && why.startsWith("No map"))
+                d.textFit(c, mx + mw / 2, my + mH / 2 + 34, "Copy western-cape.pmtiles to Android/data/com.haval.h6dash/files/maps", 17, mw - 48, Pal.FAINT, Draw.MED, Draw.C);
+            return;
+        }
+        // see-through: the map, drawn underneath, shows here
+        c.drawRoundRect(hole, 14, 14, CLEAR);
+        int hPx = mh.heightPx();
+        float s = hPx / mH;   // screen pixels per page unit
+        boolean up = headingUp();
+
+        // where we are: the GPS fix, else the last place the car stood, else the middle of Cape Town
+        double lat = car.lat, lon = car.lon;
+        boolean fix = car.gpsFix && !Double.isNaN(lat);
+        if (!fix) {
+            lat = car.prefs.contains("loc.lat") ? car.prefs.getFloat("loc.lat", 0) : -33.9249;
+            lon = car.prefs.contains("loc.lon") ? car.prefs.getFloat("loc.lon", 0) : 18.4241;
+        }
+        if (!Double.isNaN(car.headingDeg)) lastHead = car.headingDeg;
+        float pad = up ? hPx * 0.32f : 0;
+        if (follow && (camDirty || (fix && car.fixAt != lastFixAt))) {
+            // glide to each new fix over a second: the next one comes about then, so it moves evenly
+            int ms = camDirty ? 0 : 1000;
+            double[] tip = glideTip(System.currentTimeMillis());
+            glideFromLat = tip == null || ms == 0 ? lat : tip[0]; glideFromLon = tip == null || ms == 0 ? lon : tip[1];
+            glideToLat = lat; glideToLon = lon; glideAt = System.currentTimeMillis(); glideMs = ms;
+            mh.follow(lat, lon, up ? lastHead : 0, zoomFor(lat, hPx), pad, ms);
+            lastFixAt = car.fixAt; camDirty = false;
+        }
+        if (fix) addTrail(lat, lon);
+        sendTrail(mh, fix && follow);
+        RoadWatch rw = RoadWatch.get(car.context());
+        sendPotholes(mh, rw);
+
+        // the car: at the camera's focus while following, else wherever it is on the map
+        float cx, cy;
+        if (follow) { cx = mx + mw / 2; cy = my + (pad + (hPx - pad) / 2) / s; }
+        else {
+            float[] v = mh.toView(lat, lon);
+            if (v == null) { cx = cy = -1; } else { cx = mx + v[0] / s; cy = my + v[1] / s; }
+        }
+        if (cx >= mx && cx <= mx + mw && cy >= my && cy <= my + mH) {
+            c.save();
+            c.clipRect(hole);
+            carArrow(c, d, cx, cy, (float) (lastHead - mh.bearing()), fix);
+            c.restore();
+            long now = System.currentTimeMillis();
+            if (now - roadAt > 2000) { roadAt = now; road = mh.roadAt((cx - mx) * s, (cy - my) * s); }
+        }
+
+        // left: zoom in, the set distance, zoom out, north / heading up, full map
+        float bx = mx + 12 + 32;
+        mapBtn(c, d, bx, my + 12 + 32, zinB);
+        plus(c, d, bx, my + 44, true);
+        d.text(c, bx, my + 104, stepName(STEPS[zstep()]), 20, Pal.TEXT, Draw.COND, Draw.C);
+        mapBtn(c, d, bx, my + 114 + 32, zoutB);
+        plus(c, d, bx, my + 146, false);
+        mapBtn(c, d, bx, my + 200 + 32, upB);
+        if (up) arrowUp(c, d, bx, my + 232); else d.text(c, bx, my + 241, "N", 26, Pal.TEXT, Draw.BOLD, Draw.C);
+        if (mH >= 420) {
+            mapBtn(c, d, bx, my + 276 + 32, fullB);
+            expandIcon(c, d, bx, my + 308, mapFull);
+        }
+        // a pothole coming up (Road watch's warning): how far, between the buttons and the speed
+        RoadWatch.Pothole ah = rw.ahead;
+        double ahM = rw.aheadM;
+        float warnX1 = mx + 88;
+        double sp = car.speedOrGps();
+        String st = Double.isNaN(sp) ? Draw.DASH : Draw.f0(sp);
+        float nw = d.width(st, 64, Draw.COND), uw = d.width("km/h", 18, Draw.MED), bw = Math.max(120, nw + uw + 44);
+        float sx = mx + mw - 12 - bw;
+        d.rect(c, sx, my + 12, bw, 84, 14, Pal.CARD);
+        d.rectS(c, sx, my + 12, bw, 84, 14, 0, Pal.EDGE, 1);
+        d.snap = true;
+        d.text(c, sx + (bw - nw - uw - 6) / 2, my + 78, st, 64, Pal.TEXT, Draw.COND, Draw.L);
+        d.snap = false;
+        d.text(c, sx + (bw + nw - uw + 6) / 2, my + 78, "km/h", 18, Pal.SILVER, Draw.MED, Draw.L);
+        if (!follow) TrailPage.flatButton(c, d, mx + mw - 12 - 180, my + 108, 180, 60, "Re-centre", false, recB);
+        if (ah != null && !Double.isNaN(ahM)) potholeChip(c, d, warnX1, my + 12, sx - 12 - warnX1, ah, ahM);
+        // bottom: the road and heading, and directions through CarPlay
+        float barY = my + mH - 84, cw = Math.min(260, mw * 0.45f);
+        d.rect(c, mx + 12, barY, mw - 24, 72, 14, Pal.CARD);
+        d.rectS(c, mx + 12, barY, mw - 24, 72, 14, 0, Pal.EDGE, 1);
+        String where = road == null ? (fix ? "Off road" : "Waiting for GPS") : road.isEmpty() ? "Unnamed road" : road;
+        String head = Double.isNaN(lastHead) || !fix ? "" : "  ·  " + compass(lastHead);
+        d.textFit(c, mx + 32, barY + 45, where + head, 24, mw - 24 - cw - 52, Pal.TEXT, Draw.MED, Draw.L);
+        TrailPage.flatButton(c, d, mx + mw - 18 - cw, barY + 6, cw, 60, "Directions: CarPlay", true, navBtn);
+    }
+
+    /** Road watch's potholes to the map, when they or the one ahead change (and every 10 s, for a new map style). */
+    private int holesSent = -1; private RoadWatch.Pothole aheadSent; private long holesAt;
+    private void sendPotholes(MapHost mh, RoadWatch rw) {
+        RoadWatch.Pothole ah = rw.ahead;
+        long now = System.currentTimeMillis();
+        if (rw.changes == holesSent && ah == aheadSent && now - holesAt < 10000) return;
+        holesSent = rw.changes; aheadSent = ah; holesAt = now;
+        double[] pts; int[] hits; int n = 0, ahead = -1;
+        synchronized (rw.potholes) {
+            pts = new double[rw.potholes.size() * 2]; hits = new int[rw.potholes.size()];
+            for (RoadWatch.Pothole q : rw.potholes) {
+                if (q == ah) ahead = n;
+                pts[n * 2] = q.lon; pts[n * 2 + 1] = q.lat; hits[n] = Math.max(1, q.hits); n++;
+            }
+        }
+        mh.potholes(pts, hits, n, ahead);
+    }
+
+    /** "⚠ 120 m  Pothole / hit 3 times", in the danger red, on the map. */
+    private void potholeChip(Canvas c, Draw d, float x, float y, float maxW, RoadWatch.Pothole q, double m) {
+        String n = String.valueOf(Math.round(m / 10) * 10);
+        String sub = q.hits > 1 ? "hit " + q.hits + " times" : "ahead";
+        float nw = d.width(n, 44, Draw.COND), uw = d.width("m", 18, Draw.MED);
+        float tw = Math.max(d.width("Pothole", 18, Draw.MED), d.width(sub, 15, Draw.MED));
+        float w = Math.min(maxW, 16 + 40 + 12 + nw + 4 + uw + 12 + tw + 20);
+        if (w < 140) return;
+        d.rect(c, x, y, w, 84, 14, Pal.CARD);
+        d.rectS(c, x, y, w, 84, 14, 0, Pal.RED, 2);
+        // warning triangle
+        android.graphics.Paint p = mpaint;
+        float tx = x + 16, ty = y + 22;
+        p.setStyle(android.graphics.Paint.Style.STROKE); p.setStrokeWidth(3.2f); p.setColor(Pal.RED);
+        p.setStrokeJoin(android.graphics.Paint.Join.ROUND); p.setStrokeCap(android.graphics.Paint.Cap.ROUND);
+        mp.reset(); mp.moveTo(tx + 20, ty + 4); mp.lineTo(tx + 37, ty + 34); mp.lineTo(tx + 3, ty + 34); mp.close();
+        c.drawPath(mp, p);
+        c.drawLine(tx + 20, ty + 15, tx + 20, ty + 24, p);
+        p.setStyle(android.graphics.Paint.Style.FILL); c.drawCircle(tx + 20, ty + 29, 2.1f, p);
+        float ax = tx + 40 + 12;
+        d.text(c, ax, y + 62, n, 44, Pal.RED, Draw.COND, Draw.L);
+        d.text(c, ax + nw + 4, y + 62, "m", 18, Pal.SILVER, Draw.MED, Draw.L);
+        float lx = ax + nw + 4 + uw + 12;
+        d.textFit(c, lx, y + 44, "Pothole", 18, x + w - 16 - lx, Pal.TEXT, Draw.MED, Draw.L);
+        d.textFit(c, lx, y + 64, sub, 15, x + w - 16 - lx, Pal.SILVER, Draw.MED, Draw.L);
+    }
+
+    private void addTrail(double lat, double lon) {
+        if (trailN > 0) {
+            double plon = trail[(trailN - 1) * 2], plat = trail[(trailN - 1) * 2 + 1];
+            if (plon == lon && plat == lat) return;
+            double dx = (lon - plon) * 111320 * Math.cos(Math.toRadians(lat)), dy = (lat - plat) * 110540;
+            if (dx * dx + dy * dy < 15 * 15) { lastIsFix = false; return; }
+        }
+        if (trailN == trail.length / 2) { System.arraycopy(trail, 2, trail, 0, trail.length - 2); trailN--; }
+        trail[trailN * 2] = lon; trail[trailN * 2 + 1] = lat; trailN++;
+        lastIsFix = true; trailDirty = true;
+    }
+
+    /** Where the camera is in its glide to the newest fix (null: no glide yet). Linear, as MapPane eases. */
+    private double[] glideTip(long now) {
+        if (Double.isNaN(glideFromLat)) return null;
+        double t = glideMs <= 0 ? 1 : Math.max(0, Math.min(1, (now - glideAt) / (double) glideMs));
+        return new double[]{glideFromLat + (glideToLat - glideFromLat) * t, glideFromLon + (glideToLon - glideFromLon) * t};
+    }
+
+    /** The driven line, its tip at the car arrow while following; about 10 times a second while it glides. */
+    private void sendTrail(MapHost mh, boolean tipAtCar) {
+        long now = System.currentTimeMillis();
+        boolean gliding = tipAtCar && glideMs > 0 && now - glideAt < glideMs + 100;
+        if (!trailDirty && !(gliding && now - trailSentAt >= 100)) return;
+        trailDirty = false; trailSentAt = now;
+        double[] tip = tipAtCar ? glideTip(now) : null;
+        if (tip == null) { mh.trail(trail, trailN); return; }
+        // the newest stored point is the fix the camera is still gliding to: the tip stands in for it
+        int keep = lastIsFix && trailN > 0 && trail[(trailN - 1) * 2] == glideToLon && trail[(trailN - 1) * 2 + 1] == glideToLat ? trailN - 1 : trailN;
+        if (trailOut.length < (keep + 1) * 2) trailOut = new double[trail.length + 2];
+        System.arraycopy(trail, 0, trailOut, 0, keep * 2);
+        trailOut[keep * 2] = tip[1]; trailOut[keep * 2 + 1] = tip[0];
+        mh.trail(trailOut, keep + 1);
+    }
+
+    /** A round map button, 64 px, with a 76 px target. */
+    private void mapBtn(Canvas c, Draw d, float cx, float cy, RectF out) {
+        d.circle(c, cx, cy, 32, Pal.CARD);
+        d.ring(c, cx, cy, 32, Pal.EDGE, 1);
+        out.set(cx - 38, cy - 38, cx + 38, cy + 38);
+    }
+    private void plus(Canvas c, Draw d, float cx, float cy, boolean vertical) {
+        d.line(c, cx - 11, cy, cx + 11, cy, Pal.TEXT, 3);
+        if (vertical) d.line(c, cx, cy - 11, cx, cy + 11, Pal.TEXT, 3);
+    }
+    private void arrowUp(Canvas c, Draw d, float cx, float cy) {
+        d.line(c, cx, cy - 13, cx, cy + 13, Pal.TEXT, 3);
+        d.line(c, cx - 9, cy - 4, cx, cy - 13, Pal.TEXT, 3);
+        d.line(c, cx + 9, cy - 4, cx, cy - 13, Pal.TEXT, 3);
+    }
+    /** Four corners pointing out (expand) or in (back to the card). */
+    private void expandIcon(Canvas c, Draw d, float cx, float cy, boolean in) {
+        float a = 11, b = 4;
+        for (int sx = -1; sx <= 1; sx += 2) for (int sy = -1; sy <= 1; sy += 2) {
+            float px = cx + sx * (in ? b : a), py = cy + sy * (in ? b : a), o = in ? 7 : -7;   // out from the corner, or in
+            d.line(c, px, py, px + sx * o, py, Pal.TEXT, 2.6f);
+            d.line(c, px, py, px, py + sy * o, Pal.TEXT, 2.6f);
+        }
+    }
+    /** Where you are: a soft ring and the arrow, turned to the heading on the map as it's drawn. */
+    private void carArrow(Canvas c, Draw d, float cx, float cy, float rot, boolean fix) {
+        int col = fix ? Pal.AMB : Pal.DIM;
+        android.graphics.Paint p = mpaint;
+        p.setStyle(android.graphics.Paint.Style.FILL);
+        p.setColor((col & 0x00ffffff) | 0x30000000); c.drawCircle(cx, cy, 30, p);
+        p.setColor(Pal.CARD); c.drawCircle(cx, cy, 18, p);
+        p.setStyle(android.graphics.Paint.Style.STROKE); p.setStrokeWidth(2); p.setColor(col); c.drawCircle(cx, cy, 18, p);
+        p.setStyle(android.graphics.Paint.Style.FILL);
+        c.save(); c.rotate(rot, cx, cy);
+        mp.reset(); mp.moveTo(cx, cy - 12); mp.lineTo(cx + 9, cy + 9); mp.lineTo(cx, cy + 4); mp.lineTo(cx - 9, cy + 9); mp.close();
+        c.drawPath(mp, p);
+        c.restore();
+    }
+
+    private boolean mapTap(float x, float y) {
+        if (!holeOn) return false;
+        MapHost mh = MapHost.CURRENT[0];
+        if (zinB.contains(x, y) || zoutB.contains(x, y)) {
+            int z = Math.max(0, Math.min(STEPS.length - 1, zstep() + (zinB.contains(x, y) ? -1 : 1)));
+            car.prefs.edit().putInt(K_ZSTEP, z).apply();
+            if (follow) camDirty = true;
+            else if (mh != null) mh.zoomTo(zoomFor(car.lat, mh.heightPx()));
+            return true;
+        }
+        if (upB.contains(x, y)) { car.prefs.edit().putBoolean(K_UP, !headingUp()).apply(); follow = true; camDirty = true; return true; }
+        if (fullB.contains(x, y)) { mapFull = !mapFull; camDirty = true; return true; }
+        if (recB.contains(x, y)) { follow = true; camDirty = true; return true; }
+        if (navBtn.contains(x, y)) { go.to(TO_CARPLAY_MAPS); return true; }
+        return hole.contains(x, y);   // the rest of the map: nothing (a drag pans it)
+    }
+
+    private static String compass(double deg) {
+        String[] n = {"N", "NE", "E", "SE", "S", "SW", "W", "NW"};
+        return n[(int) Math.round(((deg % 360) + 360) % 360 / 45) % 8];
+    }
 
     private void drive(Canvas c, Draw d, float x, float y, float w, float h) {
         d.card(c, x, y, w, h, "THIS DRIVE", null, 0);

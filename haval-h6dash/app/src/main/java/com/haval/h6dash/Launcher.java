@@ -44,16 +44,18 @@ final class Launcher {
      * 1 is CarPlay's home screen (0 unknown, 2 phone, 3 navigation, 4 media, 5 now playing). If the service
      * can't be reached, the media app's CarPlay page as before.
      */
-    void openCarPlay() {
+    void openCarPlay() { openCarPlay(1); }
+    /** screen: 1 CarPlay's home, 3 its navigation (maps). */
+    void openCarPlay(final int screen) {
         Intent i = new Intent("com.aptiv.carplay.action.CarPlayProjectionService").setPackage("com.aptiv.carplay");
         android.content.ServiceConnection conn = new android.content.ServiceConnection() {
             @Override public void onServiceConnected(ComponentName n, android.os.IBinder b) {
                 android.os.Parcel d = android.os.Parcel.obtain();
                 try {
                     d.writeInterfaceToken("com.aptiv.carplay.ICarPlayService");
-                    d.writeInt(1);   // HOME
+                    d.writeInt(screen);   // 1 HOME, 3 NAVIGATION
                     b.transact(14, d, null, android.os.IBinder.FLAG_ONEWAY);
-                    L.i("launch: CarPlay home requested");
+                    L.i("launch: CarPlay screen " + screen + " requested");
                 } catch (Throwable t) {
                     L.w("launch: CarPlay request " + t);
                     if (!startMedia("START_CARPLAY")) toast("CarPlay isn't available right now");

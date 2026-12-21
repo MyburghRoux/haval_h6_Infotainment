@@ -47,13 +47,13 @@ value, and the report says whether state words are in use.
 | Screen value | Source | Confidence |
 |---|---|---|
 | Speed | `PERF_VEHICLE_SPEED` 291504647. On this H6 it carries the raw CAN count, 0.05625 km/h a step (on a 2026-12-15 drive the car said 409 while GPS said 22.7 km/h). Taken that way until 8 seconds of driving above 12 km/h with GPS shows it is plain km/h or m/s instead; the answer is kept. Falls back to GPS speed | high, measured on the car; unit checks itself |
-| RPM | `ENGINE_RPM` 291504901 | high, present |
+| RPM | `ENGINE_RPM` 291504901 reads 0 on this H6. The dongle's rpm (PID 0C) when it's connected; else the vendor engine speed 0x21701811, LE16 = rpm × 8, about once a second (matched the dongle within ~15 rpm on the 2026-12-17 and 12-19 drives) | high, measured on the car |
 | Gear | The vendor's gear call (0 P, 1 R, 2 N, 3 D, 4 M), which the stock GWM launcher uses, when the firmware has it; else `GEAR_SELECTION` 289408000. `CURRENT_GEAR` 289408001 adds the number in manual | high, present. Reverse also hands the screen to the car's own camera |
 | Fuel % | `FUEL_LEVEL` 291504903 ÷ `INFO_FUEL_CAPACITY` 291504388 | medium: capacity may be absent, then shown as raw |
 | Range | the cluster's own fuel range, Aptiv fn 1800 in km (what GWM's home screen reads, so it matches the dash); else `RANGE_REMAINING` 291504904: metres once any reading passes 2500 (or is too big for the fuel left), otherwise km | medium, not confirmed in recon |
 | Odometer | `PERF_ODOMETER` 291504644 | high, present |
 | Outside temp (top bar, Climate) | `ENV_OUTSIDE_TEMPERATURE` 291505923; else the cluster's fn 1809 (raw x 0.5 - 40, as GWM's home screen reads it) | high, present |
-| Engine oil temp | `ENGINE_OIL_TEMP` 291504900 | high, present |
+| Engine oil temp | The dongle (GWM mode 22). `ENGINE_OIL_TEMP` 291504900 read a fixed 101 in every 2026-12-16 dump, engine off and on, against the ECU's 93 °C oil (the coolant was 100 to 101 then): not trusted until a cold start shows it moving | low |
 | Coolant | `ENGINE_COOLANT_TEMP` 291504897 if it ever answers, else a slot you assign | low: absent on this unit |
 | Intake, gearbox, boost, battery volts | slots you assign on All data | needs one session with the engine running |
 | Power split | Aptiv fn 193 / 194, read as torque levels from 0 to 100 per axle (the other open H6 app reads them as percent); the big numbers are each axle's share of the two. Anything outside 0 to 100 shows a dash | this H6 doesn't report it: 0 even while driving (checked 2026-12-17), so the Drive page shows which axle is engaged instead |

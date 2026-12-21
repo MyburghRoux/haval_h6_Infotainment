@@ -57,9 +57,13 @@ final class Auto {
             boolean parked = Double.isNaN(c.speedKmh) || c.speedKmh < 3;
             if (on && open && parked) { leaveAt = now + LEAVE_MS; L.i("auto: engine off with windows open, closing in 3 s"); }
         }
-        if (on && open && lk != null && lk == 1 && (leaveLockWas == null || leaveLockWas != 1)) { leaveAt = 0; c.controls.autoCloseAll("Car locked: close all"); }
+        // Locked from outside: the doors going from unlocked to locked with the engine off. Doors that were
+        // already locked from driving don't count (driver, 2026-12-20: off and straight on again, never left
+        // the seat, and Arrive cool ran because the doors were still locked from the drive).
+        boolean lockedNow = lk != null && lk == 1 && leaveLockWas != null && leaveLockWas == 0;
+        if (on && open && lockedNow) { leaveAt = 0; c.controls.autoCloseAll("Car locked: close all"); }
+        if (lockedNow && !c.prefs.getBoolean(K_PARK_LOCKED, false)) { c.prefs.edit().putBoolean(K_PARK_LOCKED, true).apply(); L.i("auto: locked while parked"); }
         leaveLockWas = lk;
-        if (lk != null && lk == 1 && !c.prefs.getBoolean(K_PARK_LOCKED, false)) c.prefs.edit().putBoolean(K_PARK_LOCKED, true).apply();
         if (leaveAt > 0 && now >= leaveAt) { leaveAt = 0; if (open) c.controls.autoCloseAll("Engine off: close all"); }
     }
     static final double HOT_C = 30;
@@ -68,6 +72,14 @@ final class Auto {
     static boolean hotOn(SharedPreferences p) { return p.getBoolean(K_HOT, true); }
     private static boolean hotDone;
     private static long hotOpenedAt;
+    /**
+     * The sunshade goes back too (driver, 2026-12-21: "if sunshade was closed, close it again after the auto
+     * climate when getting in"): tilting the sunroof opens the sunshade with it. If the shade was closed before
+     * the tilt, it is closed again once the sunroof reads closed (given up after 30 s). Kept across restarts.
+     */
+    static final String K_HOT_SHADE = "auto.hotShade";
+    static final long SHADE_BACK_MS = 30000;
+    private static long shadeBackFrom;
     static final String K_HEAT = "auto.heat", K_HEAT_BELOW = "auto.heat.below", K_HEAT_SEAT = "auto.heat.seat";
     static final int HEAT_BELOW_DEF = 10, HEAT_SEAT_DEF = 2, BELOW_MIN = -10, BELOW_MAX = 25;
     /** How long after the start to wait for the drive mode / outside temperature before giving up on this drive. */
@@ -143,6 +155,8 @@ final class Auto {
         SharedPreferences p = c.prefs;
         // a sunroof tilt from before a restart still gets closed
         if (hotOpenedAt == 0 && p.contains(K_HOT_OPEN)) { hotOpenedAt = Math.max(1, p.getLong(K_HOT_OPEN, now)); L.i("auto: sunroof tilt from before a restart, closing it on time"); }
+        if (shadeBackFrom == 0 && hotOpenedAt == 0 && p.getBoolean(K_HOT_SHADE, false)) shadeBackFrom = now;   // the sunroof closed before a restart
+        shadeBack(c, p, now);
         leaveStep(c, now);
         if (!running(c)) {
             if (hotOpenedAt > 0 && knownOff(c)) hotClose(c, "engine off");
@@ -192,7 +206,7 @@ final class Auto {
                 if (hotRoofSettled == null) { if (r.equals(hotRoofPrev)) hotRoofSettled = r; }
                 else if (!r.equals(hotRoofSettled)) {
                     hotOpenedAt = 0; hotRoofPrev = hotRoofSettled = null;
-                    p.edit().remove(K_HOT_OPEN).apply();
+                    p.edit().remove(K_HOT_OPEN).remove(K_HOT_SHADE).apply();
                     last = "Hot day: you moved the sunroof, left as you set it";
                     L.i("auto: " + last);
                     return;
@@ -219,9 +233,10 @@ final class Auto {
         }
         if (c.roof != Car.ROOF_CLOSE) { last = "Hot day: sunroof was already open"; return; }
         if (!c.controls.parked()) { last = "Hot day: already moving"; return; }
+        boolean shadeClosed = c.shadeFitted && c.shade != null && "Closed".equals(Car.roofText(c.shade, true));
         c.controls.auto("Hot day: sunroof tilted to let the heat out", Car.F_ROOF, Car.ROOF_TILT);
         hotOpenedAt = now;
-        p.edit().putLong(K_HOT_OPEN, now).apply();
+        p.edit().putLong(K_HOT_OPEN, now).putBoolean(K_HOT_SHADE, shadeClosed).apply();
         last = String.format(java.util.Locale.US, "Hot day (%.0f °C): sunroof tilted for a minute", out);
     }
 
@@ -230,7 +245,21 @@ final class Auto {
         c.prefs.edit().remove(K_HOT_OPEN).apply();
         c.controls.autoCloseRoof("Hot day: sunroof closed (" + why + ")");
         last = "Hot day: sunroof aired for a minute, closed";
+        if (c.prefs.getBoolean(K_HOT_SHADE, false)) shadeBackFrom = System.currentTimeMillis();
     }
+
+    /** After the hot-day tilt: the sunshade that was closed goes closed again once the sunroof is. */
+    private static void shadeBack(Car c, SharedPreferences p, long now) {
+        if (shadeBackFrom == 0) return;
+        Integer sh = c.shade, r = c.roof;
+        if (!c.shadeFitted || (sh != null && "Closed".equals(Car.roofText(sh, true)))) { shadeBackDone(p); return; }
+        if (now - shadeBackFrom > SHADE_BACK_MS) { shadeBackDone(p); last = "Hot day: sunroof closed; the sunshade stayed open (the sunroof didn't read closed)"; return; }
+        if (r == null || !"Closed".equals(Car.roofText(r, false)) || sh == null) return;   // wait for the sunroof
+        c.controls.autoCloseShade("Hot day: sunshade closed again");
+        shadeBackDone(p);
+        last = "Hot day: sunroof aired for a minute, closed; sunshade closed again";
+    }
+    private static void shadeBackDone(SharedPreferences p) { shadeBackFrom = 0; p.edit().remove(K_HOT_SHADE).apply(); }
 
     private static void mode(Car c, SharedPreferences p, long now) {
         if (modeDone) return;
@@ -285,5 +314,5 @@ final class Auto {
     static synchronized void release(Car c) { if (owner == c) owner = null; }
 
     static synchronized void reset() {
-        ClimateAuto.reset(); cycleOn = modeDone = heatDone = hotDone = false; hotOpenedAt = 0; hotRoofPrev = hotRoofSettled = null; onAt = modeHeldAt = modeSentAt = 0; modeTries = 0; last = ""; }
+        ClimateAuto.reset(); cycleOn = modeDone = heatDone = hotDone = false; hotOpenedAt = shadeBackFrom = 0; hotRoofPrev = hotRoofSettled = null; onAt = modeHeldAt = modeSentAt = 0; modeTries = 0; last = ""; }
 }

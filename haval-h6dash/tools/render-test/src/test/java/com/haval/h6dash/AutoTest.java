@@ -120,6 +120,74 @@ public class AutoTest {
         assertTrue(AptivCarSettingFunction.SENT.toString(), AptivCarSettingFunction.SENT.isEmpty());
     }
 
+    /** Hot start: the tilt opens a closed sunshade with it; once the sunroof is closed, the shade closes again (2026-12-21). */
+    @Test public void hotTiltClosesTheShadeAgain() throws Exception {
+        CarPropertyManager.put(Car.P_V_OUTSIDE, Car.A_V_OUTSIDE, 144);   // 32 °C
+        AptivCarSettingFunction.VALUES.put(Car.F_ROOF, Car.ROOF_CLOSE);
+        AptivCarSettingFunction.VALUES.put(Car.F_SHADE, Car.ROOF_CLOSE);
+        start(false, false, 5);
+        String tilt = "setting " + Car.F_ROOF + "=" + Car.ROOF_TILT, roofShut = "setting " + Car.F_ROOF + "=" + Car.ROOF_CLOSE,
+                shadeShut = "setting " + Car.F_SHADE + "=" + Car.ROOF_CLOSE;
+        waitFor(() -> AptivCarSettingFunction.SENT.contains(tilt), 20000);
+        AptivCarSettingFunction.VALUES.put(Car.F_SHADE, Car.ROOF_OPEN);   // the shade slides back with the tilt
+        pump(3000);
+        assertFalse("not while the sunroof is still tilted", AptivCarSettingFunction.SENT.contains(shadeShut));
+        CarPropertyManager.put(Car.P_SPEED, 0, 1000f);   // about 56 km/h: driving off closes the sunroof early
+        waitFor(() -> AptivCarSettingFunction.SENT.contains(roofShut), 15000);
+        waitFor(() -> AptivCarSettingFunction.SENT.contains(shadeShut), 15000);
+        assertTrue(AptivCarSettingFunction.SENT.toString(), AptivCarSettingFunction.SENT.indexOf(shadeShut) > AptivCarSettingFunction.SENT.indexOf(roofShut));
+        assertTrue(Auto.last, Auto.last.contains("sunshade closed again"));
+    }
+
+    /** A shade that was open before the tilt stays open. */
+    @Test public void hotTiltLeavesAnOpenShade() throws Exception {
+        CarPropertyManager.put(Car.P_V_OUTSIDE, Car.A_V_OUTSIDE, 144);
+        AptivCarSettingFunction.VALUES.put(Car.F_ROOF, Car.ROOF_CLOSE);
+        AptivCarSettingFunction.VALUES.put(Car.F_SHADE, Car.ROOF_OPEN);
+        start(false, false, 5);
+        waitFor(() -> AptivCarSettingFunction.SENT.contains("setting " + Car.F_ROOF + "=" + Car.ROOF_TILT), 20000);
+        CarPropertyManager.put(Car.P_SPEED, 0, 1000f);
+        waitFor(() -> AptivCarSettingFunction.SENT.contains("setting " + Car.F_ROOF + "=" + Car.ROOF_CLOSE), 15000);
+        pump(4000);
+        assertFalse(AptivCarSettingFunction.SENT.toString(), AptivCarSettingFunction.SENT.contains("setting " + Car.F_SHADE + "=" + Car.ROOF_CLOSE));
+    }
+
+    /** The fill-up popup with H6 Dash's own number pad: keys go into the field, litres follow (2026-12-21). */
+    @Test public void refuelPadDialog() throws Exception {
+        MainActivity a = start(false, false, 5);
+        pump(500);
+        a.askRefuel(null);
+        pump(500);
+        android.app.Dialog d = org.robolectric.shadows.ShadowDialog.getLatestDialog();
+        assertNotNull(d);
+        View root = d.getWindow().getDecorView();
+        java.util.List<android.widget.EditText> eds = new java.util.ArrayList<>();
+        java.util.Map<String, View> keys = new java.util.HashMap<>();
+        collect(root, eds, keys);
+        assertEquals(2, eds.size());
+        for (String k : new String[]{"3", "0", "0"}) keys.get(k).performClick();
+        eds.get(1).requestFocus();
+        eds.get(1).setText("");
+        for (String k : new String[]{"2", "5", ".", "8", "5"}) keys.get(k).performClick();
+        keys.get(".").performClick();   // a second dot is ignored
+        assertEquals("300", eds.get(0).getText().toString());
+        assertEquals("25.85", eds.get(1).getText().toString());
+        pump(200);
+        int w = 820, h = 720;
+        root.measure(View.MeasureSpec.makeMeasureSpec(w, View.MeasureSpec.EXACTLY), View.MeasureSpec.makeMeasureSpec(h, View.MeasureSpec.AT_MOST));
+        root.layout(0, 0, w, root.getMeasuredHeight());
+        Bitmap bm = Bitmap.createBitmap(w, Math.max(1, root.getMeasuredHeight()), Bitmap.Config.ARGB_8888);
+        root.draw(new Canvas(bm));
+        new File(OUT).mkdirs();
+        try (FileOutputStream fo = new FileOutputStream(new File(OUT, "dialog-refuel-pad.png"))) { bm.compress(Bitmap.CompressFormat.PNG, 100, fo); }
+    }
+
+    private static void collect(View v, java.util.List<android.widget.EditText> eds, java.util.Map<String, View> keys) {
+        if (v instanceof android.widget.EditText) eds.add((android.widget.EditText) v);
+        else if (v instanceof android.widget.TextView && v.isClickable()) keys.put(((android.widget.TextView) v).getText().toString(), v);
+        if (v instanceof android.view.ViewGroup) for (int i = 0; i < ((android.view.ViewGroup) v).getChildCount(); i++) collect(((android.view.ViewGroup) v).getChildAt(i), eds, keys);
+    }
+
     interface Cond { boolean ok() throws Exception; }
     private static void waitFor(Cond c, long ms) throws Exception {
         long end = System.currentTimeMillis() + ms;

@@ -105,6 +105,9 @@ final class ClimateAuto {
      * off means the driver changed it: Arrive cool stops there and hands nothing back.
      */
     private static boolean coolSeen;
+    /** When the readings first stopped matching the cool-down (0: they match). One odd reading isn't the driver. */
+    private static long coolOffAt;
+    static final long COOL_TAKEOVER_MS = 8000, COOL_BACK_WAIT_MS = 60000;
     private static boolean coolOurs(Car c) {
         return Math.abs(c.tDriver - COOL_TENTHS / 10.0) < 0.3 && Math.abs(c.fan - COOL_FAN) < 0.5
                 && (c.ac == null || c.ac == 1) && (c.hvacPower == null || c.hvacPower == 1);
@@ -112,16 +115,23 @@ final class ClimateAuto {
 
     private static void cool(Car c, SharedPreferences p, long now) {
         if (coolAt > 0) {
-            if (Double.isNaN(c.tDriver) || Double.isNaN(c.fan)) { /* can't tell yet */ }
-            else if (coolOurs(c)) coolSeen = true;
-            else if (coolSeen) {
-                coolAt = 0; coolSeen = false;
+            boolean unread = Double.isNaN(c.tDriver) || Double.isNaN(c.fan);
+            if (unread) c.climateNow();   // just restarted: read the climate now, not in 5 s
+            else if (coolOurs(c)) { coolSeen = true; coolOffAt = 0; }
+            else if (coolSeen && coolOffAt == 0) { coolOffAt = now; c.climateNow(); }   // check again before calling it the driver
+            else if (coolSeen && now - coolOffAt >= COOL_TAKEOVER_MS) {
+                coolAt = 0; coolSeen = false; coolOffAt = 0;
                 p.edit().remove(K_COOL_AT).remove(K_COOL_T).remove(K_COOL_F).remove(K_COOL_MS).apply();
                 lastCool = "You changed the climate: Arrive cool stopped, left as you set it";
                 L.i("climate auto: " + lastCool);
                 return;
             }
-            if (now - coolAt >= coolMs) coolBack(c, "after " + ParkState.span(coolMs));
+            if (now - coolAt >= coolMs) {
+                // Hand back only on real readings (driver, 2026-12-21: fan stayed at 6 after the app restarted
+                // mid cool-down; the hand-back ran before the climate was read and sent nothing).
+                if (unread && now - coolAt < coolMs + COOL_BACK_WAIT_MS) return;
+                coolBack(c, "after " + ParkState.span(coolMs));
+            }
             return;
         }
         if (coolDone) return;
@@ -153,7 +163,7 @@ final class ClimateAuto {
     }
 
     private static void coolBack(Car c, String why) {
-        coolAt = 0; coolSeen = false;
+        coolAt = 0; coolSeen = false; coolOffAt = 0;
         c.prefs.edit().remove(K_COOL_AT).remove(K_COOL_T).remove(K_COOL_F).remove(K_COOL_MS).apply();
         // Only what still reads as the cool-down goes back: a change by the driver stays.
         boolean tempOurs = Math.abs(c.tDriver - COOL_TENTHS / 10.0) < 0.3, fanOurs = Math.abs(c.fan - COOL_FAN) < 0.5;
@@ -296,7 +306,7 @@ final class ClimateAuto {
 
     /** For tests. */
     static synchronized void reset() {
-        cycleOn = coolDone = shadeDone = coolSeen = false; coolAt = 0; reasons = 0; ownRecirc = overridden = false;
+        cycleOn = coolDone = shadeDone = coolSeen = false; coolAt = coolOffAt = 0; reasons = 0; ownRecirc = overridden = false;
         lostAt = backAt = tunnelAt = smoothAt = 0; lastCool = lastRecirc = lastShade = "";
     }
 }

@@ -161,6 +161,20 @@ final class DashView extends View {
         host.onScale(s, ox, oy);
     }
 
+    /**
+     * The map (Home's Map card) sits under this view: put it where the page cleared its hole, or hide it
+     * (other tabs, while sliding, view pages). Only the real screen does this, not the camera's copy.
+     */
+    private void placeMap(Page p, float sl) {
+        MapHost mh = MapHost.CURRENT[0];
+        if (mh == null || cameraMode) return;
+        mh.night(Pal.night);
+        android.graphics.RectF h = sl >= 1 && !p.hasView() ? p.mapHole() : null;
+        if (h == null) { mh.place(0, 0, 0, 0); return; }
+        mh.place(Math.round(ox + h.left * Pal.PS * s), Math.round(oy + (Pal.PTY + h.top * Pal.PS) * s),
+                Math.round(ox + h.right * Pal.PS * s), Math.round(oy + (Pal.PTY + h.bottom * Pal.PS) * s));
+    }
+
     /** For Car's watchdog: when the screen last drew, and whether it is showing. */
     static volatile long drawnAt;
     static volatile boolean shown;
@@ -198,6 +212,7 @@ final class DashView extends View {
             if (layer >= 0) c.restoreToCount(layer);
             c.restore();
         }
+        placeMap(p, sl);
         header(c);
         if (!cameraMode) rail(c);
         ripple(c, now);

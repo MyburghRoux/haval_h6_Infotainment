@@ -21,3 +21,4 @@ recon/dump-*/
 
 # Signing keys (the public AOSP test platform key the head unit trusts): local only
 keys/
+mapdata/

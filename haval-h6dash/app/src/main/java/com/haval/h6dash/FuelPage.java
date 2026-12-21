@@ -13,7 +13,7 @@ import java.util.ArrayList;
 /**
  * "Fuel": range left (this tank's consumption, else the last few hundred km of drives), what a fill to
  * full would cost, and the fill-up log: each fill's litres, price and cost, with the distance and
- * consumption since the one before. Fill-ups are seen by the car (fuel up 3 L+ while standing); tap
+ * consumption since the one before. A rise of 3 L+ while standing flashes Trips and asks (never added by itself); tap
  * one to correct it from the pump slip, or add one the car missed.
  */
 final class FuelPage extends Page {
@@ -153,7 +153,7 @@ final class FuelPage extends Page {
         for (int i = 0; i < head.length; i++) d.text(c, x + 24 + (w - 48) * col[i], ty, head[i], 12, Pal.DIM, Draw.MED, Draw.L, 2f);
         for (int i = 0; i < ROWS; i++) { rowF[i] = null; rowR[i].setEmpty(); }
         if (fills.isEmpty()) {
-            d.textWrap(c, x + 24, ty + 50, w - 48, "No fill-ups yet. The car notices one when the fuel goes up 3 L or more while standing; the next fill-up shows here. Missed one? Add it below.", 18, Pal.SILVER, Draw.MED);
+            d.textWrap(c, x + 24, ty + 50, w - 48, "No fill-ups yet. When the fuel goes up while standing, Trips flashes and asks what you paid. Missed one? Add it below.", 18, Pal.SILVER, Draw.MED);
         }
         float rh = 48;
         for (int i = 0; i < ROWS && i < fills.size(); i++) {

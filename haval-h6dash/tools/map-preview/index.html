@@ -1,0 +1,370 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<title>H6 Dash map previewer</title>
+<link rel="stylesheet" href="/node_modules/maplibre-gl/dist/maplibre-gl.css">
+<script type="importmap">
+{ "imports": {
+  "maplibre-gl": "/node_modules/maplibre-gl/dist/maplibre-gl.mjs",
+  "pmtiles": "/node_modules/pmtiles/dist/esm/index.js",
+  "fflate": "/node_modules/fflate/esm/browser.js"
+} }
+</script>
+<style>
+  @font-face { font-family: Barlow; font-weight: 500; src: url(/fonts/Barlow-Medium.ttf); }
+  @font-face { font-family: Barlow; font-weight: 600; src: url(/fonts/Barlow-SemiBold.ttf); }
+  @font-face { font-family: BarlowCond; font-weight: 600; src: url(/fonts/BarlowCondensed-SemiBold.ttf); }
+  :root { --bg:#EFE6D4; --card:#FBF7EE; --card2:#EAE2D1; --edge:#DDD4C1; --text:#141416; --dim:#665F52;
+          --silver:#4E535A; --red:#B00E26; --fill:#F6DDE0; --tab:#141416; --tabtext:#FBF7EE; --tabdim:#B9B2A3; --hot:#C43D1C; }
+  body.night { --bg:#000; --card:#0A0A0B; --card2:#121214; --edge:#1A1A1D; --text:#D9D2C3; --dim:#80868C;
+          --silver:#9EA3A9; --red:#C81F33; --fill:#16080B; --tab:#000; --tabtext:#D9D2C3; --tabdim:#80868C; --hot:#E8502F; }
+  html, body { margin: 0; background: #2a2a2d; font-family: Barlow, sans-serif; color: #ddd; }
+  .tools { display: flex; flex-wrap: wrap; gap: 10px 18px; align-items: center; padding: 12px 18px; font: 500 14px Barlow; }
+  .tools label { display: flex; gap: 6px; align-items: center; }
+  .tools select, .tools button, .tools input { font: 500 14px Barlow; }
+  .tools button { padding: 5px 12px; border-radius: 8px; border: 1px solid #555; background: #3a3a3e; color: #eee; cursor: pointer; }
+  .tools button.on { background: #B00E26; border-color: #B00E26; }
+  .readout { font: 500 13px ui-monospace, Menlo, monospace; color: #aaa; padding: 0 18px 10px; }
+  /* the head unit's screen, 1920 x 720 design pixels, zoomed to fit the window */
+  .screen { width: 1920px; height: 720px; position: relative; background: var(--bg); overflow: hidden; margin: 0 18px; color: var(--text); }
+  .head { position: absolute; left: 32px; right: 32px; top: 0; height: 76px; display: flex; align-items: center; gap: 22px; font: 600 34px BarlowCond; }
+  .head .dim { color: var(--silver); }
+  .head .chip { font: 500 20px Barlow; border: 1.5px solid var(--red); background: var(--fill); border-radius: 30px; padding: 8px 20px; }
+  .head .right { margin-left: auto; display: flex; gap: 14px; align-items: center; }
+  .head .tog { font: 500 20px Barlow; border: 1.5px solid var(--edge); background: var(--card2); border-radius: 30px; padding: 8px 20px 8px 14px;
+               display: flex; gap: 10px; align-items: center; cursor: pointer; }
+  .head .tog .dot { width: 34px; height: 20px; border-radius: 10px; background: var(--edge); position: relative; }
+  .head .tog .dot::after { content: ''; position: absolute; left: 2px; top: 2px; width: 16px; height: 16px; border-radius: 8px; background: var(--card); transition: left .15s; }
+  .head .tog.on { border-color: var(--red); background: var(--fill); }
+  .head .tog.on .dot { background: var(--red); }
+  .head .tog.on .dot::after { left: 16px; }
+  .zlabel { position: absolute; left: 12px; width: 64px; text-align: center; font: 600 18px BarlowCond; color: var(--text);
+            text-shadow: 0 0 4px var(--card), 0 0 4px var(--card), 0 0 4px var(--card); }
+  .rail { position: absolute; left: 0; right: 0; top: 642px; height: 78px; background: var(--tab); border-top: 3px solid var(--red);
+          display: flex; align-items: center; justify-content: space-around; font: 500 22px Barlow; color: var(--tabdim); }
+  .rail .sel { color: var(--tabtext); }
+  .card { position: absolute; background: var(--card); border: 1px solid var(--edge); border-radius: 18px; box-sizing: border-box; }
+  .card .title { position: absolute; left: 24px; top: 28px; font: 500 17px Barlow; letter-spacing: .2em; color: var(--silver); }
+  .card .sub { position: absolute; right: 24px; top: 28px; font: 500 17px Barlow; letter-spacing: .12em; color: var(--silver); }
+  .card .big { position: absolute; left: 24px; top: 80px; font: 600 120px BarlowCond; line-height: 1; }
+  .card .unit { font: 500 22px Barlow; color: var(--silver); margin-left: 8px; }
+  .ghost { color: var(--dim); font: 500 20px Barlow; position: absolute; left: 24px; top: 90px; right: 24px; }
+  #mapBox { position: absolute; left: 16px; right: 16px; top: 58px; bottom: 16px; border-radius: 14px; overflow: hidden; }
+  #map { position: absolute; inset: 0; }
+  .mbtn { position: absolute; width: 64px; height: 64px; border-radius: 32px; background: var(--card); border: 1px solid var(--edge);
+          display: flex; align-items: center; justify-content: center; font: 600 26px Barlow; color: var(--text); cursor: pointer; box-shadow: 0 2px 8px rgba(0,0,0,.12); }
+  .bar { position: absolute; left: 12px; right: 12px; bottom: 12px; height: 72px; border-radius: 14px; background: var(--card);
+         display: flex; align-items: center; padding: 0 8px 0 20px; gap: 12px; box-shadow: 0 2px 8px rgba(0,0,0,.12); }
+  .bar .where { flex: 1; font: 500 24px Barlow; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+  .bar .where .dim { color: var(--silver); }
+  .pill { height: 60px; padding: 0 26px; border-radius: 30px; border: 1.5px solid var(--red); background: var(--fill);
+          font: 500 22px Barlow; color: var(--text); display: flex; align-items: center; cursor: pointer; white-space: nowrap; }
+  .maplibregl-ctrl-attrib { font: 500 12px Barlow !important; background: transparent !important; }
+  .maplibregl-ctrl-attrib a { color: var(--silver) !important; }
+  .car { width: 60px; height: 60px; }
+  .mspd { position: absolute; right: 12px; top: 12px; height: 84px; min-width: 120px; padding: 0 18px; box-sizing: border-box; border-radius: 14px;
+          background: var(--card); box-shadow: 0 2px 8px rgba(0,0,0,.12); display: flex; align-items: baseline; justify-content: center; gap: 6px; }
+  .mspd span:first-child { font: 600 64px BarlowCond; line-height: 84px; color: var(--text); }
+  .mspd .u { font: 500 18px Barlow; color: var(--silver); }
+  .pwarn { position: absolute; left: 88px; top: 12px; height: 84px; padding: 0 20px 0 16px; box-sizing: border-box; border-radius: 14px;
+           background: var(--card); box-shadow: 0 2px 8px rgba(0,0,0,.12); border: 2px solid var(--hot); display: none; align-items: center; gap: 12px; }
+  .pwarn .n { font: 600 44px BarlowCond; color: var(--hot); line-height: 1; }
+  .pwarn .n small { font: 500 18px Barlow; color: var(--silver); margin-left: 4px; }
+  .pwarn .t { font: 500 18px Barlow; color: var(--text); line-height: 1.15; }
+  .pwarn .t small { display: block; font: 500 15px Barlow; color: var(--silver); }
+  .head .banner { font: 500 22px Barlow; color: var(--hot); display: none; margin-left: 18px; }
+</style>
+</head>
+<body>
+<div class="tools">
+  <label>Drive <select id="route"></select></label>
+  <button id="play" class="on">Pause</button>
+  <label>Speed <select id="mult"><option>1</option><option selected>4</option><option>10</option><option>30</option></select>×</label>
+  <label>Along <input id="scrub" type="range" min="0" max="1000" value="0" style="width:220px"></label>
+  <button id="theme">Night</button>
+  <button id="layout">Full tab</button>
+  <button id="up">Heading up</button>
+  <button id="hz">GPS 1 Hz</button>
+  <button id="holes" class="on">Potholes</button>
+</div>
+<div class="readout" id="readout"></div>
+<div class="screen" id="screen">
+  <div class="head"><span id="clock">08:30</span><span class="dim">24°</span><span class="banner" id="banner"></span><span class="right"><span class="tog on" id="mapTog"><span class="dot"></span>Map</span><span class="chip">Normal</span></span></div>
+  <div class="card" id="speedCard" style="left:32px;top:80px;width:560px;height:250px">
+    <div class="title">SPEED</div><div class="big"><span id="spd">0</span><span class="unit">km/h</span></div></div>
+  <div class="card" id="fuelCard" style="left:32px;top:350px;width:560px;height:262px">
+    <div class="title">FUEL &amp; RANGE</div><div class="ghost">(as on Home)</div></div>
+  <div class="card" id="mapCard" style="left:32px;top:80px;width:560px;height:532px">
+    <div class="title">MAP</div><div class="sub" id="mapSub">PREVIEW · GPS FIX</div>
+    <div id="mapBox">
+      <div id="map"></div>
+      <div class="mbtn" id="zin" style="left:12px;top:12px">+</div>
+      <div class="zlabel" id="zlabel" style="top:84px">1 km</div>
+      <div class="mbtn" id="zout" style="left:12px;top:114px">−</div>
+      <div class="mbtn" id="north" style="left:12px;top:200px" title="North up / heading up">N</div>
+      <div class="mbtn" id="expand" style="left:12px;top:276px" title="Full map / back to Home">
+        <svg width="28" height="28" viewBox="0 0 28 28" fill="none" stroke="currentColor" stroke-width="2.6" stroke-linecap="round" stroke-linejoin="round">
+          <path id="expIcon" d="M4 11V4h7M24 11V4h-7M4 17v7h7M24 17v7h-7"/></svg></div>
+      <div class="pwarn" id="pwarn"><svg width="40" height="40" viewBox="0 0 40 40"><path d="M20 4 L37 34 H3 Z" fill="none" stroke="var(--hot)" stroke-width="3.2" stroke-linejoin="round"/>
+        <path d="M20 15v9" stroke="var(--hot)" stroke-width="3.4" stroke-linecap="round"/><circle cx="20" cy="29" r="2.1" fill="var(--hot)"/></svg>
+        <span class="n" id="pwarnN">120<small>m</small></span><span class="t">Pothole<small id="pwarnHits">ahead</small></span></div>
+      <div class="mspd" id="mspd"><span id="mspdv">0</span><span class="u">km/h</span></div>
+      <div class="mbtn" id="recentre" style="right:12px;top:108px;display:none;width:auto;padding:0 22px;font-size:20px;font-weight:500">Re-centre</div>
+      <div class="bar"><div class="where" id="where">—</div><div class="pill">Directions: CarPlay</div></div>
+    </div>
+  </div>
+  <div class="card" id="openCard" style="left:612px;top:80px;width:640px;height:250px">
+    <div class="title">WINDOWS &amp; ROOF</div><div class="ghost">(as on Home)</div></div>
+  <div class="card" id="driveCard" style="left:612px;top:350px;width:640px;height:262px">
+    <div class="title">THIS DRIVE</div><div class="ghost">(as on Home)</div></div>
+  <div class="card" id="musicCard" style="left:1272px;top:80px;width:616px;height:250px">
+    <div class="title">NOW PLAYING</div><div class="ghost">(as on Home)</div></div>
+  <div class="card" id="climCard" style="left:1272px;top:350px;width:616px;height:262px">
+    <div class="title">CLIMATE</div><div class="ghost">(as on Home)</div></div>
+  <div class="rail"><span>Vehicle</span><span>Trips</span><span>Comfort</span><span>Off-road</span><span>Drive</span><span class="sel" id="railSel">Home</span><span style="font:600 22px Barlow;letter-spacing:.3em;color:var(--tabtext)">HAVAL</span></div>
+</div>
+
+<script type="module">
+import * as maplibregl from 'maplibre-gl';
+import { Protocol } from 'pmtiles';
+import { h6Style } from './style.js';
+
+const protocol = new Protocol();
+maplibregl.addProtocol('pmtiles', protocol.tile);
+const TILES = 'pmtiles://' + location.origin + '/tiles/western-cape.pmtiles';
+const $ = (id) => document.getElementById(id);
+
+// ---------------------------------------------------------------- the screen, zoomed to fit
+function fit() { $('screen').style.zoom = Math.min(1, (innerWidth - 36) / 1920); }
+addEventListener('resize', fit); fit();
+
+// ---------------------------------------------------------------- dummy drives
+const routes = await (await fetch('routes.json')).json();
+const R = Math.PI / 180;
+function distM(a, b) {
+  const x = (b[0] - a[0]) * R * Math.cos((a[1] + b[1]) / 2 * R), y = (b[1] - a[1]) * R;
+  return Math.hypot(x, y) * 6371000;
+}
+function bearing(a, b) {
+  const y = Math.sin((b[0] - a[0]) * R) * Math.cos(b[1] * R);
+  const x = Math.cos(a[1] * R) * Math.sin(b[1] * R) - Math.sin(a[1] * R) * Math.cos(b[1] * R) * Math.cos((b[0] - a[0]) * R);
+  return (Math.atan2(y, x) / R + 360) % 360;
+}
+for (const r of routes) {
+  r.cum = [0];
+  for (let i = 1; i < r.coords.length; i++) r.cum.push(r.cum[i - 1] + distM(r.coords[i - 1], r.coords[i]));
+  r.len = r.cum[r.cum.length - 1];
+}
+routes.forEach((r, i) => $('route').add(new Option(`${r.name} (${r.km} km)`, i)));
+
+/** Where along route r at d metres: position, segment index. */
+function at(r, d) {
+  d = Math.max(0, Math.min(r.len, d));
+  let lo = 0, hi = r.cum.length - 1;
+  while (hi - lo > 1) { const m = (lo + hi) >> 1; if (r.cum[m] <= d) lo = m; else hi = m; }
+  const a = r.coords[lo], b = r.coords[hi], seg = r.cum[hi] - r.cum[lo], f = seg > 0 ? (d - r.cum[lo]) / seg : 0;
+  return { p: [a[0] + (b[0] - a[0]) * f, a[1] + (b[1] - a[1]) * f], i: lo };
+}
+
+// ---------------------------------------------------------------- state
+const st = { route: 0, d: 0, playing: true, mult: 4, theme: 'day', full: false, headingUp: false, hz1: false,
+             follow: true, zoom: null, heading: 0, kmh: 0, fix: null, fixAt: 0, trail: [] };
+
+// ---------------------------------------------------------------- map
+function styleFor() {
+  const s = h6Style(st.theme, TILES);
+  s.sources.trail.data = trailData();
+  s.sources.potholes.data = holeData();
+  return s;
+}
+function trailData() { return { type: 'Feature', geometry: { type: 'LineString', coordinates: st.trail.length > 1 ? st.trail : [] } }; }
+
+const map = new maplibregl.Map({
+  container: 'map', style: styleFor(), center: routes[0].coords[0], zoom: 15,
+  attributionControl: { compact: false }, maxBounds: [[17.2, -35.3], [24.7, -30.5]], fadeDuration: 0,
+});
+map.on('dragstart', () => setFollow(false));
+// zoom only with + and −, in set distances (top to bottom of the map), kept like a setting
+map.scrollZoom.disable(); map.doubleClickZoom.disable(); map.touchZoomRotate.disable(); map.keyboard.disable();
+const STEPS = [200, 500, 1000, 2000, 5000, 10000, 20000, 50000];
+const stepName = (m) => m < 1000 ? m + ' m' : (m / 1000) + ' km';
+let zstep = Math.min(STEPS.length - 1, Math.max(0, +(localStorage.getItem('map.zstep') ?? 2)));
+function zoomFor(lat) {   // the zoom where the map's height covers the set distance
+  const h = $('mapBox').clientHeight || 458;
+  return Math.log2(40075016.686 * Math.cos(lat * R) * h / (512 * STEPS[zstep]));
+}
+function setStep(i) {
+  zstep = Math.min(STEPS.length - 1, Math.max(0, i));
+  localStorage.setItem('map.zstep', zstep);
+  $('zlabel').textContent = stepName(STEPS[zstep]);
+  if (!st.follow) map.easeTo({ zoom: zoomFor(map.getCenter().lat), duration: 250 });
+}
+
+const carEl = document.createElement('div');
+carEl.className = 'car';
+const car = new maplibregl.Marker({ element: carEl, rotationAlignment: 'map', pitchAlignment: 'map' }).setLngLat(routes[0].coords[0]).addTo(map);
+function drawCar() {
+  const n = st.theme === 'night';
+  carEl.innerHTML = `<svg viewBox="-30 -30 60 60" width="60" height="60">
+    <circle r="29" fill="${n ? '#E85A66' : '#B00E26'}" opacity=".18"/>
+    <circle r="17" fill="${n ? '#0A0A0B' : '#fff'}" stroke="${n ? '#E85A66' : '#B00E26'}" stroke-width="2"/>
+    <path d="M0,-12 L9,9 L0,4 L-9,9 Z" fill="${n ? '#E85A66' : '#B00E26'}"/></svg>`;
+}
+drawCar();
+
+function setFollow(on) {
+  st.follow = on;
+  $('recentre').style.display = on ? 'none' : 'flex';
+}
+
+// ---------------------------------------------------------------- controls
+$('route').onchange = (e) => { st.route = +e.target.value; st.d = 0; st.trail = []; st.fix = null; setFollow(true); };
+$('play').onclick = () => { st.playing = !st.playing; $('play').textContent = st.playing ? 'Pause' : 'Play'; $('play').classList.toggle('on', st.playing); };
+$('mult').onchange = (e) => { st.mult = +e.target.value; };
+$('scrub').oninput = (e) => { const r = routes[st.route]; st.d = r.len * e.target.value / 1000; st.trail = []; st.fix = null; setFollow(true); };
+$('theme').onclick = () => {
+  st.theme = st.theme === 'day' ? 'night' : 'day';
+  document.body.classList.toggle('night', st.theme === 'night');
+  $('theme').textContent = st.theme === 'day' ? 'Night' : 'Day';
+  map.setStyle(styleFor(), { diff: false }); drawCar();
+};
+$('layout').onclick = () => {
+  st.full = !st.full;
+  $('layout').textContent = st.full ? 'Home card' : 'Full tab';
+  // on the map: expand when it's a card, shrink back when it's full
+  $('expIcon').setAttribute('d', st.full ? 'M11 4v7H4M17 4v7h7M11 24v-7H4M17 24v-7h7' : 'M4 11V4h7M24 11V4h-7M4 17v7h7M24 17v7h-7');
+  const mc = $('mapCard').style;
+  Object.assign(mc, st.full ? { left: '32px', width: '1856px' } : { left: '32px', width: '560px' });
+  for (const id of ['openCard', 'driveCard', 'musicCard', 'climCard']) $(id).style.display = st.full ? 'none' : '';
+  $('railSel').textContent = st.full ? 'Map' : 'Home';
+  map.resize();
+};
+const upToggle = () => { st.headingUp = !st.headingUp; $('up').classList.toggle('on', st.headingUp); $('north').textContent = st.headingUp ? '↑' : 'N'; };
+$('up').onclick = upToggle; $('north').onclick = upToggle;
+$('hz').onclick = () => { st.hz1 = !st.hz1; $('hz').classList.toggle('on', st.hz1); };
+$('zin').onclick = () => setStep(zstep - 1);
+$('zout').onclick = () => setStep(zstep + 1);
+setStep(zstep);
+// the header's Map switch: off gives Home back its Windows & roof and This drive
+st.mapOn = localStorage.getItem('map.on') !== '0';
+function applyMapOn() {
+  $('mapTog').classList.toggle('on', st.mapOn);
+  if (!st.mapOn && st.full) $('layout').click();
+  // map on: it takes the left column (Speed and Fuel), with the speed on the map
+  $('mapCard').style.display = st.mapOn ? '' : 'none';
+  $('speedCard').style.display = $('fuelCard').style.display = st.mapOn ? 'none' : '';
+  $('layout').disabled = !st.mapOn;
+  if (st.mapOn) map.resize();
+}
+$('mapTog').onclick = () => { st.mapOn = !st.mapOn; localStorage.setItem('map.on', st.mapOn ? '1' : '0'); applyMapOn(); };
+applyMapOn();
+$('recentre').onclick = () => setFollow(true);
+$('expand').onclick = () => $('layout').click();
+
+// ---------------------------------------------------------------- potholes (dummy, as Road watch saves them)
+// Road watch keeps: spot, heading of travel when hit, times hit. Here: one every 0.6 to 2.5 km on each drive,
+// on the driving side, some hit more than once, and a few the other way (they must not warn).
+let seed = 7; const rnd = () => (seed = (seed * 16807) % 2147483647) / 2147483647;
+var holes = [];   // var: styleFor() runs before this when the map is made
+for (const r of routes) {
+  for (let d = 400 + rnd() * 800; d < r.len - 100; d += 600 + rnd() * 1900) {
+    const a = at(r, d).p, b = at(r, d + 15).p, h = bearing(a, b);
+    const other = rnd() < 0.2, hd = other ? (h + 180) % 360 : h;
+    const side = (h + 90) * R, off = (other ? -2.5 : 2.5) / 6371000 / R;   // keep left: 2.5 m to the left of the line
+    holes.push({ p: [a[0] - Math.sin(side) * off / Math.cos(a[1] * R), a[1] - Math.cos(side) * off], heading: hd,
+                 hits: rnd() < 0.3 ? 2 + Math.floor(rnd() * 4) : 1 });
+  }
+}
+st.holesOn = true; st.ahead = null; st.aheadM = NaN;
+const wrap = (a) => ((a % 360) + 540) % 360 - 180;
+/** RoadWatch.updateAlert's test: within 250 m, ahead (±60°), within 10 m of the line of travel, same direction. */
+function holeAhead(pos, hd, kmh) {
+  let best = null, bestD = NaN;
+  if (!st.holesOn || kmh <= 20) return [null, NaN];
+  for (const q of holes) {
+    const dist = distM(pos, q.p);
+    if (dist > 250 || dist < 5) continue;
+    const off = wrap(bearing(pos, q.p) - hd);
+    if (Math.abs(off) > 60 || Math.abs(dist * Math.sin(off * R)) > 10) continue;
+    if (Math.abs(wrap(q.heading - hd)) > 50) continue;
+    if (!best || dist < bestD) { best = q; bestD = dist; }
+  }
+  return [best, bestD];
+}
+function holeData() {
+  if (!st.holesOn || !holes) return { type: 'FeatureCollection', features: [] };
+  return { type: 'FeatureCollection', features: holes.map((q) => ({ type: 'Feature', properties: { hits: q.hits, ahead: q === st.ahead ? 1 : 0 },
+    geometry: { type: 'Point', coordinates: q.p } })) };
+}
+map.once('load', () => map.getSource('potholes').setData(holeData()));
+$('holes').onclick = () => { st.holesOn = !st.holesOn; $('holes').classList.toggle('on', st.holesOn); const s = map.getSource('potholes'); if (s) s.setData(holeData()); };
+
+// ---------------------------------------------------------------- the drive
+const compass = (h) => ['N', 'NE', 'E', 'SE', 'S', 'SW', 'W', 'NW'][Math.round(((h % 360) + 360) % 360 / 45) % 8];
+let last = performance.now(), trailAt = 0, whereAt = 0, frames = 0, fps = 0, fpsAt = last;
+function frame(now) {
+  const dt = Math.min(0.1, (now - last) / 1000); last = now;
+  frames++; if (now - fpsAt > 1000) { fps = frames; frames = 0; fpsAt = now; }
+  const r = routes[st.route];
+  const here = at(r, st.d);
+  // the speed the router expects on this piece, as a car would drive it
+  const target = Math.max(4, Math.min(33, r.speeds[Math.min(here.i, r.speeds.length - 1)] || 10));
+  if (st.playing) {
+    st.kmh += ((target * 3.6) - st.kmh) * Math.min(1, dt * 0.8);
+    st.d += st.kmh / 3.6 * dt * st.mult;
+    if (st.d >= r.len) { st.d = 0; st.trail = []; st.fix = null; }
+  }
+  const pos = at(r, st.d).p;
+  const ahead = at(r, st.d + 20).p;
+  const want = distM(pos, ahead) > 1 ? bearing(pos, ahead) : st.heading;
+  st.heading = (st.heading + ((((want - st.heading) % 360) + 540) % 360 - 180) * Math.min(1, dt * 4) + 360) % 360;
+
+  // "GPS 1 Hz": the car gets one fix a second; show only those, as the car would without smoothing
+  if (!st.hz1 || !st.fix || now - st.fixAt >= 1000 / st.mult) { st.fix = { p: pos, h: st.heading }; st.fixAt = now; }
+  const shown = st.hz1 ? st.fix : { p: pos, h: st.heading };
+
+  car.setLngLat(shown.p).setRotation(shown.h);
+  if (st.follow) {
+    const h = $('mapBox').clientHeight;
+    map.jumpTo({ center: shown.p, zoom: zoomFor(shown.p[1]), bearing: st.headingUp ? shown.h : 0,
+                 padding: st.headingUp ? { top: h * 0.32, bottom: 0, left: 0, right: 0 } : { top: 0, bottom: 60, left: 0, right: 0 } });
+  }
+  if (now - trailAt > 500) {
+    trailAt = now;
+    st.trail.push(pos); if (st.trail.length > 4000) st.trail.shift();
+    const src = map.getSource('trail'); if (src) src.setData(trailData());
+  }
+  if (now - whereAt > 700 && map.isStyleLoaded()) {
+    whereAt = now;
+    const pt = map.project(shown.p);
+    const box = [[pt.x - 14, pt.y - 14], [pt.x + 14, pt.y + 14]];
+    const rank = { 'road-highway': 0, 'road-major': 1, 'road-minor': 2, 'road-track': 3 };
+    const all = map.queryRenderedFeatures(box, { layers: Object.keys(rank) }).sort((a, b) => rank[a.layer.id] - rank[b.layer.id]);
+    const f = all.find(f => f.properties.name || f.properties.ref);
+    const road = f ? (f.properties['name:en'] || f.properties.name || f.properties.ref)
+      : all.length ? (all[0].layer.id === 'road-track' ? 'Track' : 'Unnamed road') : 'Off road';
+    $('where').innerHTML = `${road} <span class="dim">· ${compass(shown.h)}</span>`;
+  }
+  const [ah, ahM] = holeAhead(shown.p, shown.h, st.kmh);
+  if (ah !== st.ahead) { st.ahead = ah; const s = map.getSource('potholes'); if (s) s.setData(holeData()); }
+  st.aheadM = ahM;
+  $('pwarn').style.display = ah ? 'flex' : 'none';
+  $('banner').style.display = ah ? 'inline' : 'none';
+  if (ah) {
+    const m = Math.round(ahM / 10) * 10;
+    $('pwarnN').innerHTML = `${m}<small>m</small>`;
+    $('pwarnHits').textContent = ah.hits > 1 ? `hit ${ah.hits} times` : 'ahead';
+    $('banner').textContent = `Pothole ahead · ${m} m` + (ah.hits > 1 ? ` (hit ${ah.hits} times)` : '');
+  }
+  $('spd').textContent = $('mspdv').textContent = Math.round(st.kmh);
+  $('scrub').value = Math.round(st.d / r.len * 1000);
+  $('clock').textContent = new Date().toTimeString().slice(0, 5);
+  $('readout').textContent = `${r.name}  ${(st.d / 1000).toFixed(1)}/${(r.len / 1000).toFixed(1)} km  ${Math.round(st.kmh)} km/h  ` +
+    `potholes ${holes.length}${st.ahead ? ' (one ' + Math.round(st.aheadM) + ' m ahead)' : ''}  heading ${Math.round(shown.h)}°  zoom ${map.getZoom().toFixed(1)}  ${pos[1].toFixed(5)}, ${pos[0].toFixed(5)}  ${fps} fps`;
+  requestAnimationFrame(frame);
+}
+map.once('load', () => requestAnimationFrame(frame));
+</script>
+</body>
+</html>
