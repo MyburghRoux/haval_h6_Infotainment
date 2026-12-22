@@ -1,1 +1,0 @@
-package androidx.test.runner.intent; public final class IntentMonitorRegistry { static IntentMonitor m; public static void registerInstance(IntentMonitor x){m=x;} public static IntentMonitor getInstance(){return m;} }
