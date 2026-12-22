@@ -70,19 +70,32 @@ public class AutoService extends Service {
     static final String K_OPEN = "open.atStart";
     static final long OPEN_AFTER_MS = 6000;
     static boolean openOn(SharedPreferences p) { return p.getBoolean(K_OPEN, true); }
+    /**
+     * This start of the car has had its opening: H6 Dash opened, or was on screen anyway. Kept in the settings, because
+     * Android can restart the service mid-drive. It came back by itself after being left (driver, 2026-12-22): the app
+     * on screen when the car started wasn't counted, and a dip of the power mode counted as a new start.
+     */
+    static final String K_OPEN_DONE = "open.done";
+    static final long OFF_MS = 10000;
+    static void openDone(SharedPreferences p, boolean done) { if (p.getBoolean(K_OPEN_DONE, false) != done) p.edit().putBoolean(K_OPEN_DONE, done).apply(); }
     private boolean wasRunning;
-    private long runningSince;
-    private boolean opened;
+    private long runningSince, offSince;
     /** Already opened by the boot receiver: this start of the car needs no second open. */
     static volatile boolean openedAtBoot;
 
     private void openStep() {
         boolean on = Auto.running(car);
         long now = System.currentTimeMillis();
-        if (!on) { wasRunning = false; opened = false; return; }
-        if (!wasRunning) { wasRunning = true; runningSince = now; if (openedAtBoot) { openedAtBoot = false; opened = true; } }
-        if (opened || now - runningSince < OPEN_AFTER_MS) return;
-        opened = true;
+        if (!on) {
+            wasRunning = false;
+            if (offSince == 0) offSince = now;
+            if (now - offSince >= OFF_MS) openDone(car.prefs, false);   // really off: the next start opens it again
+            return;
+        }
+        offSince = 0;
+        if (!wasRunning) { wasRunning = true; runningSince = now; if (openedAtBoot) { openedAtBoot = false; openDone(car.prefs, true); } }
+        if (car.prefs.getBoolean(K_OPEN_DONE, false) || now - runningSince < OPEN_AFTER_MS) return;
+        openDone(car.prefs, true);
         if (!openOn(car.prefs) || screenUp || "R".equals(car.gearLabel())) return;
         L.i("auto service: car on, opening H6 Dash");
         try { startActivity(new Intent(this, MainActivity.class).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK).putExtra("tab", Car.TAB_HOME)); }   // opens on Home
@@ -120,6 +133,7 @@ public class AutoService extends Service {
             if (!Intent.ACTION_BOOT_COMPLETED.equals(i.getAction())) return;
             // The head unit boots when the car starts: open straight away, right after the boot logo
             // (driver, 2026-12-20), instead of waiting for the car's power mode and 6 s more.
+            openDone(c.getSharedPreferences("h6dash", MODE_PRIVATE), false);
             if (openOn(c.getSharedPreferences("h6dash", MODE_PRIVATE))) {
                 try {
                     c.startActivity(new Intent(c, MainActivity.class).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK).putExtra("tab", Car.TAB_HOME));

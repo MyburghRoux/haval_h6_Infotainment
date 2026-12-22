@@ -102,7 +102,7 @@ public class MainActivity extends Activity implements DashView.Host {
         pages.add(new AutoClimatePage(car));           // 17: arrive cool, recirculate in tunnels / on dust, sunshade
         pages.add(new HomePage(car, new HomePage.Go() { public void to(int p) { if (p == HomePage.TO_CARPLAY_MAPS) launcher.openCarPlay(3); else onTab(p); } }));   // 18: Home, day-to-day at a glance
         pages.add(new SoundPage(car));                 // 19: equaliser and loudness
-        pages.add(new ClusterPage(car));               // 20: arrows on the cluster and HUD
+        pages.add(new GuidePage(this, car));           // 20: follow a track, way out, saved places; arrows on the cluster and HUD
         SoundFx.apply(car.prefs);
 
         root = new FrameLayout(this);
@@ -194,7 +194,9 @@ public class MainActivity extends Activity implements DashView.Host {
     // Leaving the screen mid-drive (maps, CarPlay): the background service takes over the logbook, track
     // and puncture watch for the rest of the drive. Before, they stopped until the screen came back.
     @Override protected void onStop() {
-        super.onStop(); car.stop(); AutoService.screenUp = false; AutoService.kick(this);
+        super.onStop();
+        if (!car.demo && Auto.running(car)) AutoService.openDone(car.prefs, true);   // left with the car on: stay away until the next start
+        car.stop(); AutoService.screenUp = false; AutoService.kick(this);
         if (car.music != null) car.music.stop();
         if (MapHost.CURRENT[0] != null) MapHost.CURRENT[0].stop();
     }

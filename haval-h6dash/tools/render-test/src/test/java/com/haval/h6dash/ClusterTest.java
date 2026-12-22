@@ -38,7 +38,7 @@ public class ClusterTest {
         AptivMultiDisplayManager.SENT.clear();
         CarPropertyManager.put(Car.P_SPEED, 0, 0f);
         CarPropertyManager.put(Car.P_IGN, 0, 4);
-        Auto.reset(); ClusterGuide.back = false;
+        Auto.reset(); Guide.stop();
     }
     @After public void carOff() throws Exception {
         if (ac != null) { ac.pause().stop().destroy(); ac = null; }
@@ -78,13 +78,13 @@ public class ClusterTest {
         Car c = start();
         c.controls.clusterTest(0);
         waitFor(() -> AptivMultiDisplayManager.SENT.size() == 2);
-        assertEquals("[64 status 1,1, 65 arrow 1,1,H6 Dash test,200 unit 2]", AptivMultiDisplayManager.SENT.toString());
+        assertEquals("[64 status 1,1, 65 arrow 1,1,Track,200 unit 2]", AptivMultiDisplayManager.SENT.toString());
         waitFor(() -> AptivMultiDisplayManager.SENT.size() == 3);   // sent again, for the HUD
-        assertEquals("65 arrow 1,1,H6 Dash test,200 unit 2", AptivMultiDisplayManager.SENT.get(2));
+        assertEquals("65 arrow 1,1,Track,200 unit 2", AptivMultiDisplayManager.SENT.get(2));
         waitFor(() -> AptivMultiDisplayManager.SENT.contains("64 status 1,0"));   // clears itself
         AptivMultiDisplayManager.SENT.clear();
         c.controls.clusterTest(3);
-        waitFor(() -> AptivMultiDisplayManager.SENT.contains("65 arrow 1,4,H6 Dash test,200 unit 2"));
+        waitFor(() -> AptivMultiDisplayManager.SENT.contains("65 arrow 1,4,Turn,200 unit 2"));
         c.controls.clusterTest(5);
         waitFor(() -> c.controls.last.contains("cleared"));
         int k = AptivMultiDisplayManager.SENT.size();
@@ -116,15 +116,46 @@ public class ClusterTest {
         c.prefs.edit().putBoolean(ClusterGuide.K_ARROWS, true).commit();
         waitFor(() -> sent.size() >= 2);
         assertEquals("64 status 1,1", sent.get(0));
-        assertTrue(sent.toString(), sent.get(1).startsWith("65 arrow 1,1,Tar road,1.0 unit 0"));
+        assertTrue(sent.toString(), sent.get(1).startsWith("65 arrow 1,1,Tar,1.0 unit 0"));
         pump(3500);
         assertEquals("directions switched on once: " + sent, 1, java.util.Collections.frequency(sent, "64 status 1,1"));
         // there: arrived once, then off
         rw.tarLon = 28.0001;
         waitFor(() -> sent.get(sent.size() - 1).equals("64 status 1,0"));
-        assertTrue(sent.toString(), sent.get(sent.size() - 2).startsWith("65 arrow 1,12,Tar road"));
+        assertTrue(sent.toString(), sent.get(sent.size() - 2).startsWith("65 arrow 1,12,Tar"));
         assertFalse(ClusterGuide.back);
         rw.tarLat = rw.tarLon = Double.NaN;
+    }
+
+    /** The way out along the track being recorded, sent while the page is up and after leaving it; nothing needs the switch. */
+    @Test public void wayOutOnTheHud() throws Exception {
+        java.util.List<String> sent = AptivMultiDisplayManager.SENT;
+        Car c = start();
+        TrackRecorder tr = TrackRecorder.get(c.context());
+        java.util.List<double[]> t = RouteTest.track();
+        double[] end = t.get(t.size() - 1);
+        c.lat = end[0]; c.lon = end[1]; c.fixAt = System.currentTimeMillis() + 60000; c.headingDeg = 0;
+        synchronized (tr) { tr.pts.clear(); for (double[] p : t) tr.pts.add(new TrackRecorder.Pt(p[0], p[1], 1400, 0)); }
+        Guide.wayOut(tr);
+        waitFor(() -> sent.size() >= 2);
+        assertEquals("64 status 1,1", sent.get(0));
+        assertTrue(sent.toString(), sent.get(1).startsWith("65 arrow 1,2,Track,"));   // the last left, now a right
+        ac.get().onTab(20); shot("guide-live.png");
+        double[] home = t.get(0); c.lat = home[0]; c.lon = home[1];
+        waitFor(() -> sent.get(sent.size() - 1).startsWith("65 arrow 1,12,Arrived"));
+        waitFor(() -> sent.get(sent.size() - 1).equals("64 status 1,0"));
+        assertFalse(Guide.on());
+        synchronized (tr) { tr.pts.clear(); }
+    }
+
+    /** Left while the car is on, H6 Dash stays away until the next start (driver, 2026-12-22). */
+    @Test public void staysAwayOnceLeft() throws Exception {
+        android.content.SharedPreferences p = start().prefs;
+        AutoService.openDone(p, false);
+        CarPropertyManager.put(Car.P_IGN, 0, 4);
+        ac.pause().stop();
+        assertTrue(p.getBoolean(AutoService.K_OPEN_DONE, false));
+        ac.start().resume();
     }
 
     @Test public void tailgateLearnsWhichWayOpens() throws Exception {

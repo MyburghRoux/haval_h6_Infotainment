@@ -112,7 +112,6 @@ final class Controls {
         // Ambient light colour and brightness (driver's yes, 2026-12-19): the ranges the car's own lighting screen uses.
         if (fn == Car.F_AMB_COLOR) return v >= 0 && v <= Car.AMB_COLOR_MAX;
         if (fn == Car.F_AMB_BRIGHT) return v >= Car.AMB_BRIGHT_MIN && v <= Car.AMB_BRIGHT_MAX;
-        if (fn == Car.F_BRIGHT_ALL) return v >= Car.BRIGHT_MIN && v <= Car.BRIGHT_MAX;   // main brightness (driver, 2026-12-22)
         if (fn == Car.F_HUD_BRIGHT) return v >= Car.HUD_BRIGHT_MIN && v <= Car.HUD_BRIGHT_MAX;
         return fn == Car.F_WHEEL_HEAT && (v == 0 || v == 1);
     }
@@ -337,15 +336,15 @@ final class Controls {
     static final long TEST_MS = 10000, TEST_AGAIN_MS = 2000;
     private volatile int testNo;
     /**
-     * ClusterPage.TESTS: 0 left, 1 right, 2 straight, 3 U-turn, 4 arrived, 5 clear. Sent again every 2 s, as in real
-     * use. Clears itself.
+     * One of CLUSTER_TESTS, with the words real use sends (the HUD has room for about seven letters). Sent again
+     * every 2 s, as in real use. Clears itself.
      */
     void clusterTest(final int i) {
-        final String what = "Cluster test, " + (i >= 0 && i < ClusterPage.TESTS.length ? ClusterPage.TESTS[i].toLowerCase(java.util.Locale.ROOT) : "?");
-        if (i < 0 || i >= ClusterPage.TESTS.length) { refuse(what); return; }
-        if (!enabled()) { report("Cluster test: Controls are off", -1); return; }
-        if (car.demo) { report("Cluster test: demo mode, nothing sent", -1); return; }
-        if (i != 5 && !parked()) { report("Cluster test: only while parked", -1); return; }
+        final String what = "HUD test, " + (i >= 0 && i < CLUSTER_TESTS.length ? CLUSTER_TESTS[i] : "?");
+        if (i < 0 || i >= CLUSTER_TESTS.length) { refuse(what); return; }
+        if (!enabled()) { report("HUD test: Controls are off", -1); return; }
+        if (car.demo) { report("HUD test: demo mode", -1); return; }
+        if (i != 5 && !parked()) { report("HUD test: only while parked", -1); return; }
         final int my = ++testNo;
         ex.execute(new Runnable() { public void run() {
             String e = null;
@@ -354,7 +353,7 @@ final class Controls {
                 e = car.cluster.sendNavigating(true);
                 if (e == null) e = testArrow(i);
             }
-            report(what + (e == null ? i == 5 ? ": cleared" : ": sent, look at the cluster and HUD" : ": not sent (" + e + ")"), e == null ? 1 : -1);
+            report(what + (e == null ? i == 5 ? ": cleared" : ": look at the HUD" : ": not sent (" + e + ")"), e == null ? 1 : -1);
         }});
         if (i == 5) return;
         for (long t = TEST_AGAIN_MS; t < TEST_MS; t += TEST_AGAIN_MS) quietH.postDelayed(new Runnable() { public void run() {
@@ -364,8 +363,10 @@ final class Controls {
             if (testNo == my) ex.execute(new Runnable() { public void run() { if (testNo == my) clearTest(); } });
         }}, TEST_MS);
     }
+    static final String[] CLUSTER_TESTS = {"left", "right", "straight on", "U-turn", "arrived", "clear"};
+    private static final String[] TEST_WORDS = {"Track", "Pothole", "Camp", "Turn", "Arrived"};
     private static final int[] TEST_ARROWS = {ClusterBridge.LEFT, ClusterBridge.RIGHT, ClusterBridge.STRAIGHT, ClusterBridge.U_TURN, ClusterBridge.ARRIVE};
-    private String testArrow(int i) { return car.cluster.sendArrow(TEST_ARROWS[i], "H6 Dash test", 200); }
+    private String testArrow(int i) { return car.cluster.sendArrow(TEST_ARROWS[i], TEST_WORDS[i], 200); }
     private String clearTest() { return car.cluster.sendNavigating(false); }
 
     // ---------------------------------------------------------------- tailgate (driver's pick 61, 2026-12-22)

@@ -1055,10 +1055,6 @@ final class Car {
     static final int[] AMB_VALUES = {2, 10, 19, 33, 41, 47, 50};
     static final int[] AMB_RGB = {0xFFF4F1EA, 0xFF8E44C8, 0xFFD0203A, 0xFF2A5BD7, 0xFF2AA8E0, 0xFF2EAA4A, 0xFFF2C522};
     volatile Integer ambColor, ambBright;
-    // The car's main brightness, 1..10 as its own slider sends it: every screen and the red ambient light, which has no
-    // brightness of its own on this car (driver, 2026-12-22: "Add brightness option for ambient").
-    static final int F_BRIGHT_ALL = 242, BRIGHT_MIN = 1, BRIGHT_MAX = 10;
-    volatile Integer brightAll;
     volatile boolean hudFitted = true, wpcFitted = true, ambStaticFitted = true, ambDynFitted = true;
 
     static String windowText(Integer pos) {
@@ -1087,7 +1083,7 @@ final class Car {
         if (demo) {
             for (int i = 0; i < 4; i++) winPos[i] = POS_UP;
             roof = ROOF_CLOSE; shade = ROOF_OPEN; tailgate = 2; doorsLocked = 0;
-            hud = 1; hudHeight = 11; hudBright = 5; wpc = 0; ambStatic = 1; ambDyn = 0; ambColor = 19; ambBright = 5; brightAll = 10;
+            hud = 1; hudHeight = 11; hudBright = 5; wpc = 0; ambStatic = 1; ambDyn = 0; ambColor = 19; ambBright = 5;
             return;
         }
         for (int i = 0; i < 4; i++) winPos[i] = level(aptiv.live(F_WIN_POS[i]), 3);
@@ -1109,8 +1105,6 @@ final class Car {
         hudBright = hb == null || hb < HUD_BRIGHT_MIN || hb > HUD_BRIGHT_MAX ? null : hb;
         wpc = level(aptiv.live(F_WPC), 1); wpcFitted = fitted(F_WPC);
         ambStatic = level(aptiv.live(F_AMB_STATIC), 1); ambStaticFitted = fitted(F_AMB_STATIC);
-        Integer ba = aptiv.value(F_BRIGHT_ALL);
-        brightAll = ba == null || ba < BRIGHT_MIN || ba > BRIGHT_MAX ? null : ba;
         Integer ac = aptiv.live(F_AMB_COLOR), ab = aptiv.live(F_AMB_BRIGHT);
         ambColor = ac == null || ac < 0 || ac > AMB_COLOR_MAX ? null : ac;
         ambBright = ab == null || ab < AMB_BRIGHT_MIN || ab > AMB_BRIGHT_MAX ? null : ab;

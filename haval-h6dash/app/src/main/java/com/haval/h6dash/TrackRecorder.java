@@ -109,6 +109,8 @@ final class TrackRecorder {
         return pts.get(j);
     }
 
+    /** The file being written now, or null. */
+    synchronized File recording() { return w == null ? null : file; }
     synchronized Pt start() { return pts.isEmpty() ? null : pts.get(0); }
     synchronized List<Pt> snapshot() { return new ArrayList<Pt>(pts); }
 

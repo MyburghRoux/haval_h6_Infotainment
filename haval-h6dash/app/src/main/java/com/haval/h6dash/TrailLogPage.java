@@ -21,7 +21,7 @@ final class TrailLogPage extends Page {
     TrailLogPage(Context ctx, Car car) { super("Run"); this.ctx = ctx; this.car = car; }
 
     @Override boolean tap(float x, float y) {
-        if (guideBtn.contains(x, y)) { ClusterGuide.back = !ClusterGuide.back; return true; }
+        if (guideBtn.contains(x, y)) { boolean on = !ClusterGuide.back; Guide.stop(); ClusterGuide.back = on; return true; }
         if (offBtn.contains(x, y) && !TrailLog.offRoadMode(car.driveMode)) { car.controls.setting("Drive mode OFFROAD", Car.F_DRIVE_MODE, 10); return true; }
         return false;
     }
@@ -137,7 +137,7 @@ final class TrailLogPage extends Page {
             OffRoadPage.arrow(c, d, cx, cy, R - 10, (float) (moving ? brg - car.headingDeg : brg), dist < 50 ? Pal.GREEN : Pal.AMB);
             d.text(c, x + 190, y + 130, dist < 50 ? "Back on the tar" : dist < 1000 ? Math.round(dist) + " m" : String.format(Locale.US, "%.1f km", dist / 1000), 44, Pal.TEXT, Draw.COND, Draw.L);
             d.text(c, x + 190, y + 162, "to where you left the tar, " + OffRoadPage.compass(brg), 17, Pal.SILVER, Draw.MED, Draw.L);
-            if (!car.demo && ClusterGuide.arrowsOn(car.prefs) && dist >= ClusterGuide.THERE_M)   // the arrow on the cluster too (2026-12-22)
+            if (!car.demo && dist >= ClusterGuide.THERE_M)   // the arrow on the cluster too (2026-12-22)
                 TrailPage.flatButton(c, d, x + w - 24 - 160, y + 62, 160, 56, ClusterGuide.back ? "Guiding" : "Guide me", ClusterGuide.back, guideBtn);
             d.text(c, x + 190, y + 186, moving ? "arrow: from the car's nose" : "arrow: from north", 14, Pal.DIM, Draw.MED, Draw.L);
         }
