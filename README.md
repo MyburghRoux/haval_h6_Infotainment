@@ -14,7 +14,7 @@ running natively on the car's own 1920 × 720 screen.
 ![Version](https://img.shields.io/badge/version-1.9-b3122e)
 ![Android](https://img.shields.io/badge/Android-9%20(API%2028)-3ddc84)
 ![Head unit](https://img.shields.io/badge/head%20unit-Aptiv%20gwmv3-555)
-![Tests](https://img.shields.io/badge/off--car%20tests-109%20passing-2e7d32)
+![Tests](https://img.shields.io/badge/off--car%20tests-109-2e7d32)
 ![Drive](https://img.shields.io/badge/layout-right--hand%20drive-444)
 
 <img src="haval-h6dash/docs/screenshots/home.png" alt="H6 Dash Home page" width="100%">
@@ -290,28 +290,31 @@ Android Automotive's design guidelines, the NHTSA distraction guidelines and ISO
 
 ## Install
 
-This is the full first-time guide: connect a laptop to the car, sign the app with the head unit's
-key, and install it. You do this once from a laptop; after that the app updates itself over the air
+This is the full first-time guide: connect a laptop to the car and install the app. The
+release is already signed, so there is nothing to build. You do this once from a laptop; after that the app updates itself over the air
 (see [Updates](#updates-and-logs-without-a-laptop)).
 
 > [!IMPORTANT]
-> This works on the **2021 H6 with the APTIV `gwmv3` head unit** (the pre-facelift "Coffee OS"
-> unit). Other years and trims may differ — see [Beta testers wanted](#beta-testers-wanted-other-h6-versions)
+> This works on the **2021 H6 with the APTIV `gwmv3` head unit** (the one before the
+> facelift's "Coffee OS"). Other years and trims may differ — see [Beta testers wanted](#beta-testers-wanted-other-h6-versions)
 > before you try. Everything below happens on **your own car**. You're responsible for what you
 > install on it, and this isn't a GWM or APTIV product.
 
 ### What you need
 
 - A laptop (macOS, Linux or Windows) with the **Android platform tools** (`adb`): `brew install android-platform-tools`, or download Google's SDK platform-tools.
-- The **head unit's platform key** (`platform.pk8` + `platform.x509.pem`). The 2021 unit trusts the public AOSP test key, so an app signed with it installs as a system app. The key isn't in this repo — see [Build and test](#build-and-test) for signing, or ask if you're testing.
+- The **H6 Dash APK** from the [latest release](https://github.com/MyburghRoux/haval_h6_Infotainment/releases/latest). It is already signed with the key the 2021 unit trusts (the public AOSP test key). You only need the key files if you [build the app yourself](#build-and-test).
 - A **Wi-Fi hotspot** both the car and the laptop can join (your phone's hotspot is easiest).
 
 ### Step 1 — turn on wireless ADB in the car
 
 1. Put the car and your laptop **on the same hotspot**.
-2. On the head unit, open **Engineering Mode** (the GWM engineering screen built into 2021/2022
-   firmware) and switch on **wireless ADB**. This opens port 5555 on the unit.
-3. **This resets every time the car powers off**, so if ADB won't connect, switch it back on in
+2. On the head unit, open **Engineering Mode**:
+   1. Go to **Vehicle settings** and tap **Factory settings**.
+   2. Then use the volume control: **5 up, 3 down, 2 up, 1 down**.
+3. In Engineering Mode, switch on **wireless ADB**. The unit may ask for a password here. This opens
+   port 5555 on the unit.
+4. **This resets every time the car powers off**, so if ADB won't connect, switch it back on in
    Engineering Mode.
 
 ### Step 2 — find the car's IP
@@ -328,13 +331,14 @@ Download `H6Dash-<version>.apk` from the [latest release](https://github.com/Myb
 ```bash
 adb connect <car-ip>:5555          # e.g. 172.20.10.4:5555
 adb root && adb connect <car-ip>:5555   # reconnect as root
-adb install -r H6Dash-1.8.apk
+adb install -r H6Dash-<version>.apk
 adb shell am start -n com.haval.h6dash/.MainActivity
 ```
 
 **Check it took:** `adb shell dumpsys package com.haval.h6dash | grep userId` should show
 `userId=1000` (the system user). If it shows any other number, the APK wasn't signed with this
-unit's platform key, so the car data will stay empty — re-sign with the right key and reinstall.
+unit's platform key, so the car data will stay empty. Use the APK from the release page; if that
+one does this, your unit uses a different key.
 
 The easy way, from `haval-h6dash/`, is `bash deploy.sh <car-ip> --prebuilt`: it connects, installs
 `H6Dash.apk`, launches it and checks the system user for you. `tools/car.sh go` does a full visit
@@ -374,7 +378,7 @@ is low-risk, but things will be missing or wrong until they're mapped for your u
 **What a beta tester does:**
 
 1. Get in touch (open a [GitHub issue](https://github.com/MyburghRoux/haval_h6_Infotainment/issues) with your model, year, market and head-unit type).
-2. Install it following the guide above (I can help with the signing key and the steps).
+2. Install it following the guide above (I can help with the steps).
 3. Run it in demo mode first (`--ez demo true`) to see the layout, then with the car.
 4. Send back what's missing or wrong. H6 Dash can package its own diagnostics from the car with
    **no laptop** (Vehicle › Settings › Send logs — see [below](#updates-and-logs-without-a-laptop)); that log
