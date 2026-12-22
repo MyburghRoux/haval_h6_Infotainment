@@ -182,11 +182,11 @@ public class ControlsTest {
         assertEquals(2, count("value 80="));
         assertTrue(AptivCarHvacFunction.SENT.contains("value 38=-10"));
         AptivCarHvacFunction.noDirect = false;
-        // driver seat heat: level 2 -> tap the third bar -> 3; tap it again -> off
+        // driver seat heat steps down: level 2 -> tap -> 1; tap it again -> off
         pump(1200);
         tapAt(p, "heatTile", 0);
         waitDone(car);
-        assertTrue(AptivCarSettingFunction.SENT.contains("setting 64=3"));
+        assertTrue(AptivCarSettingFunction.SENT.toString(), AptivCarSettingFunction.SENT.contains("setting 64=1"));
         pump(1200);
         tapAt(p, "heatTile", 0);
         waitDone(car);

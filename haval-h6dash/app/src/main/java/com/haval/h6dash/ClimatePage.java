@@ -207,9 +207,9 @@ final class ClimatePage extends Page {
             }
             boolean heat = heatTile[s].contains(x, y), vent = car.ventFitted && ventTile[s].contains(x, y);
             if (heat || vent) {
-                // each tap steps the level up, and past 3 back to off (as the car's own seat buttons do)
+                // each tap steps the level down from 3, and past 1 to off (driver, 2026-12-22)
                 Integer cur = heat ? (carDriver ? car.seatHeatD : car.seatHeatP) : (carDriver ? car.seatVentD : car.seatVentP);
-                int lvl = cur == null ? 1 : (cur + 1) % 4;
+                int lvl = cur == null || cur == 0 ? 3 : cur - 1;
                 int fn = heat ? (carDriver ? Car.F_SEAT_HEAT_D : Car.F_SEAT_HEAT_P) : (carDriver ? Car.F_SEAT_VENT_D : Car.F_SEAT_VENT_P);
                 k.setting(who + " seat " + (heat ? "heat " : "ventilation ") + (lvl == 0 ? "off" : "level " + lvl), fn, lvl);
                 return true;
