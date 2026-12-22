@@ -76,7 +76,13 @@ final class CabinPage extends Page {
         if (dynPill.contains(x, y)) { flip(k, "Dynamic ambient light", Car.F_AMB_DYN, car.ambDyn); return true; }
         if (hMinus.contains(x, y) || hPlus.contains(x, y)) { step(k, "HUD height", Car.F_HUD_HEIGHT, car.hudHeight, hPlus.contains(x, y)); return true; }
         if (bMinus.contains(x, y) || bPlus.contains(x, y)) { step(k, "HUD brightness", Car.F_HUD_BRIGHT, car.hudBright, bPlus.contains(x, y)); return true; }
-        if (aMinus.contains(x, y) || aPlus.contains(x, y)) { step(k, "Ambient brightness", Car.F_AMB_BRIGHT, car.ambBright, aPlus.contains(x, y)); return true; }
+        if (aMinus.contains(x, y) || aPlus.contains(x, y)) {
+            Integer b = car.brightAll;
+            step(k, "Brightness", Car.F_BRIGHT_ALL, b, aPlus.contains(x, y));
+            // shown at once, so a few quick taps count up; the next reading corrects it
+            if (b != null && k.enabled()) car.brightAll = Math.max(Car.BRIGHT_MIN, Math.min(Car.BRIGHT_MAX, b + (aPlus.contains(x, y) ? 1 : -1)));
+            return true;
+        }
         for (int i = 0; i < swatch.length; i++)
             if (swatch[i].contains(x, y)) { k.setting("Ambient colour " + Car.AMB_NAMES[i], Car.F_AMB_COLOR, Car.AMB_VALUES[i]); return true; }
         return false;
@@ -168,13 +174,15 @@ final class CabinPage extends Page {
         d.card(c, x, TOP, w, BOT - TOP, "CABIN", null, 0);
         pill(c, d, x + 24, TOP + 60, w - 48, "Phone charger", car.wpcFitted ? car.wpc : null, car.wpcFitted, wpcPill);
         pill(c, d, x + 24, TOP + 136, w - 48, "Ambient light", car.ambStaticFitted ? car.ambStatic : null, car.ambStaticFitted, ambPill);
-        d.textFit(c, x + 24, TOP + 226, "Red, on with the headlights; the car's brightness dims it.", 18, w - 48, Pal.DIM, Draw.MED, Draw.L);
-        d.line(c, x + 24, TOP + 252, x + w - 24, TOP + 252, Pal.EDGE, 1);
+        // the red light follows the car's main brightness, and so do the screens
+        stepper(c, d, x + 24, TOP + 238, w - 48, "Ambient brightness", car.brightAll, ctl && car.brightAll != null, aMinus, aPlus);
+        d.textFit(c, x + 24, TOP + 290, "Dims the screens too. The red light needs the headlights on.", 16, w - 48, Pal.DIM, Draw.MED, Draw.L);
+        d.line(c, x + 24, TOP + 308, x + w - 24, TOP + 308, Pal.EDGE, 1);
         String tg = Car.tailgateText(car.tailgate);
         String lk = car.doorsLocked == null ? null : car.doorsLocked == 1 ? "locked" : "unlocked";
         String[][] rows = {{"Doors", lk}, {"Tailgate", tg}};
         for (int i = 0; i < rows.length; i++) {
-            float ry = TOP + 300 + i * 48;
+            float ry = TOP + 342 + i * 38;
             d.text(c, x + 24, ry, rows[i][0], 20, Pal.SILVER, Draw.MED, Draw.L);
             String v = rows[i][1];
             d.text(c, x + w - 24, ry + 2, v == null ? Draw.DASH : v.toLowerCase(java.util.Locale.ROOT), 22, v == null ? Pal.FAINT : Pal.TEXT, Draw.COND, Draw.R);
@@ -184,12 +192,12 @@ final class CabinPage extends Page {
         if (tg != null) {
             boolean opened = car.tailgate == Controls.GATE_OPENED, still = opened || car.tailgate == Controls.GATE_CLOSED;
             boolean a = armed(opened ? 4 : 3);
-            TrailPage.flatButton(c, d, x + 24, TOP + 376, w - 48, 64, a ? "Tap again: is there room?" : !still ? "Tailgate " + tg : opened ? "Close tailgate" : "Open tailgate", a, gateBtn);
+            TrailPage.flatButton(c, d, x + 24, TOP + 402, w - 48, 64, a ? "Tap again: is there room?" : !still ? "Tailgate " + tg : opened ? "Close tailgate" : "Open tailgate", a, gateBtn);
             Controls k = car.controls;
             boolean recent = k.lastAt != 0 && System.currentTimeMillis() - k.lastAt < 8000 && k.last.startsWith("Tailgate");
-            d.textFit(c, x + 24, TOP + 470, recent ? k.last : "Standing still in P only.", 16, w - 48, recent && k.lastOk < 0 ? Pal.RED : Pal.DIM, Draw.MED, Draw.L);
+            d.textFit(c, x + 24, TOP + 490, recent ? k.last : "Standing still in P only.", 16, w - 48, recent && k.lastOk < 0 ? Pal.RED : Pal.DIM, Draw.MED, Draw.L);
         }
-        dynPill.setEmpty(); aMinus.setEmpty(); aPlus.setEmpty();
+        dynPill.setEmpty();
         for (RectF r : swatch) r.setEmpty();
         for (int i = 0; i < 4; i++) { winOpen[i].setEmpty(); winClose[i].setEmpty(); }
         allOpen.setEmpty(); allClose.setEmpty();

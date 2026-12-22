@@ -54,6 +54,7 @@ public class CabinTest {
         AptivCarSettingFunction.VALUES.put(Car.F_HUD_HEIGHT, 7);
         AptivCarSettingFunction.VALUES.put(Car.F_HUD_BRIGHT, 9);
         AptivCarSettingFunction.VALUES.put(Car.F_WPC, 0);
+        AptivCarSettingFunction.VALUES.put(Car.F_BRIGHT_ALL, 10);
         AptivCarSettingFunction.VALUES.put(Car.F_AMB_STATIC, 0);
         AptivCarSettingFunction.VALUES.put(Car.F_AMB_DYN, 0);
         CarPropertyManager.put(Car.P_OUTSIDE, 0, 25f);
@@ -80,6 +81,9 @@ public class CabinTest {
         assertTrue(Controls.allowedSetting(Car.F_HUD_HEIGHT, 21));
         assertFalse(Controls.allowedSetting(Car.F_HUD_HEIGHT, 22));
         assertFalse(Controls.allowedSetting(Car.F_HUD_BRIGHT, 0));
+        assertTrue(Controls.allowedSetting(Car.F_BRIGHT_ALL, 1)); assertTrue(Controls.allowedSetting(Car.F_BRIGHT_ALL, 10));
+        assertFalse(Controls.allowedSetting(Car.F_BRIGHT_ALL, 0)); assertFalse(Controls.allowedSetting(Car.F_BRIGHT_ALL, 11));
+        assertFalse("the screens' own levels are left alone", Controls.allowedSetting(243, 5));
         assertTrue(Controls.allowedSetting(Car.F_WPC, 1));
         assertFalse(Controls.allowedSetting(Car.F_AMB_DYN, 2));
     }
@@ -178,6 +182,14 @@ public class CabinTest {
         p.tap(hp.centerX(), hp.centerY());        // HUD height +
         waitDone(car);
         assertTrue(AptivCarSettingFunction.SENT.toString(), AptivCarSettingFunction.SENT.contains("setting 130=8"));
+        android.graphics.RectF up = (android.graphics.RectF) field(p, "aPlus"), dn = (android.graphics.RectF) field(p, "aMinus");
+        n = AptivCarSettingFunction.SENT.size();
+        p.tap(up.centerX(), up.centerY());        // already at the top: nothing sent
+        assertEquals(n, AptivCarSettingFunction.SENT.size());
+        p.tap(dn.centerX(), dn.centerY());        // the red light and the screens, one step down
+        waitDone(car);
+        assertTrue(AptivCarSettingFunction.SENT.toString(), AptivCarSettingFunction.SENT.contains("setting 242=9"));
+        assertEquals(1, car.controls.lastOk);
         render(a, "live-cabin-controls.png");
 
         // phone projection: only the two listed keys

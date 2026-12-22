@@ -24,7 +24,8 @@ final class VehiclePage extends Page {
             // Expert Mode (user, 2026-12-17: "add it to vehicle tab"). The car's own Expert Mode screen,
             // with its warning, turns it on; H6 Dash never does that itself.
             {"Expert mode", "com.gwmv3.vehicle.expertmode", new int[]{Car.F_EXPERT_ON, Car.F_EXPERT_DRIVE, Car.F_STEERING, Car.F_ESP_MODE}},
-            {"Off-road", "com.gwmv3.vehicle.suv", new int[]{294, 313, 151, 188, 189, 190, 191}},
+            // no button: the car's off-road screen shows a Haval H7 here, and less than H6 Dash does (driver, 2026-12-22)
+            {"Off-road", null, new int[]{294, 313, 151, 188, 189, 190, 191}},
             {"Lights", "com.gwmv3.vehicle.lightings", new int[]{27, 33, 36, 16, 17, 19, 20, 21, 22, 23, 24, 25, 32, 34, 35, 37, 38, 39, 40, 41, 42, 43, 44}},
             {"Comfort", "com.gwmv3.vehicle.comfort", new int[]{149, 146, 150, 152, 153, 147, 148, 145, 144}},
             {"Seats", "com.gwmv3.vehicle.seat", new int[]{64, 65, 66, 67, 68, 75}},
@@ -247,11 +248,13 @@ final class VehiclePage extends Page {
         LinearLayout head = ui.row();
         TextView t = ui.caps(title.toUpperCase(java.util.Locale.ROOT));
         head.addView(t, new LinearLayout.LayoutParams(0, Ui.WRAP, 1f));
+        if (action != null) {
         TextView open = ui.button("Open in car", false);
         open.setTextSize(android.util.TypedValue.COMPLEX_UNIT_PX, ui.px(Draw.legible(15)));
         open.setPadding(ui.px(16), ui.px(8), ui.px(16), ui.px(8));
         open.setOnClickListener(new View.OnClickListener() { public void onClick(View v) { launcher.openVehicle(action); } });
         head.addView(open);
+        }
         card.addView(head);
         card.addView(ui.gap(1, 8));
         for (int i = 0; i < ids.length; i++) {

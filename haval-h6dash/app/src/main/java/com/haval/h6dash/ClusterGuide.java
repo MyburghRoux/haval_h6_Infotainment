@@ -3,43 +3,27 @@ package com.haval.h6dash;
 import android.content.SharedPreferences;
 
 /**
- * What H6 Dash shows on the instrument cluster and HUD (driver's picks 51 and 52, 2026-12-22): the car's tilt, and an
- * arrow to a saved pothole ahead or back to the tar. Both are off until the driver has seen the parked tests work.
- * Only sends when something changed, or often enough that the car doesn't call it stale.
+ * What H6 Dash shows on the instrument cluster and HUD (driver's pick 52, 2026-12-22): an arrow to a saved pothole
+ * ahead or back to the tar. Off until switched on. Sends when something changed, and again every 2 s.
  */
 final class ClusterGuide {
-    static final String K_TILT = "cluster.tilt", K_ARROWS = "cluster.arrows";
-    static final long TILT_EVERY_MS = 5000, ARROW_EVERY_MS = 2000, FIX_MS = 5000;
+    static final String K_ARROWS = "cluster.arrows";
+    static final long ARROW_EVERY_MS = 2000, FIX_MS = 5000;
     static final double THERE_M = 50;
 
     /** The driver asked for the way back to tar (Trail log). Ends by itself at the tar. */
     static volatile boolean back;
 
-    private long tiltAt, arrowAt;
-    private int pitchWas = 999, rollWas = 999, arrowWas = -1, metresWas;
+    private long arrowAt;
+    private int arrowWas = -1, metresWas;
     private String nameWas = "";
-    private boolean navigating, tilting;
+    private boolean navigating;
 
-    static boolean tiltOn(SharedPreferences p) { return p.getBoolean(K_TILT, false); }
     static boolean arrowsOn(SharedPreferences p) { return p.getBoolean(K_ARROWS, false); }
 
     /** Once a second from the car's loop. */
     void step(Car c, long now) {
-        if (c.demo) return;
-        tilt(c, now);
-        arrows(c, now);
-    }
-
-    private void tilt(Car c, long now) {
-        boolean on = tiltOn(c.prefs) && Auto.running(c) && !Double.isNaN(c.pitch) && !Double.isNaN(c.roll);
-        if (!on) {
-            if (tilting) { tilting = false; pitchWas = rollWas = 999; c.controls.clusterTilt(Double.NaN, Double.NaN); }
-            return;
-        }
-        int p = (int) Math.round(c.pitch), r = (int) Math.round(c.roll);
-        if (p == pitchWas && r == rollWas && now - tiltAt < TILT_EVERY_MS) return;
-        pitchWas = p; rollWas = r; tiltAt = now; tilting = true;
-        c.controls.clusterTilt(c.pitch, c.roll);
+        if (!c.demo) arrows(c, now);
     }
 
     private void arrows(Car c, long now) {

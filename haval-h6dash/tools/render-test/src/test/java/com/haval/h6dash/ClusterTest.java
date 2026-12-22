@@ -20,7 +20,7 @@ import org.robolectric.shadows.ShadowLooper;
 import java.lang.reflect.Field;
 import static org.junit.Assert.*;
 
-/** 1.13: tilt and arrows on the cluster, tailgate, seat belts, the tank's sensors. */
+/** Arrows on the cluster, tailgate, seat belts, the tank's sensors. */
 @RunWith(RobolectricTestRunner.class)
 @Config(sdk = 30, qualifiers = "w1820dp-h720dp-land-mdpi", manifest = Config.NONE)
 @GraphicsMode(GraphicsMode.Mode.NATIVE)
@@ -39,7 +39,6 @@ public class ClusterTest {
         CarPropertyManager.put(Car.P_SPEED, 0, 0f);
         CarPropertyManager.put(Car.P_IGN, 0, 4);
         Auto.reset(); ClusterGuide.back = false;
-        RuntimeEnvironment.getApplication().registerReceiver(ear, new android.content.IntentFilter(ClusterBridge.TILT_ACTION));
     }
     @After public void carOff() throws Exception {
         if (ac != null) { ac.pause().stop().destroy(); ac = null; }
@@ -68,42 +67,30 @@ public class ClusterTest {
         while (System.currentTimeMillis() < end && !c.ok()) pump(50);
         assertTrue("timed out; cluster " + AptivMultiDisplayManager.SENT + ", settings " + AptivCarSettingFunction.SENT, c.ok());
     }
-    private volatile String tilt;
-    private String lastTilt() { return tilt; }
-    private final android.content.BroadcastReceiver ear = new android.content.BroadcastReceiver() {
-        @Override public void onReceive(android.content.Context c, Intent i) { if (i.getIntExtra("KEY_TYPE", 0) == ClusterBridge.TILT_KEY) tilt = i.getStringExtra("EXTRA_LOCATION_INFO"); }
-    };
-
     @Test public void arrowDirections() {
-        assertEquals(14, ClusterBridge.arrowFor(5)); assertEquals(14, ClusterBridge.arrowFor(-355));
-        assertEquals(3, ClusterBridge.arrowFor(40)); assertEquals(103, ClusterBridge.arrowFor(-40));
-        assertEquals(4, ClusterBridge.arrowFor(90)); assertEquals(104, ClusterBridge.arrowFor(270));
-        assertEquals(5, ClusterBridge.arrowFor(140)); assertEquals(6, ClusterBridge.arrowFor(178));
+        assertEquals(3, ClusterBridge.arrowFor(5)); assertEquals(3, ClusterBridge.arrowFor(-355));
+        assertEquals(2, ClusterBridge.arrowFor(40)); assertEquals(1, ClusterBridge.arrowFor(-40));
+        assertEquals(2, ClusterBridge.arrowFor(140)); assertEquals(1, ClusterBridge.arrowFor(270));
+        assertEquals(4, ClusterBridge.arrowFor(178)); assertEquals(4, ClusterBridge.arrowFor(-170));
     }
 
     @Test public void parkedTests() throws Exception {
         Car c = start();
         c.controls.clusterTest(0);
         waitFor(() -> AptivMultiDisplayManager.SENT.size() == 2);
-        assertEquals("[64 status 3,1, 65 arrow 3,104,H6 Dash test,200]", AptivMultiDisplayManager.SENT.toString());
+        assertEquals("[64 status 1,1, 65 arrow 1,1,H6 Dash test,200 unit 2]", AptivMultiDisplayManager.SENT.toString());
         waitFor(() -> AptivMultiDisplayManager.SENT.size() == 3);   // sent again, for the HUD
-        assertEquals("65 arrow 3,104,H6 Dash test,200", AptivMultiDisplayManager.SENT.get(2));
-        waitFor(() -> AptivMultiDisplayManager.SENT.contains("64 status 3,0"));   // clears itself
-        assertFalse("CarPlay's directions left alone", AptivMultiDisplayManager.SENT.toString().contains("status 1,"));
+        assertEquals("65 arrow 1,1,H6 Dash test,200 unit 2", AptivMultiDisplayManager.SENT.get(2));
+        waitFor(() -> AptivMultiDisplayManager.SENT.contains("64 status 1,0"));   // clears itself
         AptivMultiDisplayManager.SENT.clear();
         c.controls.clusterTest(3);
-        waitFor(() -> AptivMultiDisplayManager.SENT.size() == 2);
-        assertEquals("[64 status 1,1, 65 arrow 1,1,H6 Dash test,200 unit 2]", AptivMultiDisplayManager.SENT.toString());
-        c.controls.clusterTest(4);   // the CarPlay-style one ends first
-        waitFor(() -> AptivMultiDisplayManager.SENT.contains("65 arrow 3,103,H6 Dash test,200"));
-        assertTrue(AptivMultiDisplayManager.SENT.indexOf("64 status 1,0") < AptivMultiDisplayManager.SENT.indexOf("64 status 3,1"));
+        waitFor(() -> AptivMultiDisplayManager.SENT.contains("65 arrow 1,4,H6 Dash test,200 unit 2"));
         c.controls.clusterTest(5);
         waitFor(() -> c.controls.last.contains("cleared"));
         int k = AptivMultiDisplayManager.SENT.size();
-        assertEquals("64 status 3,0", AptivMultiDisplayManager.SENT.get(k - 1));
+        assertEquals("64 status 1,0", AptivMultiDisplayManager.SENT.get(k - 1));
         pump(2500);
         assertEquals("nothing after Clear", k, AptivMultiDisplayManager.SENT.size());
-        assertNull("tests don't touch the tilt", lastTilt());
         CarPropertyManager.put(Car.P_SPEED, 0, 1000f);
         waitFor(() -> c.speedKmh > 10);
         int n = AptivMultiDisplayManager.SENT.size();
@@ -114,34 +101,29 @@ public class ClusterTest {
 
     @Test public void nothingUntilSwitchedOn() throws Exception {
         Car c = start();
-        c.pitch = 9; c.roll = 3; pump(3000);
+        pump(3000);
         assertTrue(AptivMultiDisplayManager.SENT.toString(), AptivMultiDisplayManager.SENT.isEmpty());
-        assertNull(lastTilt());
     }
 
     /** The app's own loop does the sending (a second guide here once raced it: both said "navigating"). */
-    @Test public void tiltAndTheWayBack() throws Exception {
+    @Test public void theWayBack() throws Exception {
         java.util.List<String> sent = AptivMultiDisplayManager.SENT;
         Car c = start();
         RoadWatch rw = RoadWatch.get(c.context());
-        c.pitch = 12.4; c.roll = -6; c.lat = -25.0; c.lon = 28.0; c.fixAt = System.currentTimeMillis() + 60000; c.headingDeg = 0;
+        c.lat = -25.0; c.lon = 28.0; c.fixAt = System.currentTimeMillis() + 60000; c.headingDeg = 0;
         rw.tarLat = -25.0; rw.tarLon = 27.99;   // about 1 km due west: a left turn
         ClusterGuide.back = true;
-        c.prefs.edit().putBoolean(ClusterGuide.K_TILT, true).putBoolean(ClusterGuide.K_ARROWS, true).commit();
-        waitFor(() -> lastTilt() != null && lastTilt().contains("12.4") && lastTilt().contains("-6.0"));
+        c.prefs.edit().putBoolean(ClusterGuide.K_ARROWS, true).commit();
         waitFor(() -> sent.size() >= 2);
-        assertEquals("64 status 3,1", sent.get(0));
-        assertTrue(sent.toString(), sent.get(1).startsWith("65 arrow 3,104,Tar road,10"));
+        assertEquals("64 status 1,1", sent.get(0));
+        assertTrue(sent.toString(), sent.get(1).startsWith("65 arrow 1,1,Tar road,1.0 unit 0"));
         pump(3500);
-        assertEquals("directions switched on once: " + sent, 1, java.util.Collections.frequency(sent, "64 status 3,1"));
+        assertEquals("directions switched on once: " + sent, 1, java.util.Collections.frequency(sent, "64 status 1,1"));
         // there: arrived once, then off
         rw.tarLon = 28.0001;
-        waitFor(() -> sent.get(sent.size() - 1).equals("64 status 3,0"));
-        assertTrue(sent.toString(), sent.get(sent.size() - 2).startsWith("65 arrow 3,19,Tar road"));
+        waitFor(() -> sent.get(sent.size() - 1).equals("64 status 1,0"));
+        assertTrue(sent.toString(), sent.get(sent.size() - 2).startsWith("65 arrow 1,12,Tar road"));
         assertFalse(ClusterGuide.back);
-        // switched off: the tilt is called not valid
-        c.prefs.edit().putBoolean(ClusterGuide.K_TILT, false).commit();
-        waitFor(() -> lastTilt().contains("\"slopeValid\":false"));
         rw.tarLat = rw.tarLon = Double.NaN;
     }
 
@@ -245,14 +227,5 @@ public class ClusterTest {
         assertTrue("the second side filled", f.movedSince(from));
         assertTrue("can't tell: let the gauge speak", f.movedSince(null));
         assertTrue(Double.isNaN(new FuelSense().litres(12)));
-    }
-
-    @Test public void opensTheCarsOffroadScreen() throws Exception {
-        start(); ac.get().onTab(20); pump(300); shot("cluster-page.png");
-        Field pf = MainActivity.class.getDeclaredField("pages"); pf.setAccessible(true);
-        ClusterPage p = (ClusterPage) ((java.util.List<?>) pf.get(ac.get())).get(20);
-        p.openOffroad.run();
-        Intent i = ((org.robolectric.shadows.ShadowActivity) org.robolectric.shadow.api.Shadow.extract(ac.get())).getNextStartedActivity();
-        assertEquals("com.gwmv3.vehicle.suv", i.getAction());
     }
 }

@@ -11,10 +11,10 @@ running natively on the car's own 1920 × 720 screen.
 
 [![Buy me a coffee](https://img.shields.io/badge/%E2%98%95%20Buy%20me%20a%20coffee-support%20development-ffdd00?logo=buymeacoffee&logoColor=black)](https://buymeacoffee.com/Myburgh.codes)
 
-![Version](https://img.shields.io/badge/version-1.14-b3122e)
+![Version](https://img.shields.io/badge/version-1.15-b3122e)
 ![Android](https://img.shields.io/badge/Android-9%20(API%2028)-3ddc84)
 ![Head unit](https://img.shields.io/badge/head%20unit-Aptiv%20gwmv3-555)
-![Tests](https://img.shields.io/badge/off--car%20tests-133-2e7d32)
+![Tests](https://img.shields.io/badge/off--car%20tests-132-2e7d32)
 ![Drive](https://img.shields.io/badge/layout-right--hand%20drive-444)
 
 <img src="haval-h6dash/docs/screenshots/home.png" alt="H6 Dash Home page" width="100%">
@@ -137,10 +137,8 @@ tar**; and a surface reading. After 20 seconds of rough road, or wheels slipping
 Sport, it suggests switching to Off-road.
 
 **Cluster:** shows an **arrow** to a saved pothole or back to the tar on the instrument cluster and the
-head-up display, through the car's own channel for directions. Starts switched off; parked tests show what
-your car draws. On the 2021 H6 2.0T the cluster draws left, right and straight on; the head-up display drew
-right, but for left only the distance. It also opens the car's own hidden **off-road screen**, and can pass
-the car's tilt to it (*not confirmed on a car yet*).
+head-up display, through the car's own channel for directions. Starts switched off, with parked tests to
+see what your car draws. Leave it off while CarPlay gives directions: both use the same place.
 
 ### Comfort
 
@@ -154,7 +152,7 @@ four windows, the sunroof and the sunshade, a tap each to open or close, with Op
 something.
 
 **Cabin:** the head-up display's height and brightness; the **sunroof** (tilt, open, close, stop) and
-**sunshade**; ambient light, the phone charger, the doors, and the **power tailgate** (two taps, standing
+**sunshade**; the red ambient light and its **brightness** (the car dims it together with every screen), the phone charger, the doors, and the **power tailgate** (two taps, standing
 still in P; it learns which of the car's two commands opens it, starting from closed).
 
 | Auto climate | Sound |
@@ -489,7 +487,7 @@ apksigner sign --key platform.pk8 --cert platform.x509.pem --out H6Dash.apk alig
 Plain Android, no AndroidX. `android.car` and Aptiv's `aptiv.support.car` are reached by reflection,
 so it builds without either SDK.
 
-**133 off-car tests** in `haval-h6dash/tools/render-test` run the real page code on the desktop and
+**132 off-car tests** in `haval-h6dash/tools/render-test` run the real page code on the desktop and
 render every page to PNG (the screenshots here come from them). They cover each page with demo data,
 no car, a simulated live car and garbage values; the trip, fuel, logbook, automation and puncture
 logic; and the write guard.

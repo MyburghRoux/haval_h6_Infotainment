@@ -1,7 +1,6 @@
 package com.haval.h6dash;
 
 import android.content.Context;
-import android.content.Intent;
 
 import java.lang.reflect.InvocationHandler;
 import java.lang.reflect.Method;
@@ -9,30 +8,22 @@ import java.lang.reflect.Proxy;
 import java.util.Locale;
 
 /**
- * The car's own channel to the instrument cluster (aptiv.multidisplay in aptiv.core): the service its media and
- * Android Auto apps use for song titles and turn arrows. Decoded 2026-12-22. Seen in the car the same day: the cluster
- * draws left, right and straight on; the HUD draws right, but for left only the distance (sent once, code 104).
+ * The car's own channel to the instrument cluster and HUD (aptiv.multidisplay in aptiv.core): the service its media,
+ * CarPlay and Android Auto apps use for song titles and turn arrows. Decoded 2026-12-22.
  *
- *  - Arrows: message 64 (navigating or not) and 65 (arrow, road name, metres), exactly as the unit's Android Auto
- *    app sends them (AptivCarManager.updateNaviFocus / updateNavi).
- *  - Tilt: not sent to the cluster directly, and this car's cluster has no page for it (coding OffroadInformationDisplay
- *    is 0). The car's own off-road screen on the head unit reads the same broadcast. The car's setting service passes on slope and roll it hears from the
- *    navigation app's broadcast; this car has no such app, so H6 Dash sends that broadcast. It goes stale by itself
- *    after 10 s.
+ * Message 64 says navigating or not, 65 carries the arrow, a name and the distance. They go out the way the unit's
+ * CarPlay app sends them. Tried in the car the same day: sent Android Auto's way (app 3, left = 104) the cluster drew
+ * left but the HUD only the distance; CarPlay's way (app 1, left = 1) the HUD drew it too.
  *
  * Only Controls calls the send methods (WriteGuardTest).
  */
 final class ClusterBridge {
     static final int MSG_NAVI = 64, MSG_TURN = 65;
-    /** Android Auto's number in the car's list of navigation apps. */
-    static final int APP = 3;
-    /** CarPlay's number, and its own number for a left turn (it passes on the phone's codes). Parked test only. */
-    static final int APP_CARPLAY = 1, CARPLAY_LEFT = 1, UNIT_METRE = 2;
-    /** Arrow numbers as Android Auto sends them; + 100 for the left-hand one of a pair. */
-    static final int SLIGHT = 3, TURN = 4, SHARP = 5, U_TURN = 6, STRAIGHT = 14, ARRIVE = 19, LEFT = 100;
-
-    static final String TILT_ACTION = "AUTONAVI_STANDARD_BROADCAST_SEND";
-    static final int TILT_KEY = 10066;
+    /** CarPlay's number in the car's list of navigation apps. */
+    static final int APP = 1;
+    /** Arrow numbers as the phone gives them to CarPlay. */
+    static final int LEFT = 1, RIGHT = 2, STRAIGHT = 3, U_TURN = 4, ARRIVE = 12;
+    static final int UNIT_KM = 0, UNIT_METRE = 2;
 
     private final Context ctx;
     private Object link;
@@ -72,13 +63,12 @@ final class ClusterBridge {
     private static void send(Object manager, int id, Object msg) throws Exception { manager.getClass().getMethod("notifyValue", int.class, Object.class).invoke(manager, id, msg); }
 
     /** Tell the cluster that directions start or stop. Null when sent, else why not. */
-    String sendNavigating(boolean on) { return sendNavigating(APP, on); }
-    String sendNavigating(int app, boolean on) {
+    String sendNavigating(boolean on) {
         try {
             Object m = manager();
             if (m == null) return note.equals("connected") ? "cluster service not ready" : note;
             Object s = message("NaviCurrentNaviStatus");
-            put(s, "setNaviApp", int.class, app);
+            put(s, "setNaviApp", int.class, APP);
             put(s, "setNaviStatus", int.class, on ? 1 : 0);
             send(m, MSG_NAVI, s);
             return null;
@@ -86,39 +76,25 @@ final class ClusterBridge {
     }
 
     /** One arrow with a name and the metres to it. */
-    String sendArrow(int arrow, String name, int metres) { return sendArrow(APP, arrow, name, metres); }
-    String sendArrow(int app, int arrow, String name, int metres) {
+    String sendArrow(int arrow, String name, int metres) {
         try {
             Object m = manager();
             if (m == null) return note.equals("connected") ? "cluster service not ready" : note;
             Object t = message("NaviTurnByTurnInformation");
-            put(t, "setNaviApp", int.class, app);
+            put(t, "setNaviApp", int.class, APP);
             put(t, "setNextRoadName", String.class, name);
             put(t, "setNextArrowIcon", int.class, arrow);
-            if (app == APP_CARPLAY) {   // CarPlay sends the distance as text and a unit
-                put(t, "setDistanceToNextArrow", String.class, String.valueOf(metres));
-                put(t, "setDistanceToNextArrowUnit", int.class, UNIT_METRE);
-            } else put(t, "setDistanceToNextArrowNumber", int.class, metres);
+            boolean km = metres >= 1000;
+            put(t, "setDistanceToNextArrow", String.class, km ? String.format(Locale.US, "%.1f", metres / 1000.0) : String.valueOf(metres));
+            put(t, "setDistanceToNextArrowUnit", int.class, km ? UNIT_KM : UNIT_METRE);
             send(m, MSG_TURN, t);
-            return null;
-        } catch (Throwable t) { return CarBridge.why(t); }
-    }
-
-    /** Slope (nose up +) and roll in degrees, or "not valid" for NaN. */
-    String sendTilt(double slope, double roll) {
-        boolean ok = !Double.isNaN(slope) && !Double.isNaN(roll);
-        try {
-            ctx.sendBroadcast(new Intent(TILT_ACTION).putExtra("KEY_TYPE", TILT_KEY).putExtra("EXTRA_LOCATION_INFO", String.format(Locale.US,
-                    "{\"slopeValid\":%b,\"slopeValue\":%.1f,\"rollValue\":%.1f}", ok, ok ? slope : 0, ok ? roll : 0)));
             return null;
         } catch (Throwable t) { return CarBridge.why(t); }
     }
 
     /** The arrow for something this many degrees off the car's nose (right +). */
     static int arrowFor(double off) {
-        double a = Math.abs(RoadWatch.wrap(off));
-        if (a < 20) return STRAIGHT;
-        int k = a < 60 ? SLIGHT : a < 120 ? TURN : a < 160 ? SHARP : U_TURN;
-        return RoadWatch.wrap(off) < 0 ? k + LEFT : k;
+        double a = RoadWatch.wrap(off);
+        return Math.abs(a) < 20 ? STRAIGHT : Math.abs(a) >= 160 ? U_TURN : a < 0 ? LEFT : RIGHT;
     }
 }

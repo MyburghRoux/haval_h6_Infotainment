@@ -102,8 +102,7 @@ public class MainActivity extends Activity implements DashView.Host {
         pages.add(new AutoClimatePage(car));           // 17: arrive cool, recirculate in tunnels / on dust, sunshade
         pages.add(new HomePage(car, new HomePage.Go() { public void to(int p) { if (p == HomePage.TO_CARPLAY_MAPS) launcher.openCarPlay(3); else onTab(p); } }));   // 18: Home, day-to-day at a glance
         pages.add(new SoundPage(car));                 // 19: equaliser and loudness
-        final ClusterPage clusterPage = new ClusterPage(car);
-        pages.add(clusterPage);                        // 20: arrows on the cluster and HUD, the car's off-road screen
+        pages.add(new ClusterPage(car));               // 20: arrows on the cluster and HUD
         SoundFx.apply(car.prefs);
 
         root = new FrameLayout(this);
@@ -115,7 +114,6 @@ public class MainActivity extends Activity implements DashView.Host {
             public int trailIndex() { return pages.indexOf(trail); }
         });
         trail.cam = trailCam;
-        clusterPage.openOffroad = new Runnable() { public void run() { launcher.openVehicle("com.gwmv3.vehicle.suv"); } };
         root.addView(dash, new FrameLayout.LayoutParams(FrameLayout.LayoutParams.MATCH_PARENT, FrameLayout.LayoutParams.MATCH_PARENT));
         // the offline map, under the dashboard: Home's Map card is see-through where it shows (2026-12-21)
         try { MapHost.CURRENT[0] = MapHost.create(this, root); } catch (Throwable t) { L.w("map: " + t); }

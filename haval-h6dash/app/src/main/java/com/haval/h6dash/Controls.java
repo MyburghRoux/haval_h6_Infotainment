@@ -112,6 +112,7 @@ final class Controls {
         // Ambient light colour and brightness (driver's yes, 2026-12-19): the ranges the car's own lighting screen uses.
         if (fn == Car.F_AMB_COLOR) return v >= 0 && v <= Car.AMB_COLOR_MAX;
         if (fn == Car.F_AMB_BRIGHT) return v >= Car.AMB_BRIGHT_MIN && v <= Car.AMB_BRIGHT_MAX;
+        if (fn == Car.F_BRIGHT_ALL) return v >= Car.BRIGHT_MIN && v <= Car.BRIGHT_MAX;   // main brightness (driver, 2026-12-22)
         if (fn == Car.F_HUD_BRIGHT) return v >= Car.HUD_BRIGHT_MIN && v <= Car.HUD_BRIGHT_MAX;
         return fn == Car.F_WHEEL_HEAT && (v == 0 || v == 1);
     }
@@ -319,11 +320,8 @@ final class Controls {
     }};
 
     // ---------------------------------------------------------------- the instrument cluster (driver's picks, 2026-12-22)
-    // Pictures only: nothing here changes how the car drives. The live arrows and tilt go out while driving, as the
+    // Pictures only: nothing here changes how the car drives. The live arrows go out while driving, as the
     // car's own navigation would; the made-up test ones only while parked.
-    void clusterTilt(final double slope, final double roll) {
-        if (!car.demo) ex.execute(new Runnable() { public void run() { note("tilt", car.cluster.sendTilt(slope, roll)); } });
-    }
     void clusterNavigating(final boolean on) {
         if (!car.demo) ex.execute(new Runnable() { public void run() { note("directions " + (on ? "on" : "off"), car.cluster.sendNavigating(on)); } });
     }
@@ -338,10 +336,9 @@ final class Controls {
 
     static final long TEST_MS = 10000, TEST_AGAIN_MS = 2000;
     private volatile int testNo;
-    private boolean testCarPlay;   // on ex only: the CarPlay-style test is showing
     /**
-     * ClusterPage.TESTS: 0 left, 1 right, 2 straight, 3 left with CarPlay's number, 4 slight left, 5 clear. Sent again
-     * every 2 s, as in real use: the first left test (sent once) reached the cluster but not the HUD. Clears itself.
+     * ClusterPage.TESTS: 0 left, 1 right, 2 straight, 3 U-turn, 4 arrived, 5 clear. Sent again every 2 s, as in real
+     * use. Clears itself.
      */
     void clusterTest(final int i) {
         final String what = "Cluster test, " + (i >= 0 && i < ClusterPage.TESTS.length ? ClusterPage.TESTS[i].toLowerCase(java.util.Locale.ROOT) : "?");
@@ -354,9 +351,7 @@ final class Controls {
             String e = null;
             if (i == 5) e = clearTest();
             else {
-                if (testCarPlay && i != 3) clearTest();
-                if (i == 3) testCarPlay = true;
-                e = car.cluster.sendNavigating(i == 3 ? ClusterBridge.APP_CARPLAY : ClusterBridge.APP, true);
+                e = car.cluster.sendNavigating(true);
                 if (e == null) e = testArrow(i);
             }
             report(what + (e == null ? i == 5 ? ": cleared" : ": sent, look at the cluster and HUD" : ": not sent (" + e + ")"), e == null ? 1 : -1);
@@ -369,15 +364,9 @@ final class Controls {
             if (testNo == my) ex.execute(new Runnable() { public void run() { if (testNo == my) clearTest(); } });
         }}, TEST_MS);
     }
-    private String testArrow(int i) {
-        if (i == 3) return car.cluster.sendArrow(ClusterBridge.APP_CARPLAY, ClusterBridge.CARPLAY_LEFT, "H6 Dash test", 200);
-        return car.cluster.sendArrow(i == 0 ? ClusterBridge.TURN + ClusterBridge.LEFT : i == 1 ? ClusterBridge.TURN
-                : i == 4 ? ClusterBridge.SLIGHT + ClusterBridge.LEFT : ClusterBridge.STRAIGHT, "H6 Dash test", 200);
-    }
-    private String clearTest() {
-        if (testCarPlay) { testCarPlay = false; car.cluster.sendNavigating(ClusterBridge.APP_CARPLAY, false); }
-        return car.cluster.sendNavigating(false);
-    }
+    private static final int[] TEST_ARROWS = {ClusterBridge.LEFT, ClusterBridge.RIGHT, ClusterBridge.STRAIGHT, ClusterBridge.U_TURN, ClusterBridge.ARRIVE};
+    private String testArrow(int i) { return car.cluster.sendArrow(TEST_ARROWS[i], "H6 Dash test", 200); }
+    private String clearTest() { return car.cluster.sendNavigating(false); }
 
     // ---------------------------------------------------------------- tailgate (driver's pick 61, 2026-12-22)
     /**
