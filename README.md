@@ -7,9 +7,9 @@
 Live car data, climate and cabin controls, trips and fuel costs, off-road tools and automations,
 running natively on the car's own 1920 × 720 screen.
 
-[**Tour**](#tour) · [**Automations**](#automations) · [**Install**](#install) · [**Download**](https://github.com/MyburghRoux/haval_h6_Infotainment/releases/latest) · [**How it works**](#how-it-works)
+[**Tour**](#tour) · [**Automations**](#automations) · [**Install**](#install) · [**Download**](https://github.com/MyburghRoux/haval_h6_Infotainment/releases/latest) · [**How it works**](#how-it-works) · [**Donate**](https://buymeacoffee.com/Myburgh.codes)
 
-![Version](https://img.shields.io/badge/version-1.3-b3122e)
+![Version](https://img.shields.io/badge/version-1.7-b3122e)
 ![Android](https://img.shields.io/badge/Android-9%20(API%2028)-3ddc84)
 ![Head unit](https://img.shields.io/badge/head%20unit-Aptiv%20gwmv3-555)
 ![Tests](https://img.shields.io/badge/off--car%20tests-99%20passing-2e7d32)
@@ -35,6 +35,7 @@ running natively on the car's own 1920 × 720 screen.
 - [How it works](#how-it-works)
 - [Build and test](#build-and-test)
 - [Repository](#repository)
+- [Support the project](#support-the-project)
 - [Disclaimer](#disclaimer)
 
 ---
@@ -358,8 +359,8 @@ taking the head unit apart, read-only: decoding the car's own apps, recording si
 and matching them to what the car did.
 
 - **[Technical reference](haval-h6dash/docs/TECHNICAL.md)**: where every number comes from, the OBD dongle, decoding new signals
-- **[Head unit research](docs/HEAD-UNIT-RESEARCH.md)**: ADB and root, system recon, the install whitelist, themes, app compatibility
-- **[Full recon report](recon/HEAD_UNIT_RECON.md)**: the 17-section system reconnaissance
+- **[Head unit research](https://github.com/MyburghRoux/haval_h6_Infotainment/blob/research/docs/HEAD-UNIT-RESEARCH.md)**: ADB and root, system recon, the install whitelist, themes, app compatibility
+- **[Full recon report](https://github.com/MyburghRoux/haval_h6_Infotainment/blob/research/recon/HEAD_UNIT_RECON.md)**: the 17-section system reconnaissance
 
 ---
 
@@ -390,14 +391,19 @@ Developer notes: [haval-h6dash/README.md](haval-h6dash/README.md).
 
 ## Repository
 
-| Path | What |
+| Branch | What |
 |---|---|
-| [`haval-h6dash/`](haval-h6dash/) | **H6 Dash**: the app, its tests, screenshots and tools |
-| [`docs/HEAD-UNIT-RESEARCH.md`](docs/HEAD-UNIT-RESEARCH.md) | How the head unit was opened up: ADB, root, the whitelist, themes |
-| [`recon/`](recon/) | System reconnaissance: properties, packages, services, the car API map |
-| [`COMMANDS.md`](COMMANDS.md) | Command reference for probing the head unit from a laptop |
-| [`MODIFICATIONS.md`](MODIFICATIONS.md) | Possible head-unit modifications, graded by risk |
-| `haval-monitor/`, `haval-probe/`, `haval-dash/`, `haval-h6-poc/` | Earlier experiments: the first live-data app, the signing probe, a WebView dashboard and a browser mock-up |
+| `main` | **H6 Dash**: the app, its tests, screenshots and tools, in [`haval-h6dash/`](haval-h6dash/) |
+| [`research`](https://github.com/MyburghRoux/haval_h6_Infotainment/tree/research) | How the head unit was opened up, the system reconnaissance, the command reference, possible modifications and a browser mock-up |
+| [`docs/hacks-master-list`](https://github.com/MyburghRoux/haval_h6_Infotainment/tree/docs/hacks-master-list) | Earlier experiments: the first live-data app, the signing probe and a WebView dashboard |
+
+---
+
+## Support the project
+
+H6 Dash is free. If it is useful to you and you would like to help with its development, you can make a donation:
+
+[![Buy me a coffee](https://img.shields.io/badge/Buy%20me%20a%20coffee-donate-ffdd00?logo=buymeacoffee&logoColor=black)](https://buymeacoffee.com/Myburgh.codes)
 
 ---
 
