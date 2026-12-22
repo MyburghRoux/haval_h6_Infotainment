@@ -64,7 +64,8 @@ public class AutoTest {
 
     private MainActivity start(boolean mode, boolean heat, int below) {
         android.content.SharedPreferences p = RuntimeEnvironment.getApplication().getSharedPreferences("h6dash", 0);
-        p.edit().clear().putBoolean("demo", false).putBoolean("controls.on", false).putInt(Auto.K_START_MODE, mode ? 6 : -1)
+        p.edit().clear().putBoolean("demo", false).putBoolean("controls.on", false)
+                .putBoolean(Auto.K_LEAVE, true).putBoolean(Auto.K_HOT, true).putBoolean(ClimateAuto.K_COOL, true).putBoolean(ClimateAuto.K_SHADE, true).putInt(Auto.K_START_MODE, mode ? 6 : -1)
                 .putBoolean(Auto.K_HEAT, heat).putInt(Auto.K_HEAT_BELOW, below).commit();
         Intent i = new Intent().putExtra("demo", false).putExtra("tab", 11);
         ac = Robolectric.buildActivity(MainActivity.class, i).setup();
@@ -74,6 +75,7 @@ public class AutoTest {
     @Test public void setsDriveModeAtStart() throws Exception {
         MainActivity a = start(true, false, 10);   // Eco at start
         Car car = carOf(a);
+        car.controls.verifyMs = 1000;   // as in the car (4 s against 6 s): the read-back ends before the next try, so tries don't queue up
         assertFalse("works without the Controls switch", car.controls.enabled());
         waitFor(() -> AptivCarSettingFunction.SENT.contains("setting 57=6"), 15000);
         assertEquals("[setting 57=6]", AptivCarSettingFunction.SENT.toString());
@@ -83,7 +85,7 @@ public class AutoTest {
         assertEquals("setting 57=6", AptivCarSettingFunction.SENT.get(1));
         render(a, "live-vehicle-auto.png");
         // held: then the driver's own pick stays for the drive
-        pump(4500);
+        pump(8000);   // read once a second, then held for 3 s
         AptivCarSettingFunction.VALUES.put(Car.F_DRIVE_MODE, 1);
         pump(4000);
         assertEquals(AptivCarSettingFunction.SENT.toString(), 2, AptivCarSettingFunction.SENT.size());
@@ -156,7 +158,8 @@ public class AutoTest {
         AptivCarHvacFunction.VALUES.put(Car.H_T10_DRIVER, 220);
         AptivCarHvacFunction.VALUES.put(Car.H_FAN8, 0);   // the climate not up yet: reads 0
         android.content.SharedPreferences p = RuntimeEnvironment.getApplication().getSharedPreferences("h6dash", 0);
-        p.edit().clear().putBoolean("demo", false).putBoolean("controls.on", false).putInt(Auto.K_START_MODE, -1)
+        p.edit().clear().putBoolean("demo", false).putBoolean("controls.on", false)
+                .putBoolean(Auto.K_LEAVE, true).putBoolean(Auto.K_HOT, true).putBoolean(ClimateAuto.K_COOL, true).putBoolean(ClimateAuto.K_SHADE, true).putInt(Auto.K_START_MODE, -1)
                 .putBoolean(Auto.K_HEAT, false).putInt(ClimateAuto.K_OWN_T, 220).putInt(ClimateAuto.K_OWN_F, 2).commit();
         ac = Robolectric.buildActivity(MainActivity.class, new Intent().putExtra("demo", false).putExtra("tab", 11)).setup();
         waitFor(() -> Integer.valueOf(6).equals(AptivCarHvacFunction.VALUES.get(Car.H_FAN8))

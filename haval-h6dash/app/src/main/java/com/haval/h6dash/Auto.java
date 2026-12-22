@@ -15,6 +15,22 @@ import android.util.Log;
 final class Auto {
     private Auto() {}
 
+    /**
+     * Automations that move or change something in the car start switched off on a new install (2026-12-22: other H6
+     * owners try this on cars it was never tested on). Where H6 Dash was already in use they were on unless switched
+     * off, and stay as they were. Written once, before anything reads them.
+     */
+    static final String K_DEFAULTS = "auto.defaults";
+    static final String[] OPT_IN = {"auto.leave", "auto.hot", "clim.cool", "clim.tunnel", "clim.dust", "clim.shade"};
+    static synchronized void defaults(SharedPreferences p) {
+        if (p.contains(K_DEFAULTS)) return;
+        boolean inUse = p.contains("trip.drive.started") || p.contains("tab");
+        SharedPreferences.Editor e = p.edit().putInt(K_DEFAULTS, 1);
+        for (String k : OPT_IN) if (!p.contains(k)) e.putBoolean(k, inUse);
+        e.commit();
+        L.i("auto: automations " + (inUse ? "kept as they were" : "off until switched on"));
+    }
+
     static final String K_MODE = "auto.mode", K_MODE_SAVED = "auto.mode.saved";
     /**
      * Drive mode at start (driver, 2026-12-20: "remember" didn't hold; "set it between eco and normal at start of
@@ -33,7 +49,7 @@ final class Auto {
     // all; locking the car while the screen is still on closes them straight away.
     static final String K_LEAVE = "auto.leave";
     static final long LEAVE_MS = 3000;
-    static boolean leaveOn(SharedPreferences p) { return p.getBoolean(K_LEAVE, true); }
+    static boolean leaveOn(SharedPreferences p) { return p.getBoolean(K_LEAVE, false); }
     /** When the countdown ends (0: none). */
     static volatile long leaveAt;
     private static boolean leaveWasRunning;
@@ -116,14 +132,14 @@ final class Auto {
         if (lockedNow && !c.prefs.getBoolean(K_PARK_LOCKED, false)) { c.prefs.edit().putBoolean(K_PARK_LOCKED, true).apply(); L.i("auto: locked while parked"); }
         leaveLockWas = lk;
         if (leaveAt > 0 && now >= leaveAt) { leaveAt = 0; if (open) c.controls.autoCloseAll("Engine off: close all"); openWhileOn = false; }
-        String r = c.controls.last;
-        if (leaveOffAt > 0 && c.controls.lastAt >= leaveOffAt && (r.startsWith("Engine off: close all: ") || r.startsWith("Car locked: close all: ")))
+        String r = c.controls.lastClose;
+        if (leaveOffAt > 0 && c.controls.lastCloseAt >= leaveOffAt)
             leaveNote(c, r.substring(r.indexOf(": close all: ") + 2));
     }
     static final double HOT_C = 30;
     static final long HOT_OPEN_MS = 60000;
     static final double HOT_CLOSE_KMH = 30;
-    static boolean hotOn(SharedPreferences p) { return p.getBoolean(K_HOT, true); }
+    static boolean hotOn(SharedPreferences p) { return p.getBoolean(K_HOT, false); }
     private static boolean hotDone;
     private static long hotOpenedAt;
     /**
@@ -420,10 +436,14 @@ final class Auto {
     /** Whether c runs the automations now (none claimed yet counts too). */
     static synchronized boolean owns(Car c) { return !c.demo && (owner == null || owner == c); }
     /** The Car that just started takes over the automations (the drive's state carries on). */
-    static synchronized void claim(Car c) { if (!c.demo) owner = c; }
+    static synchronized void claim(Car c) {
+        if (c.demo) return;
+        if (owner != null && owner != c) owner.saveTripsNow();   // the trips carry on from there
+        owner = c;
+    }
     /** A stopped Car lets go, so the next one to tick takes over. */
     static synchronized void release(Car c) { if (owner == c) owner = null; }
 
     static synchronized void reset() {
-        ClimateAuto.reset(); cycleOn = modeDone = heatDone = hotDone = false; leaveAt = leaveOffAt = 0; leaveDone = leaveWasRunning = openWhileOn = false; leaveLockWas = null; hotOpenedAt = shadeBackFrom = 0; hotRoofPrev = hotRoofSettled = null; onAt = modeHeldAt = modeSentAt = 0; modeTries = 0; seatLvl = -1; last = ""; }
+        ClimateAuto.reset(); Car.resetDriveClock(); cycleOn = modeDone = heatDone = hotDone = false; leaveAt = leaveOffAt = 0; leaveDone = leaveWasRunning = openWhileOn = false; leaveLockWas = null; hotOpenedAt = shadeBackFrom = 0; hotRoofPrev = hotRoofSettled = null; onAt = modeHeldAt = modeSentAt = 0; modeTries = 0; seatLvl = -1; last = ""; }
 }

@@ -14,7 +14,7 @@ running natively on the car's own 1920 × 720 screen.
 ![Version](https://img.shields.io/badge/version-1.11-b3122e)
 ![Android](https://img.shields.io/badge/Android-9%20(API%2028)-3ddc84)
 ![Head unit](https://img.shields.io/badge/head%20unit-Aptiv%20gwmv3-555)
-![Tests](https://img.shields.io/badge/off--car%20tests-110-2e7d32)
+![Tests](https://img.shields.io/badge/off--car%20tests-118-2e7d32)
 ![Drive](https://img.shields.io/badge/layout-right--hand%20drive-444)
 
 <img src="haval-h6dash/docs/screenshots/home.png" alt="H6 Dash Home page" width="100%">
@@ -238,11 +238,12 @@ the choice is remembered.
 ## Automations
 
 Each one has its own switch, runs once per drive, and **stops the moment you change the same
-thing yourself**, leaving your setting in place.
+thing yourself**, leaving your setting in place. On a new install, the ones that move glass or
+change the climate start switched off.
 
 | Automation | What it does |
 |---|---|
-| **Arrive cool** | After a hot park, A/C on, 16 °C and fan 6 for 1–5 minutes, then your own temperature and fan come back. The time depends on how hot the cabin got, worked out from the outside temperature, how long you were parked, and the sun. Only after you've actually been away (doors locked, or parked 15 minutes or more), never on a quick restart. |
+| **Arrive cool** | After a hot park, A/C on, 16 °C and fan 6 for 1–5 minutes, then your own temperature (each side's, with dual zone), fan or AUTO come back. The time depends on how hot the cabin got, worked out from the outside temperature, how long you were parked, and the sun. Only after you've actually been away (doors locked, or parked 15 minutes or more), never on a quick restart. |
 | **Hot-day air dump** | Above 30 °C after a hot park, the sunroof tilts for a minute to let the heat out, then closes. |
 | **Sunshade** | Closes the sunshade once a drive when the sun is over 50° and it's 28 °C or more outside; open it again and it stays open. |
 | **Recirculate by itself** | In tunnels, on dusty gravel roads, and at spots you've saved (a smoky stretch, a dump, a factory), then fresh air again after. |
@@ -317,6 +318,11 @@ release is already signed, so there is nothing to build. You do this once from a
 4. **This resets every time the car powers off**, so if ADB won't connect, switch it back on in
    Engineering Mode.
 
+> [!WARNING]
+> While wireless ADB is on, **anyone on the same Wi-Fi can control the head unit**: it asks for no
+> password or key. Use it only on your own hotspot, never on public or shared Wi-Fi, and switch it
+> off when you're done. (Over-the-air updates need it on while they install.)
+
 ### Step 2 — find the car's IP
 
 On the head unit's Wi-Fi/hotspot screen, note its IP address. On a phone hotspot it's often
@@ -372,8 +378,15 @@ engine (including the hybrid) or market, you can help it grow.
 Other H6 head units are likely to differ in ways that matter: different vehicle-property IDs, a
 different climate library, features this car doesn't have (and missing ones it does), another
 screen size, and later firmware where the install route or Engineering Mode has changed. The app is
-built defensively — it shows a dash for anything it can't read rather than guessing — so trying it
-is low-risk, but things will be missing or wrong until they're mapped for your unit.
+built defensively — it shows a dash for anything it can't read rather than guessing — but it has
+only ever controlled one car, so things will be missing or wrong until they're mapped for your unit.
+
+> [!IMPORTANT]
+> H6 Dash can move windows, the sunroof and the sunshade, and change climate and drive settings. On a
+> new install, everything that does this **by itself** starts switched off (closing the windows when
+> you leave, the hot-day sunroof tilt, Arrive cool, automatic recirculation and sunshade). Before you
+> switch any of them on, try the same control by hand with the car parked and nobody near the
+> windows, and check that it does what it says.
 
 **What a beta tester does:**
 
@@ -382,7 +395,8 @@ is low-risk, but things will be missing or wrong until they're mapped for your u
 3. Run it in demo mode first (`--ez demo true`) to see the layout, then with the car.
 4. Send back what's missing or wrong. H6 Dash can package its own diagnostics from the car with
    **no laptop** (Vehicle › Settings › Send logs — see [below](#updates-and-logs-without-a-laptop)); that log
-   is usually enough to map a new unit's values.
+   is usually enough to map a new unit's values. **Don't attach it to the issue** — it holds your
+   trips and possibly your VIN. Say in the issue that you have one and we'll agree on a private way to send it.
 
 Especially wanted: the **facelift / Coffee OS** units, the **hybrid (HEV)**, left-hand-drive
 cars, and any 2022+ firmware. If you're keen, [say hi](https://github.com/MyburghRoux/haval_h6_Infotainment/issues) — and a [coffee](https://buymeacoffee.com/Myburgh.codes) keeps the work going.
@@ -394,6 +408,10 @@ cars, and any 2022+ firmware. If you're keen, [say hi](https://github.com/Myburg
 **Send logs** (Vehicle › Settings): the head unit opens a small page on your phone's hotspot for
 15 minutes. Open the address it shows on your phone, enter the 4-digit code, and download a zip
 of the logbook, tracks, settings and log. Ten wrong codes close it.
+
+> [!CAUTION]
+> That zip shows **where your car has been** (home included) and can contain your **VIN**. Never attach
+> it to a GitHub issue or post it: issues here are public.
 
 **Updates** (Vehicle › Settings): checks this repository's
 [releases](https://github.com/MyburghRoux/haval_h6_Infotainment/releases) for a newer
@@ -461,7 +479,7 @@ apksigner sign --key platform.pk8 --cert platform.x509.pem --out H6Dash.apk alig
 Plain Android, no AndroidX. `android.car` and Aptiv's `aptiv.support.car` are reached by reflection,
 so it builds without either SDK.
 
-**110 off-car tests** in `haval-h6dash/tools/render-test` run the real page code on the desktop and
+**118 off-car tests** in `haval-h6dash/tools/render-test` run the real page code on the desktop and
 render every page to PNG (the screenshots here come from them). They cover each page with demo data,
 no car, a simulated live car and garbage values; the trip, fuel, logbook, automation and puncture
 logic; and the write guard.

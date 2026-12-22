@@ -48,7 +48,7 @@ final class PhoneShare {
         String ip = wifiIp();
         if (ip == null) { status = "Not on Wi-Fi: connect the head unit to your phone's hotspot first."; return; }
         try {
-            final ServerSocket s = new ServerSocket(PORT);
+            final ServerSocket s = new ServerSocket(PORT, 8, InetAddress.getByName(ip));   // on the hotspot's address only
             server = s;
             code = String.format(Locale.US, "%04d", new SecureRandom().nextInt(10000));
             address = "http://" + ip + ":" + PORT;

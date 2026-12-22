@@ -160,7 +160,7 @@ public class CabinTest {
         tapR(w, "openAllBtn", -1);
         waitDone(car);
         List<String> sent = AptivCarSettingFunction.SENT.subList(n, AptivCarSettingFunction.SENT.size());
-        assertEquals(sent.toString(), "[setting 321=2, setting 322=2, setting 323=2, setting 324=2, setting 325=100]", sent.toString());
+        assertEquals(sent.toString(), "[setting 321=2, setting 322=2, setting 323=2, setting 324=2, setting 326=100, setting 325=100]", sent.toString());
         assertEquals(1, car.controls.lastOk);
         // Close all
         n = AptivCarSettingFunction.SENT.size();

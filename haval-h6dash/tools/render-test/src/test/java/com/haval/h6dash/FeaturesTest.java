@@ -145,7 +145,8 @@ public class FeaturesTest {
 
     private MainActivity start(int tab) {
         android.content.SharedPreferences p = RuntimeEnvironment.getApplication().getSharedPreferences("h6dash", 0);
-        p.edit().clear().putBoolean("demo", false).putFloat(Logbook.K_PRICE, 23.5f).commit();
+        p.edit().clear().putBoolean("demo", false).putBoolean(Auto.K_LEAVE, true).putBoolean(Auto.K_HOT, true)
+                .putBoolean(ClimateAuto.K_COOL, true).putBoolean(ClimateAuto.K_TUNNEL, true).putBoolean(ClimateAuto.K_DUST, true).putBoolean(ClimateAuto.K_SHADE, true).putFloat(Logbook.K_PRICE, 23.5f).commit();
         ac = Robolectric.buildActivity(MainActivity.class, new Intent().putExtra("demo", false).putExtra("tab", tab)).setup();
         return ac.get();
     }

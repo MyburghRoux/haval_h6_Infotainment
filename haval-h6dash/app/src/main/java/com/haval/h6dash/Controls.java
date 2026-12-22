@@ -32,6 +32,17 @@ final class Controls {
     private final ExecutorService ex = Executors.newSingleThreadExecutor(new ThreadFactory() {
         public Thread newThread(Runnable r) { Thread t = new Thread(r, "h6dash-controls"); t.setDaemon(true); return t; }
     });
+    /**
+     * Windows, sunroof and sunshade go out on their own thread (2026-12-22): they take up to 15 s to read back, and
+     * behind each other or behind the climate a Close waited that long. A newer one ends the wait for the last.
+     */
+    private final ExecutorService bodyEx = Executors.newSingleThreadExecutor(new ThreadFactory() {
+        public Thread newThread(Runnable r) { Thread t = new Thread(r, "h6dash-body"); t.setDaemon(true); return t; }
+    });
+    private final java.util.concurrent.atomic.AtomicInteger bodyWaiting = new java.util.concurrent.atomic.AtomicInteger();
+    /** The last result of a close-all when leaving, kept apart from the climate's results (Auto's note reads it). */
+    volatile String lastClose = "";
+    volatile long lastCloseAt;
     /** Last result, for the Climate tab: text, when, and whether the car confirmed it. */
     volatile String last = "";
     volatile long lastAt;
@@ -295,7 +306,7 @@ final class Controls {
                 if (isBody(fn)) return bodyTook(a, fn, v);
                 Integer r = a.value(fn); return r != null && (fn == Car.F_WHEEL_HEAT ? (r != 0) == (v != 0) : r == v);
             }
-        }, isBody(fn) ? bodyMs : verifyMs);
+        }, isBody(fn) ? bodyMs : verifyMs, false, isBody(fn));
     }
 
     /**
@@ -325,7 +336,7 @@ final class Controls {
                 for (int[] st : steps) if (!bodyTook(a, st[0], st[1])) return false;
                 return true;
             }
-        }, bodyMs);
+        }, bodyMs, false, true);
     }
 
     /** The phone projection switches the CarPlay and Android Auto apps read (driver's yes, 2026-12-17). */
@@ -492,7 +503,7 @@ final class Controls {
                 Integer got = r.kind == TestTable.HVAC ? a.hvacValue(r.id) : a.value(r.id);
                 return got != null && got == v;
             }
-        }, body ? bodyMs : verifyMs);
+        }, body ? bodyMs : verifyMs, false, body);
     }
 
     static final long THEME_MS = 45000;
@@ -504,9 +515,9 @@ final class Controls {
         report(name + ": not allowed", -1);
     }
 
-    private void send(final String what, final Op op) { send(what, op, verifyMs); }
+    private void send(final String what, final Op op) { send(what, op, verifyMs, false); }
 
-    private void send(final String what, final Op op, final long verify) { send(what, op, verify, false); }
+    private void send(String what, Op op, long verify, boolean auto) { send(what, op, verify, auto, false); }
 
     /**
      * An automation the driver switched on (Auto: remembered drive mode, automatic heating): the same
@@ -523,7 +534,7 @@ final class Controls {
             public boolean took(AptivBridge a) {
                 Integer r = a.value(fn); return r != null && (fn == Car.F_WHEEL_HEAT ? (r != 0) == (v != 0) : r == v);
             }
-        }, verifyMs, true);
+        }, verifyMs, true, isBody(fn));
     }
 
     /**
@@ -536,7 +547,7 @@ final class Controls {
         send(name, new Op() {
             public String go(AptivBridge a) { return a.sendSetting(Car.F_ROOF, Car.ROOF_CLOSE); }
             public boolean took(AptivBridge a) { Integer r = a.value(Car.F_ROOF); return r != null && r == Car.ROOF_CLOSE; }
-        }, bodyMs, true);
+        }, bodyMs, true, true);
     }
 
     /** Close all when leaving (2026-12-19): the open windows, the sunroof and (2026-12-20) the sunshade, closing only, as an automation. */
@@ -555,7 +566,7 @@ final class Controls {
                 return null;
             }
             public boolean took(AptivBridge a) { for (int[] st : steps) if (!bodyTook(a, st[0], st[1])) return false; return true; }
-        }, bodyMs, true);
+        }, bodyMs, true, true);
     }
 
     /** Automatic seat heating stepping down (driver, 2026-12-22): the driver's seat to 2, 1 or off, at any speed; never up to 3. */
@@ -575,14 +586,16 @@ final class Controls {
         send(name, new Op() {
             public String go(AptivBridge a) { return a.sendSetting(Car.F_SHADE, Car.ROOF_CLOSE); }
             public boolean took(AptivBridge a) { Integer r = a.value(Car.F_SHADE); return r != null && r == Car.ROOF_CLOSE; }
-        }, bodyMs, true);
+        }, bodyMs, true, true);
     }
 
-    private void send(final String what, final Op op, final long verify, boolean auto) {
+    private void send(final String what, final Op op, final long verify, boolean auto, final boolean body) {
         if (!auto && !enabled()) { report("Controls are off", -1); return; }
         if (car.demo) { report(what + ": demo mode, nothing sent", -1); return; }
         report(what + ": sending", 0);
-        ex.execute(new Runnable() { public void run() {
+        if (body) bodyWaiting.incrementAndGet();
+        (body ? bodyEx : ex).execute(new Runnable() { public void run() {
+            if (body) bodyWaiting.decrementAndGet();
             AptivBridge a = car.aptiv;
             String err = op.go(a);
             if (err != null) {
@@ -597,6 +610,7 @@ final class Controls {
             while (!ok && System.currentTimeMillis() < end) {
                 try { Thread.sleep(stepMs); } catch (InterruptedException e) { return; }
                 ok = op.took(a);
+                if (!ok && body && bodyWaiting.get() > 0) { L.i("control: " + what + " sent, a newer one follows"); return; }
             }
             L.i("control: " + what + (ok ? " confirmed by the car" : " sent, car did not confirm in " + verify / 1000 + " s"));
             report(what + (ok ? ": car confirmed" : ": sent, car didn't confirm"), ok ? 1 : 0);
@@ -604,5 +618,8 @@ final class Controls {
         }});
     }
 
-    private void report(String s, int ok) { last = s; lastOk = ok; lastAt = System.currentTimeMillis(); L.i("control: " + s); }
+    private synchronized void report(String s, int ok) {
+        if (s.contains(": close all: ")) { lastClose = s; lastCloseAt = System.currentTimeMillis(); }
+        last = s; lastOk = ok; lastAt = System.currentTimeMillis(); L.i("control: " + s);
+    }
 }

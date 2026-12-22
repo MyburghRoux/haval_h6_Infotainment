@@ -299,6 +299,7 @@ final class Car {
         aptiv = new AptivBridge(ctx);
         themes = new ThemeBridge(ctx);
         prefs = ctx.getSharedPreferences("h6dash", Context.MODE_PRIVATE);
+        Auto.defaults(prefs);
         autoNight.shown = prefs.getBoolean(K_NIGHT_LAST, false);   // start in the look shown last
         L.load(prefs);
         // "Invert pitch" was a switch on top of the learned forward direction. Since forward stopped flipping
@@ -520,8 +521,23 @@ final class Car {
     volatile double fuelPctSmooth = Double.NaN, fuelLSmooth = Double.NaN;
     private long fuelSmoothAt;
 
+    /**
+     * After a break in the readings (the screen was away, CarPlay in front) the smoothed level is old: it starts again
+     * from the average of FUEL_HOLD_MS of fresh readings, and nothing is counted until then (2026-12-22).
+     */
+    static final long FUEL_GAP_MS = 60000, FUEL_HOLD_MS = 20000;
+    private long fuelHoldUntil;
+    private double holdPct, holdL; private int holdN;
+    private boolean fuelHeld(long now) { return now < fuelHoldUntil; }
+
     void smoothFuel(long now) {
         if (now - fuelSmoothAt < 500) return;
+        if (fuelSmoothAt != 0 && now - fuelSmoothAt > FUEL_GAP_MS) { fuelHoldUntil = now + FUEL_HOLD_MS; holdPct = holdL = 0; holdN = 0; }
+        if (fuelHeld(now) && !Double.isNaN(fuelPct) && !Double.isNaN(fuelL)) {
+            holdPct += fuelPct; holdL += fuelL; holdN++;
+            fuelPctSmooth = holdPct / holdN; fuelLSmooth = holdL / holdN; fuelSmoothAt = now;
+            return;
+        }
         double dt = fuelSmoothAt == 0 ? 0 : Math.min(10, (now - fuelSmoothAt) / 1000.0);
         fuelSmoothAt = now;
         boolean moving = !Double.isNaN(speedKmh) && speedKmh > 3;
@@ -550,15 +566,31 @@ final class Car {
     long bornAt = System.currentTimeMillis();   // tests move it back
     static final long FUEL_SETTLE_MS = 120000;
     private boolean fuelWasSettled;
-    boolean fuelSettled(long now) { return demo || (now - bornAt >= FUEL_SETTLE_MS && !Double.isNaN(fuelL)); }
+    boolean fuelSettled(long now) { return demo || (fuelTrusted(now) && !fuelHeld(now)); }
+    private boolean fuelTrusted(long now) { return now - bornAt >= FUEL_SETTLE_MS && !Double.isNaN(fuelL); }
+
+    /**
+     * When the drive now going began: engine on after a minute or more off (this car sends no ignition, so "This drive"
+     * only started again with the app; 2026-12-22). Shared by the screen's car and the background one.
+     */
+    static final long DRIVE_OFF_MS = 60000;
+    private static long offSince, driveFrom;
+    static synchronized void resetDriveClock() { offSince = driveFrom = 0; }
+    private static synchronized long driveClock(Car c, long now) {
+        if (Auto.knownOff(c)) { if (offSince == 0) offSince = now; }
+        else if (offSince != 0 && Auto.running(c)) { if (now - offSince >= DRIVE_OFF_MS) driveFrom = now; offSince = 0; }
+        return driveFrom;
+    }
 
     /** Once a second with live data. */
     void stepTrips(long now) {
-        if (quiet) return;
-        boolean settled = fuelSettled(now);
-        if (settled && !fuelWasSettled) { fuelLSmooth = fuelL; fuelPctSmooth = fuelPct; }   // start the smoothing from the trusted value
-        fuelWasSettled = settled;
+        if (!Auto.owns(this)) return;   // one car at a time: the screen's, or the background one while it's away
+        long from = driveClock(this, now);
+        boolean trusted = fuelTrusted(now);
+        if (trusted && !fuelWasSettled) { fuelLSmooth = fuelL; fuelPctSmooth = fuelPct; }   // start the smoothing from the trusted value
+        fuelWasSettled = trusted;
         smoothFuel(now);
+        boolean settled = fuelSettled(now);
         double odo = odoKm, fuel = settled ? fuelPctSmooth : Double.NaN, sp = speedKmh;
         boolean haveAny = !Double.isNaN(odo) || !Double.isNaN(sp);
         if (!haveAny) return;
@@ -568,8 +600,9 @@ final class Car {
         // first data since the app started: carry on only if this drive was still going a moment ago
         if (lastTripStep == 0 && (drive.startedAt == 0 || now - drive.updatedAt > 30 * 60000L || now < drive.updatedAt)) drive.reset(now, odo, fuel);
         else if (ignOn && ignWasOff) drive.reset(now, odo, fuel);
+        else if (from > drive.startedAt) drive.reset(now, odo, fuel);
         if (tank.startedAt == 0) tank.reset(now, odo, fuel);
-        else if (settled && !Double.isNaN(fuelPct) && !Double.isNaN(tank.lastFuel) && fuelPct - tank.lastFuel >= 8 && (Double.isNaN(sp) || sp < 3)) {
+        else if (trusted && !Double.isNaN(fuelPct) && !Double.isNaN(tank.lastFuel) && fuelPct - tank.lastFuel >= 8 && (Double.isNaN(sp) || sp < 3)) {
             tank.reset(now, odo, fuelPct);
             fuelPctSmooth = fuelPct; fuel = fuelPct;   // start the smoothing again from the full tank
             L.i("trip: refuel seen, " + Math.round(fuel) + "% now");
@@ -606,6 +639,7 @@ final class Car {
     void start() {
         Auto.claim(this);
         if (running) return;
+        if (!demo) for (Trip t : trips) t.load(prefs);   // the background car counted while this one was away
         running = true;
         synchronized (this) {   // coming back to the screen gives a missing service three fresh tries
             if (bridgeTries >= 3 && !bridge.isConnected()) bridgeTries = 0;
@@ -623,11 +657,15 @@ final class Car {
         if (!demo && !quiet) obd.start();
     }
 
-    void stop() { Auto.release(this); running = false; if (poller != null) poller.interrupt(); obd.stop(); if (!quiet) { saveTripsNow(); driveLog.flush(); } }
+    void stop() {
+        // Not when the other car has taken the trips over, nor on a second stop (screen destroyed later): old figures by then.
+        if (running && Auto.owns(this)) saveTripsNow();
+        Auto.release(this); running = false; if (poller != null) poller.interrupt(); obd.stop(); if (!quiet) driveLog.flush();
+    }
 
     /**
-     * The background automations' car (AutoService): reads and the automations only. No OBD dongle,
-     * no trips, no drive log, so it never competes with the screen's car.
+     * The background automations' car (AutoService): reads, trips and the automations only. No OBD dongle,
+     * no drive log, so it never competes with the screen's car.
      */
     volatile boolean quiet;
     void startQuiet() { quiet = true; start(); }

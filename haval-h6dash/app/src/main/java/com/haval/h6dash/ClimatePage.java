@@ -66,7 +66,8 @@ final class ClimatePage extends Page {
         if (both) pend[1 - s] = next;
         final int ps = s; final String fwho = who; final int fn = carDriver ? Car.H_T_DRIVER : Car.H_T_PASS;
         final Controls fk = k;
-        for (int o = 0; o < 2; o++) if (sendTemp[o] != null) ui.removeCallbacks(sendTemp[o]);
+        // dual zone on: the other side's change waiting to go stays waiting (2026-12-22: it was dropped, unsent)
+        for (int o = 0; o < 2; o++) if (sendTemp[o] != null && (both || o == s)) ui.removeCallbacks(sendTemp[o]);
         sendTemp[s] = new Runnable() { public void run() {
             int v = pend[ps];
             if (v < 0) return;

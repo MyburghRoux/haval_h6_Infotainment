@@ -98,6 +98,8 @@ final class Updater {
         if (got == null || !ctx.getPackageName().equals(got.packageName)) { refuse(f, "the download isn't H6 Dash"); return; }
         if (got.versionCode <= me.versionCode) { refuse(f, "the download isn't newer"); return; }
         if (got.signatures == null || got.signatures.length == 0 || !got.signatures[0].equals(me.signatures[0])) { refuse(f, "the download isn't signed with your key"); return; }
+        // the download takes a while: still parked? (the offer stays, so Install can be tapped again)
+        if (!car.controls.parked()) { f.delete(); status = "Not installed: the car started moving. Park, then tap Install again."; L.i("update: moving, not installed"); return; }
         status = "Installing " + offerName + ": H6 Dash restarts by itself.";
         L.i("update: installing " + got.versionName + " (" + got.versionCode + ")");
         // through the head unit's own debug connection first: GWM's install whitelist doesn't apply there
