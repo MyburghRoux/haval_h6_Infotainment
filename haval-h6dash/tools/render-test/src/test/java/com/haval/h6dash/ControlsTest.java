@@ -156,20 +156,6 @@ public class ControlsTest {
         tapAt(p, "airTiles", 2);   // the "feet" picture
         waitDone(car);
         assertTrue(AptivCarHvacFunction.SENT.contains("value 19=2"));
-        // the windscreen picture is the front defroster; picking another direction switches it off again
-        tapAt(p, "airTiles", 4);
-        waitDone(car);
-        assertEquals(Integer.valueOf(1), AptivCarHvacFunction.VALUES.get(Car.H_FRONT_DEF));
-        assertFalse(AptivCarHvacFunction.SENT.contains("value 19=4"));
-        pump(1200);
-        assertEquals(Integer.valueOf(1), car.frontDef);
-        render(a, "live-climate-defrost.png");
-        tapAt(p, "airTiles", 0);
-        waitDone(car);
-        pump(1200);
-        assertEquals(Integer.valueOf(0), AptivCarHvacFunction.VALUES.get(Car.H_FRONT_DEF));
-        assertTrue(AptivCarHvacFunction.SENT.contains("value 19=0"));
-
         // the direct functions do nothing on this car: the presses and 38/39 still get there
         AptivCarHvacFunction.noDirect = true;
         AptivCarHvacFunction.SENT.clear();

@@ -36,9 +36,8 @@ final class ClimatePage extends Page {
     private final RectF[] pills = new RectF[8];
     private final RectF[] fanBars = new RectF[7];
     private final RectF airBtn = new RectF();
-    /** The windscreen-only picture is the front defroster: the car takes no such air direction. */
-    static final int AIR_SCREEN = 4;
-    private final RectF[] airTiles = {new RectF(), new RectF(), new RectF(), new RectF(), new RectF()};
+    /** The four directions the car takes; windscreen only is the Front defrost button (driver, 2026-12-22). */
+    private final RectF[] airTiles = {new RectF(), new RectF(), new RectF(), new RectF()};
     private final android.graphics.Path ip = new android.graphics.Path();
     // [0] right (driver) panel, [1] left (passenger) panel
     private final RectF[] minus = { new RectF(), new RectF() }, plus = { new RectF(), new RectF() };
@@ -183,12 +182,7 @@ final class ClimatePage extends Page {
             if (fanBars[i].contains(x, y)) { k.fan("Fan speed " + (i + 1), i + 1); return true; }
         }
         for (int i = 0; i < airTiles.length; i++) {
-            if (!airTiles[i].contains(x, y)) continue;
-            boolean def = car.frontDef != null && car.frontDef == 1;
-            if (i == AIR_SCREEN) { k.toggle("Front defrost", Car.H_FRONT_DEF, !def); return true; }
-            if (def) k.toggle("Front defrost", Car.H_FRONT_DEF, false);
-            k.value("Air " + Car.airflowText(i), Car.H_AIRFLOW, i);
-            return true;
+            if (airTiles[i].contains(x, y)) { k.value("Air " + Car.airflowText(i), Car.H_AIRFLOW, i); return true; }
         }
         boolean sw = car.climateSidesSwapped();
         for (int s = 0; s < 2; s++) {
@@ -274,12 +268,12 @@ final class ClimatePage extends Page {
         // arrows for where the air goes. The car's setting is lit; with controls on, a tap picks one.
         // Where the air goes means nothing while the fan is off, so nothing is lit then.
         boolean fanOff = !Double.isNaN(fan) && fan <= 0;
-        int af = fanOff ? -1 : car.frontDef != null && car.frontDef == 1 ? AIR_SCREEN : car.airflow;
+        int af = fanOff ? -1 : car.airflow;
         float ay = top + 290;
         d.text(c, ix, ay, "AIR DIRECTION", 14, Pal.DIM, Draw.MED, Draw.L, 2.5f);
-        String note = fanOff ? "fan off" : af == 7 ? "automatic" : af < 0 ? "not reported" : null;
+        String note = fanOff ? "fan off" : af == 7 ? "automatic" : af == 4 ? "windscreen" : af < 0 ? "not reported" : null;
         if (note != null) DrivePage.caps(c, d, ix + iw, ay, note, af == 7 ? Pal.AMB2 : Pal.DIM);
-        float aw = (iw - 4 * 10) / 5f, ah = 84, tyy = ay + 14;
+        float aw = (iw - 3 * 10) / 4f, ah = 84, tyy = ay + 14;
         for (int i = 0; i < airTiles.length; i++) {
             float tx = ix + i * (aw + 10);
             boolean on = af == i;
@@ -405,7 +399,7 @@ final class ClimatePage extends Page {
 
     /**
      * A seated person facing right (the dash), on a 72 x 56 grid centred at cx, cy: arrows from the
-     * dash to the face (0), face and feet (1), feet (2), feet and windscreen (3), windscreen (4).
+     * dash to the face (0), face and feet (1), feet (2), feet and windscreen (3).
      */
     private void airIcon(Canvas c, Draw d, float cx, float cy, int mode, boolean on) {
         float k = 1.15f, ox = cx - 36 * k, oy = cy - 28 * k;
@@ -417,7 +411,7 @@ final class ClimatePage extends Page {
         ip.moveTo(ox + 22 * k, oy + 21 * k); ip.lineTo(ox + 25 * k, oy + 38 * k); ip.lineTo(ox + 41 * k, oy + 38 * k); ip.lineTo(ox + 44 * k, oy + 54 * k);
         ip.moveTo(ox + 14 * k, oy + 22 * k); ip.lineTo(ox + 14 * k, oy + 46 * k); ip.lineTo(ox + 40 * k, oy + 46 * k);
         c.drawPath(ip, p);
-        boolean face = mode == 0 || mode == 1, feet = mode >= 1 && mode <= 3, screen = mode >= 3;
+        boolean face = mode == 0 || mode == 1, feet = mode >= 1 && mode <= 3, screen = mode == 3;
         if (screen) {   // the windscreen, and air up onto it
             p.setStrokeWidth(3 * k); p.setColor(Pal.FAINT);
             c.drawLine(ox + 54 * k, oy + 2 * k, ox + 68 * k, oy + 22 * k, p);

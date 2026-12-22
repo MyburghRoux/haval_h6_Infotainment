@@ -1,8 +1,8 @@
 <?xml version="1.0" encoding="utf-8"?>
 <manifest xmlns:android="http://schemas.android.com/apk/res/android"
     package="com.haval.h6dash"
-    android:versionCode="10"
-    android:versionName="1.9"
+    android:versionCode="11"
+    android:versionName="1.10"
     android:sharedUserId="android.uid.system">
 
     <uses-sdk android:minSdkVersion="28" android:targetSdkVersion="28" />
