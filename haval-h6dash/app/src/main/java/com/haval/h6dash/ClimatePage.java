@@ -36,6 +36,8 @@ final class ClimatePage extends Page {
     private final RectF[] pills = new RectF[8];
     private final RectF[] fanBars = new RectF[7];
     private final RectF airBtn = new RectF();
+    /** The windscreen-only picture is the front defroster: the car takes no such air direction. */
+    static final int AIR_SCREEN = 4;
     private final RectF[] airTiles = {new RectF(), new RectF(), new RectF(), new RectF(), new RectF()};
     private final android.graphics.Path ip = new android.graphics.Path();
     // [0] right (driver) panel, [1] left (passenger) panel
@@ -181,7 +183,12 @@ final class ClimatePage extends Page {
             if (fanBars[i].contains(x, y)) { k.fan("Fan speed " + (i + 1), i + 1); return true; }
         }
         for (int i = 0; i < airTiles.length; i++) {
-            if (airTiles[i].contains(x, y)) { k.value("Air " + Car.airflowText(i), Car.H_AIRFLOW, i); return true; }
+            if (!airTiles[i].contains(x, y)) continue;
+            boolean def = car.frontDef != null && car.frontDef == 1;
+            if (i == AIR_SCREEN) { k.toggle("Front defrost", Car.H_FRONT_DEF, !def); return true; }
+            if (def) k.toggle("Front defrost", Car.H_FRONT_DEF, false);
+            k.value("Air " + Car.airflowText(i), Car.H_AIRFLOW, i);
+            return true;
         }
         boolean sw = car.climateSidesSwapped();
         for (int s = 0; s < 2; s++) {
@@ -267,13 +274,13 @@ final class ClimatePage extends Page {
         // arrows for where the air goes. The car's setting is lit; with controls on, a tap picks one.
         // Where the air goes means nothing while the fan is off, so nothing is lit then.
         boolean fanOff = !Double.isNaN(fan) && fan <= 0;
-        int af = fanOff ? -1 : car.airflow;
+        int af = fanOff ? -1 : car.frontDef != null && car.frontDef == 1 ? AIR_SCREEN : car.airflow;
         float ay = top + 290;
         d.text(c, ix, ay, "AIR DIRECTION", 14, Pal.DIM, Draw.MED, Draw.L, 2.5f);
         String note = fanOff ? "fan off" : af == 7 ? "automatic" : af < 0 ? "not reported" : null;
         if (note != null) DrivePage.caps(c, d, ix + iw, ay, note, af == 7 ? Pal.AMB2 : Pal.DIM);
         float aw = (iw - 4 * 10) / 5f, ah = 84, tyy = ay + 14;
-        for (int i = 0; i <= Controls.AIRFLOW_MAX; i++) {
+        for (int i = 0; i < airTiles.length; i++) {
             float tx = ix + i * (aw + 10);
             boolean on = af == i;
             d.rect(c, tx, tyy, aw, ah, 14, on ? Pal.AMB_FILL : Pal.CARD2);

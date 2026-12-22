@@ -58,7 +58,7 @@ final class SettingsPage extends Page {
             p.edit().putInt(Auto.K_HEAT_BELOW, Math.max(Auto.BELOW_MIN, Math.min(Auto.BELOW_MAX, Auto.below(p) + (belowP.contains(x, y) ? 1 : -1)))).apply(); return true;
         }
         if (seatM.contains(x, y) || seatP.contains(x, y)) {
-            p.edit().putInt(Auto.K_HEAT_SEAT, Math.max(1, Math.min(3, Auto.seatLevel(p) + (seatP.contains(x, y) ? 1 : -1)))).apply(); return true;
+            p.edit().putInt(Auto.K_HEAT_STEP, Math.max(1, Math.min(Auto.HEAT_STEP_MAX, Auto.heatStep(p) + (seatP.contains(x, y) ? 1 : -1)))).apply(); return true;
         }
         for (int i = 0; i < modeR.length; i++)
             if (modeR[i].contains(x, y)) { k.setting("Drive mode " + Car.MODE_NAMES[i], Car.F_DRIVE_MODE, Car.MODES[i]); return true; }
@@ -199,14 +199,15 @@ final class SettingsPage extends Page {
         toggle(c, d, x + w - 24, y + 144, heat, heatSw);
         d.text(c, x + 44, y + 208, "below", 18, Pal.SILVER, Draw.MED, Draw.L);
         stepper(c, d, x + w - 24, y + 202, Auto.below(p) + " °C", belowM, belowP);
-        d.text(c, x + 44, y + 270, "seat level", 18, Pal.SILVER, Draw.MED, Draw.L);
-        stepper(c, d, x + w - 24, y + 264, String.valueOf(Auto.seatLevel(p)), seatM, seatP);
+        d.text(c, x + 44, y + 270, "3, 2, 1, off: each", 18, Pal.SILVER, Draw.MED, Draw.L);
+        stepper(c, d, x + w - 24, y + 264, Auto.heatStep(p) + " min", seatM, seatP);
         d.text(c, x + 24, y + 330, "Hot-day air dump", 19, Pal.TEXT, Draw.MED, Draw.L);
         // descriptions stop short of the switch on their right (w - 48 - its 72 px and a 24 px gap)
         d.textFit(c, x + 24, y + 354, car.roofFitted ? "Above 30 °C, parked: the sunroof tilts for a minute, then closes." : "Needs a sunroof.", 15, w - 144, Pal.DIM, Draw.MED, Draw.L);
         toggle(c, d, x + w - 24, y + 324, Auto.hotOn(p), hotSw);
         d.text(c, x + 24, y + 400, "Close all when leaving", 19, Pal.TEXT, Draw.MED, Draw.L);
-        d.textFit(c, x + 24, y + 424, "Engine off: windows, sunroof and sunshade close in 3 s.", 15, w - 144, Pal.DIM, Draw.MED, Draw.L);
+        String ln = p.getString(Auto.K_LEAVE_NOTE, "");
+        d.textFit(c, x + 24, y + 424, ln.isEmpty() ? "Engine off: windows, sunroof and sunshade close in 3 s." : ln + ".", 15, w - 144, Pal.DIM, Draw.MED, Draw.L);
         toggle(c, d, x + w - 24, y + 394, Auto.leaveOn(p), leaveSw);
         d.text(c, x + 24, y + 470, "Open H6 Dash at start", 19, Pal.TEXT, Draw.MED, Draw.L);
         toggle(c, d, x + w - 24, y + 464, AutoService.openOn(p), openSw);

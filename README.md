@@ -7,12 +7,14 @@
 Live car data, climate and cabin controls, trips and fuel costs, off-road tools and automations,
 running natively on the car's own 1920 × 720 screen.
 
-[**Tour**](#tour) · [**Automations**](#automations) · [**Install**](#install) · [**Download**](https://github.com/MyburghRoux/haval_h6_Infotainment/releases/latest) · [**How it works**](#how-it-works) · [**Donate**](https://buymeacoffee.com/Myburgh.codes)
+[**☕ Buy me a coffee**](https://buymeacoffee.com/Myburgh.codes) · [**Tour**](#tour) · [**Automations**](#automations) · [**Install**](#install) · [**Beta testers wanted**](#beta-testers-wanted-other-h6-versions) · [**How it works**](#how-it-works)
 
-![Version](https://img.shields.io/badge/version-1.7-b3122e)
+[![Buy me a coffee](https://img.shields.io/badge/%E2%98%95%20Buy%20me%20a%20coffee-support%20development-ffdd00?logo=buymeacoffee&logoColor=black)](https://buymeacoffee.com/Myburgh.codes)
+
+![Version](https://img.shields.io/badge/version-1.8-b3122e)
 ![Android](https://img.shields.io/badge/Android-9%20(API%2028)-3ddc84)
 ![Head unit](https://img.shields.io/badge/head%20unit-Aptiv%20gwmv3-555)
-![Tests](https://img.shields.io/badge/off--car%20tests-99%20passing-2e7d32)
+![Tests](https://img.shields.io/badge/off--car%20tests-109%20passing-2e7d32)
 ![Drive](https://img.shields.io/badge/layout-right--hand%20drive-444)
 
 <img src="haval-h6dash/docs/screenshots/home.png" alt="H6 Dash Home page" width="100%">
@@ -23,6 +25,7 @@ running natively on the car's own 1920 × 720 screen.
 
 ## Contents
 
+- [Support the project](#support-the-project)
 - [What it is](#what-it-is)
 - [Tour](#tour)
   - [Home](#home) · [Drive](#drive) · [Off-road](#off-road) · [Comfort](#comfort) · [Trips](#trips) · [Vehicle](#vehicle)
@@ -31,12 +34,26 @@ running natively on the car's own 1920 × 720 screen.
 - [Designed for the car](#designed-for-the-car)
 - [Safety: what it may change](#safety-what-it-may-change)
 - [Install](#install)
+- [Beta testers wanted (other H6 versions)](#beta-testers-wanted-other-h6-versions)
 - [Updates and logs without a laptop](#updates-and-logs-without-a-laptop)
 - [How it works](#how-it-works)
 - [Build and test](#build-and-test)
 - [Repository](#repository)
-- [Support the project](#support-the-project)
 - [Disclaimer](#disclaimer)
+
+---
+
+## Support the project
+
+H6 Dash is free and built in my own time. If it is useful to you and you would like to help keep it
+growing, you can buy me a coffee — it genuinely helps:
+
+[![Buy me a coffee](https://img.shields.io/badge/%E2%98%95%20Buy%20me%20a%20coffee-support%20development-ffdd00?logo=buymeacoffee&logoColor=black)](https://buymeacoffee.com/Myburgh.codes)
+
+> **buymeacoffee.com/Myburgh.codes**
+
+The other thing that helps just as much is **[testing it on your own H6](#beta-testers-wanted-other-h6-versions)** so it can
+support more versions.
 
 ---
 
@@ -230,7 +247,7 @@ thing yourself**, leaving your setting in place.
 | **Sunshade** | Closes the sunshade once a drive when the sun is over 50° and it's 28 °C or more outside; open it again and it stays open. |
 | **Recirculate by itself** | In tunnels, on dusty gravel roads, and at spots you've saved (a smoky stretch, a dump, a factory), then fresh air again after. |
 | **Drive mode at start** | Off, Normal or Eco: set at every start while parked, and set again if the car puts its own mode back. |
-| **Automatic seat heating** | Below a temperature you choose, at the level you choose. |
+| **Automatic seat heating** | Below a temperature you choose: starts at 3, then steps down 2, 1, off. |
 | **Close all when leaving** | Switch the engine off with a window, the sunroof or the sunshade open, and they close 3 seconds later. |
 | **Open H6 Dash at start** | H6 Dash opens on Home a few seconds after the head unit starts. |
 
@@ -273,34 +290,98 @@ Android Automotive's design guidelines, the NHTSA distraction guidelines and ISO
 
 ## Install
 
-H6 Dash must be signed with the head unit's platform key, so the unit accepts it as a system app.
-The 2021 H6 ships a test-keys build (the public AOSP test key); the key files stay out of this
-repository.
+This is the full first-time guide: connect a laptop to the car, sign the app with the head unit's
+key, and install it. You do this once from a laptop; after that the app updates itself over the air
+(see [Updates](#updates-and-logs-without-a-laptop)).
 
-1. Turn on ADB over Wi-Fi in the car's Engineering Mode, and put the head unit and your laptop on
-   the same network (a phone hotspot works).
-2. Download `H6Dash-<version>.apk` from the [latest release](https://github.com/MyburghRoux/haval_h6_Infotainment/releases/latest)
-   (or use `haval-h6dash/H6Dash.apk`), then install and launch:
+> [!IMPORTANT]
+> This works on the **2021 H6 with the APTIV `gwmv3` head unit** (the pre-facelift "Coffee OS"
+> unit). Other years and trims may differ — see [Beta testers wanted](#beta-testers-wanted-other-h6-versions)
+> before you try. Everything below happens on **your own car**. You're responsible for what you
+> install on it, and this isn't a GWM or APTIV product.
+
+### What you need
+
+- A laptop (macOS, Linux or Windows) with the **Android platform tools** (`adb`): `brew install android-platform-tools`, or download Google's SDK platform-tools.
+- The **head unit's platform key** (`platform.pk8` + `platform.x509.pem`). The 2021 unit trusts the public AOSP test key, so an app signed with it installs as a system app. The key isn't in this repo — see [Build and test](#build-and-test) for signing, or ask if you're testing.
+- A **Wi-Fi hotspot** both the car and the laptop can join (your phone's hotspot is easiest).
+
+### Step 1 — turn on wireless ADB in the car
+
+1. Put the car and your laptop **on the same hotspot**.
+2. On the head unit, open **Engineering Mode** (the GWM engineering screen built into 2021/2022
+   firmware) and switch on **wireless ADB**. This opens port 5555 on the unit.
+3. **This resets every time the car powers off**, so if ADB won't connect, switch it back on in
+   Engineering Mode.
+
+### Step 2 — find the car's IP
+
+On the head unit's Wi-Fi/hotspot screen, note its IP address. On a phone hotspot it's often
+`172.20.10.4`. If a connection times out, the displayed IP can be stale — check your hotspot's
+client list for the real one.
+
+### Step 3 — connect, install and launch
+
+Download `H6Dash-<version>.apk` from the [latest release](https://github.com/MyburghRoux/haval_h6_Infotainment/releases/latest)
+(or use `haval-h6dash/H6Dash.apk`), then:
 
 ```bash
-adb connect <car-ip>:5555
-adb root && adb connect <car-ip>:5555
-adb install -r H6Dash-1.3.apk
+adb connect <car-ip>:5555          # e.g. 172.20.10.4:5555
+adb root && adb connect <car-ip>:5555   # reconnect as root
+adb install -r H6Dash-1.8.apk
 adb shell am start -n com.haval.h6dash/.MainActivity
 ```
 
-Or, from `haval-h6dash/`, use `bash deploy.sh <car-ip> --prebuilt`, which checks that the unit installed it as the system
-user. `tools/car.sh go` does a full car visit: finds the head unit, backs up the installed version,
-installs, and records the session (see `CAR-VISIT.md`).
+**Check it took:** `adb shell dumpsys package com.haval.h6dash | grep userId` should show
+`userId=1000` (the system user). If it shows any other number, the APK wasn't signed with this
+unit's platform key, so the car data will stay empty — re-sign with the right key and reinstall.
 
-Useful launch options:
+The easy way, from `haval-h6dash/`, is `bash deploy.sh <car-ip> --prebuilt`: it connects, installs
+`H6Dash.apk`, launches it and checks the system user for you. `tools/car.sh go` does a full visit
+(find the unit, back up the installed version, install, record the session — see `CAR-VISIT.md`).
+
+### Launch options and removing it
 
 ```bash
-adb shell am start -n com.haval.h6dash/.MainActivity --ez demo true   # demo data, to see the layout
+adb shell am start -n com.haval.h6dash/.MainActivity --ez demo true   # demo data, to see the layout with no car
 adb shell am start -n com.haval.h6dash/.MainActivity --ei tab 18      # open on a page (18 = Home)
+adb uninstall com.haval.h6dash                                        # remove it
 ```
 
-To remove it: `adb uninstall com.haval.h6dash`.
+### If it won't connect
+
+| Symptom | Likely cause |
+|---|---|
+| `adb connect` hangs or times out | Wireless ADB is off (switch it on in Engineering Mode — it resets on every power-off), or the IP is wrong. |
+| `adb root` says "adbd cannot run as root" | Not the 2021 `userdebug` unit; this guide assumes that build. |
+| Install fails with `SHARED_USER_INCOMPATIBLE` | The APK isn't signed with this unit's platform key. |
+| App installs but every value is a dash | Installed as the wrong user — check `userId=1000` as above. |
+
+---
+
+## Beta testers wanted (other H6 versions)
+
+**H6 Dash is built and tested on one car — a 2021 South African H6 2.0T 4×4 with the APTIV
+`gwmv3` head unit — and I'd love to get it working on more.** If you have a different year, trim,
+engine (including the hybrid) or market, you can help it grow.
+
+Other H6 head units are likely to differ in ways that matter: different vehicle-property IDs, a
+different climate library, features this car doesn't have (and missing ones it does), another
+screen size, and later firmware where the install route or Engineering Mode has changed. The app is
+built defensively — it shows a dash for anything it can't read rather than guessing — so trying it
+is low-risk, but things will be missing or wrong until they're mapped for your unit.
+
+**What a beta tester does:**
+
+1. Get in touch (open a [GitHub issue](https://github.com/MyburghRoux/haval_h6_Infotainment/issues) with your model, year, market and head-unit type).
+2. Install it following the guide above (I can help with the signing key and the steps).
+3. Run it in demo mode first (`--ez demo true`) to see the layout, then with the car.
+4. Send back what's missing or wrong. H6 Dash can package its own diagnostics from the car with
+   **no laptop** (Vehicle › Settings › Send logs — see [below](#updates-and-logs-without-a-laptop)); that log
+   is usually enough to map a new unit's values.
+
+Especially wanted: the **facelift / Coffee OS** units, the **hybrid (HEV)**, left-hand-drive
+cars, and any 2022+ firmware. If you're keen, [say hi](https://github.com/MyburghRoux/haval_h6_Infotainment/issues) — and a [coffee](https://buymeacoffee.com/Myburgh.codes) keeps the work going.
 
 ---
 
@@ -376,7 +457,7 @@ apksigner sign --key platform.pk8 --cert platform.x509.pem --out H6Dash.apk alig
 Plain Android, no AndroidX. `android.car` and Aptiv's `aptiv.support.car` are reached by reflection,
 so it builds without either SDK.
 
-**99 off-car tests** in `haval-h6dash/tools/render-test` run the real page code on the desktop and
+**109 off-car tests** in `haval-h6dash/tools/render-test` run the real page code on the desktop and
 render every page to PNG (the screenshots here come from them). They cover each page with demo data,
 no car, a simulated live car and garbage values; the trip, fuel, logbook, automation and puncture
 logic; and the write guard.
@@ -396,14 +477,6 @@ Developer notes: [haval-h6dash/README.md](haval-h6dash/README.md).
 | `main` | **H6 Dash**: the app, its tests, screenshots and tools, in [`haval-h6dash/`](haval-h6dash/) |
 | [`research`](https://github.com/MyburghRoux/haval_h6_Infotainment/tree/research) | How the head unit was opened up, the system reconnaissance, the command reference, possible modifications and a browser mock-up |
 | [`docs/hacks-master-list`](https://github.com/MyburghRoux/haval_h6_Infotainment/tree/docs/hacks-master-list) | Earlier experiments: the first live-data app, the signing probe and a WebView dashboard |
-
----
-
-## Support the project
-
-H6 Dash is free. If it is useful to you and you would like to help with its development, you can make a donation:
-
-[![Buy me a coffee](https://img.shields.io/badge/Buy%20me%20a%20coffee-donate-ffdd00?logo=buymeacoffee&logoColor=black)](https://buymeacoffee.com/Myburgh.codes)
 
 ---
 

@@ -45,7 +45,7 @@ public class ControlsTest {
         AptivCarSettingFunction.GEAR = null;
         AptivCarHvacFunction.VALUES.clear();
         AptivCarHvacFunction.SENT.clear();
-        AptivCarHvacFunction.ignore = false;
+        AptivCarHvacFunction.ignore = AptivCarHvacFunction.noDirect = false;
         CarPropertyManager.put(Car.P_SPEED, 0, 0f);
         CarPropertyManager.put(Car.P_ODO, 0, 61234f);
         AptivCarSettingFunction.VALUES.put(Car.F_SEAT_HEAT_D, 2);
@@ -61,12 +61,18 @@ public class ControlsTest {
         AptivCarHvacFunction.VALUES.put(Car.H_AIRFLOW, 1);
     }
 
-    @After public void carOff() { android.car.Car.available = false; AptivCarHvacFunction.ignore = false; }
+    @After public void carOff() { android.car.Car.available = false; AptivCarHvacFunction.ignore = AptivCarHvacFunction.noDirect = false; }
 
     @Test public void allowList() {
         assertTrue(Controls.allowedAction(Car.H_AC));
         assertFalse("drive mode is not a climate action", Controls.allowedAction(Car.F_DRIVE_MODE));
         assertFalse("the fan goes through its buttons, not a value", Controls.allowedValue(Car.H_FAN, 3));
+        assertTrue(Controls.allowedValue(Car.H_VR_FAN, 7));
+        assertFalse(Controls.allowedValue(Car.H_VR_FAN, 0));
+        assertFalse(Controls.allowedValue(Car.H_VR_FAN, 8));
+        assertTrue(Controls.allowedValue(Car.H_VR_T_PASS, 160));
+        assertFalse(Controls.allowedValue(Car.H_VR_T_DRIVER, 330));
+        assertFalse("screen only isn't an air direction the car takes", Controls.allowedValue(Car.H_AIRFLOW, 4));
         assertTrue(Controls.allowedValue(Car.H_T_DRIVER, 205));
         assertFalse("tenths of a degree, not a step number", Controls.allowedValue(Car.H_T_DRIVER, 1));
         assertFalse(Controls.allowedValue(Car.H_T_DRIVER, 325));
@@ -84,6 +90,13 @@ public class ControlsTest {
         assertFalse(Controls.allowedSetting(Car.F_STOP_START, 2));
         assertTrue(Controls.allowedSetting(Car.F_WHEEL_HEAT, 1));
         assertFalse(Controls.allowedSetting(Car.F_WHEEL_HEAT, 2));
+    }
+
+    private static int count(String start) { int n = 0; for (String s : AptivCarHvacFunction.SENT) if (s.startsWith(start)) n++; return n; }
+    private static void waitFor(int fn, int v) throws Exception {
+        long end = System.currentTimeMillis() + 12000;
+        while (System.currentTimeMillis() < end && !Integer.valueOf(v).equals(AptivCarHvacFunction.VALUES.get(fn))) pump(100);
+        assertEquals(AptivCarHvacFunction.SENT.toString(), Integer.valueOf(v), AptivCarHvacFunction.VALUES.get(fn));
     }
 
     @Test public void climateControlsEndToEnd() throws Exception {
@@ -125,23 +138,50 @@ public class ControlsTest {
         car.controls.toggle("A/C", Car.H_AC, false);
         waitDone(car);
         assertEquals(n0, AptivCarHvacFunction.SENT.size());
-        // fan bar 5 from 3: two presses of fan up
+        // fan bar 5 from 3: one direct value, no presses
         p.tap(1290, 160);
         waitDone(car);
         assertEquals(Integer.valueOf(5), AptivCarHvacFunction.VALUES.get(Car.H_FAN8));
-        assertEquals(2, java.util.Collections.frequency(AptivCarHvacFunction.SENT, "action 36=1"));
+        assertTrue(AptivCarHvacFunction.SENT.contains("value 82=5"));
+        assertFalse(AptivCarHvacFunction.SENT.contains("action 36=1"));
         assertEquals(1, car.controls.lastOk);
         // driver +: 20.0 -> 20.5 °C, sent in tenths
         pump(1200);
         tapAt(p, "plus", 0);
         pump(1300);                            // sent once no tap has come for a second
         waitDone(car);
-        assertTrue(AptivCarHvacFunction.SENT.toString(), AptivCarHvacFunction.SENT.contains("value 38=205"));
+        assertTrue(AptivCarHvacFunction.SENT.toString(), AptivCarHvacFunction.SENT.contains("value 80=205"));
         assertEquals(car.controls.last, 1, car.controls.lastOk);
         // air direction: face and feet -> feet
         tapAt(p, "airTiles", 2);   // the "feet" picture
         waitDone(car);
         assertTrue(AptivCarHvacFunction.SENT.contains("value 19=2"));
+        // the windscreen picture is the front defroster; picking another direction switches it off again
+        tapAt(p, "airTiles", 4);
+        waitDone(car);
+        assertEquals(Integer.valueOf(1), AptivCarHvacFunction.VALUES.get(Car.H_FRONT_DEF));
+        assertFalse(AptivCarHvacFunction.SENT.contains("value 19=4"));
+        pump(1200);
+        assertEquals(Integer.valueOf(1), car.frontDef);
+        render(a, "live-climate-defrost.png");
+        tapAt(p, "airTiles", 0);
+        waitDone(car);
+        pump(1200);
+        assertEquals(Integer.valueOf(0), AptivCarHvacFunction.VALUES.get(Car.H_FRONT_DEF));
+        assertTrue(AptivCarHvacFunction.SENT.contains("value 19=0"));
+
+        // the direct functions do nothing on this car: the presses and 38/39 still get there
+        AptivCarHvacFunction.noDirect = true;
+        AptivCarHvacFunction.SENT.clear();
+        int[] fans = {2, 4, 3};
+        for (int f : fans) { car.controls.fan("Fan speed " + f, f); waitFor(Car.H_FAN8, f); }
+        assertEquals("given up on after two misses", 2, count("value 82="));
+        assertTrue(AptivCarHvacFunction.SENT.contains("action 37=1"));
+        int[] temps = {190, 220, 205};
+        for (int t : temps) { car.controls.temp("Temperature", Car.H_T_DRIVER, t); waitFor(Car.H_T10_DRIVER, t); }
+        assertEquals(2, count("value 80="));
+        assertTrue(AptivCarHvacFunction.SENT.contains("value 38=-10"));
+        AptivCarHvacFunction.noDirect = false;
         // driver seat heat: level 2 -> tap the third bar -> 3; tap it again -> off
         pump(1200);
         tapAt(p, "heatTile", 0);
@@ -164,6 +204,7 @@ public class ControlsTest {
         assertTrue(car.controls.last, car.controls.last.contains("didn't confirm"));
         AptivCarHvacFunction.ignore = false;
 
+        // (the direct functions were given up on above)
         // swapped sides: the right panel shows (and now sets) the car's passenger zone
         car.setClimateSidesSwapped(true);
         pump(1200);

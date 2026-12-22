@@ -38,7 +38,7 @@ final class Auto {
     static volatile long leaveAt;
     private static boolean leaveWasRunning;
     private static Integer leaveLockWas;
-    static void leaveCancel() { if (leaveAt > 0) { leaveAt = 0; L.i("auto: leave close cancelled"); } }
+    static void leaveCancel() { if (leaveAt > 0) { leaveAt = 0; Car c = owner; if (c != null) leaveNote(c, "you tapped to keep them open"); L.i("auto: leave close cancelled"); } }
 
     /** Some window, the sunroof or the sunshade can't be read right now. */
     static boolean anyUnread(Car c) {
@@ -65,32 +65,60 @@ final class Auto {
         return read ? any : null;
     }
     private static boolean openWhileOn;
+    /**
+     * Just after switching off the positions are read afresh every second, not taken from up to 5 s before
+     * (driver, 2026-12-21: no countdown and the windows stayed open), and an open window found in these
+     * seconds still starts the countdown, once. Anything opened later is the driver's choice and stays.
+     */
+    static final long LEAVE_WATCH_MS = 6000;
+    private static long leaveOffAt;
+    private static boolean leaveDone;
+    /** What happened at the last switch-off, for Settings (kept without Diagnostic logging: one line). */
+    static final String K_LEAVE_NOTE = "auto.leaveNote";
+    private static String leaveTime = "";
+    private static void leaveNote(Car c, String s) {
+        String n = "Last switch-off " + leaveTime + ": " + s;
+        if (!n.equals(c.prefs.getString(K_LEAVE_NOTE, ""))) { c.prefs.edit().putString(K_LEAVE_NOTE, n).apply(); L.i("auto: " + n); }
+    }
 
     private static void leaveStep(Car c, long now) {
         Integer lk = c.doorsLocked;
         if (running(c)) {
-            leaveAt = 0; leaveWasRunning = true; leaveLockWas = lk;
+            leaveAt = leaveOffAt = 0; leaveDone = false; leaveWasRunning = true; leaveLockWas = lk;
             Boolean o = openNow(c);
             if (o != null) openWhileOn = o;
             return;
         }
+        boolean justOff = leaveWasRunning && knownOff(c);
+        if (justOff) { leaveOffAt = now; leaveTime = new java.text.SimpleDateFormat("HH:mm", java.util.Locale.US).format(new java.util.Date(now)); }
+        boolean watching = leaveOffAt > 0 && now - leaveOffAt <= LEAVE_WATCH_MS;
+        if (watching || leaveAt > 0) { try { c.readCabin(); lk = c.doorsLocked; } catch (Throwable t) { L.w("auto: cabin at switch-off: " + t); } }
         Boolean o = openNow(c);
         boolean on = leaveOn(c.prefs), open = o != null ? o || (openWhileOn && anyUnread(c)) : openWhileOn;
-        if (leaveWasRunning && knownOff(c)) {
+        if (justOff) {
             leaveWasRunning = false;
             ParkState.save(c, now, true);   // where and how the car was left, for the next start
             L.i("auto: switched off (power mode " + c.powerMode + ")" + (open ? ", a window or the sunroof is open" : ""));
+        }
+        if (watching && !leaveDone) {
             boolean parked = Double.isNaN(c.speedKmh) || c.speedKmh < 3;
-            if (on && open && parked) { leaveAt = now + LEAVE_MS; L.i("auto: engine off with windows open, closing in 3 s"); }
+            if (on && open && parked) {
+                leaveDone = true; leaveAt = now + LEAVE_MS;
+                L.i("auto: engine off with windows open, closing in 3 s");
+                leaveNote(c, "something was open, counting down");
+            } else leaveNote(c, !on ? "close all is off" : !open ? "everything read closed" : "the car read as still moving");
         }
         // Locked from outside: the doors going from unlocked to locked with the engine off. Doors that were
         // already locked from driving don't count (driver, 2026-12-20: off and straight on again, never left
         // the seat, and Arrive cool ran because the doors were still locked from the drive).
         boolean lockedNow = lk != null && lk == 1 && leaveLockWas != null && leaveLockWas == 0;
-        if (on && open && lockedNow) { leaveAt = 0; c.controls.autoCloseAll("Car locked: close all"); openWhileOn = false; }
+        if (on && open && lockedNow) { leaveAt = 0; leaveDone = true; c.controls.autoCloseAll("Car locked: close all"); openWhileOn = false; }
         if (lockedNow && !c.prefs.getBoolean(K_PARK_LOCKED, false)) { c.prefs.edit().putBoolean(K_PARK_LOCKED, true).apply(); L.i("auto: locked while parked"); }
         leaveLockWas = lk;
         if (leaveAt > 0 && now >= leaveAt) { leaveAt = 0; if (open) c.controls.autoCloseAll("Engine off: close all"); openWhileOn = false; }
+        String r = c.controls.last;
+        if (leaveOffAt > 0 && c.controls.lastAt >= leaveOffAt && (r.startsWith("Engine off: close all: ") || r.startsWith("Car locked: close all: ")))
+            leaveNote(c, r.substring(r.indexOf(": close all: ") + 2));
     }
     static final double HOT_C = 30;
     static final long HOT_OPEN_MS = 60000;
@@ -106,8 +134,8 @@ final class Auto {
     static final String K_HOT_SHADE = "auto.hotShade";
     static final long SHADE_BACK_MS = 30000;
     private static long shadeBackFrom;
-    static final String K_HEAT = "auto.heat", K_HEAT_BELOW = "auto.heat.below", K_HEAT_SEAT = "auto.heat.seat";
-    static final int HEAT_BELOW_DEF = 10, HEAT_SEAT_DEF = 2, BELOW_MIN = -10, BELOW_MAX = 25;
+    static final String K_HEAT = "auto.heat", K_HEAT_BELOW = "auto.heat.below", K_HEAT_STEP = "auto.heat.step";
+    static final int HEAT_BELOW_DEF = 10, HEAT_START = 3, HEAT_STEP_DEF = 5, HEAT_STEP_MAX = 15, BELOW_MIN = -10, BELOW_MAX = 25;
     /** How long after the start to wait for the drive mode / outside temperature before giving up on this drive. */
     static final long WAIT_MS = 90000;
     /** Shorter in tests. */
@@ -125,7 +153,8 @@ final class Auto {
     }
     static boolean heatOn(SharedPreferences p) { return p.getBoolean(K_HEAT, false); }
     static int below(SharedPreferences p) { return p.getInt(K_HEAT_BELOW, HEAT_BELOW_DEF); }
-    static int seatLevel(SharedPreferences p) { return p.getInt(K_HEAT_SEAT, HEAT_SEAT_DEF); }
+    /** Minutes at each seat heat level. */
+    static int heatStep(SharedPreferences p) { return Math.max(1, Math.min(HEAT_STEP_MAX, p.getInt(K_HEAT_STEP, HEAT_STEP_DEF))); }
 
     /** Engine on: ignition ON/START, or (no ignition signal) the engine turning. */
     /**
@@ -187,6 +216,7 @@ final class Auto {
         if (!running(c)) {
             if (hotOpenedAt > 0 && knownOff(c)) hotClose(c, "engine off");
             if (knownOff(c)) { p.edit().remove(K_ALIVE).apply(); aliveSavedAt = 0; }
+            seatLvl = -1;   // the saved level stays, for the next start
             cycleOn = false; modeDone = heatDone = hotDone = false; return;
         }
         if (!cycleOn) {
@@ -214,6 +244,7 @@ final class Auto {
         if (now - aliveSavedAt >= ALIVE_EVERY_MS) { aliveSavedAt = now; p.edit().putLong(K_ALIVE, now).apply(); }
         mode(c, p, now);
         heat(c, p, now);
+        seatStep(c, p, now);
         hot(c, p, now);
     }
 
@@ -317,17 +348,71 @@ final class Auto {
 
     private static void heat(Car c, SharedPreferences p, long now) {
         if (heatDone) return;
-        if (!heatOn(p)) { heatDone = true; return; }
+        if (!heatOn(p)) { heatDone = true; seatEnd(p); return; }
         double out = c.outsideC;
         if (Double.isNaN(out) || c.seatHeatD == null) { if (now - onAt > WAIT_MS) heatDone = true; return; }
         heatDone = true;
+        // steps cut short by switching off, with the car still at that level: ours, not the driver's
+        int left = p.getInt(K_SEAT_LVL, -1);
+        seatEnd(p);
         double cold = Double.isNaN(startCabin) ? out : Math.min(startCabin, out + 8);   // a sunny park warms it
+        if (cold > below(p) && left > 0 && c.seatHeatD == left) {
+            c.controls.autoSeatLower("Seat heat off (left from the last start)", 0); seatSet(p, 0, now); return;
+        }
         if (cold > below(p)) { L.i("auto: " + out + " °C outside" + (startNote.isEmpty() ? "" : ", " + startNote) + ", no heating"); return; }
         if (!c.controls.parked()) { last = "Heating not started: already moving"; return; }
-        int lvl = Math.max(1, Math.min(3, seatLevel(p)));
-        if (c.seatHeatD != 0) { last = "Cold start: seat heat was already on"; return; }
-        c.controls.auto("Cold start: seat heat " + lvl, Car.F_SEAT_HEAT_D, lvl);
-        last = String.format(java.util.Locale.US, "Cold start (%.0f °C): seat heat %d on", out, lvl);
+        if (c.seatHeatD != 0 && c.seatHeatD != left) { last = "Cold start: seat heat was already on"; return; }
+        c.controls.auto("Cold start: seat heat " + HEAT_START, Car.F_SEAT_HEAT_D, HEAT_START);
+        seatSet(p, HEAT_START, now);
+        last = String.format(java.util.Locale.US, "Cold start (%.0f °C): seat heat %d, stepping down to off", out, HEAT_START);
+    }
+
+    /**
+     * Seat heat starts at 3 and steps down 2, 1, off (driver, 2026-12-22), heatStep minutes at each, also while
+     * driving (lowering only). Any other level once ours has shown is the driver's: the steps stop there.
+     * The level and its time are saved, so a restart carries on and heat is never left on by the automation.
+     */
+    static final String K_SEAT_LVL = "auto.heat.lvl", K_SEAT_AT = "auto.heat.lvlAt";
+    static final long SEAT_RETRY_MS = 15000;
+    static final int SEAT_TRIES = 3;
+    static long heatStepMs = 60000;   // a minute; shorter in tests
+    private static int seatLvl = -1, seatTries;   // -1: no steps running
+    private static long seatAt, seatSentAt;
+    private static boolean seatSeen;
+
+    private static void seatSet(SharedPreferences p, int lvl, long now) {
+        seatLvl = lvl; seatAt = seatSentAt = now; seatTries = 1; seatSeen = false;
+        p.edit().putInt(K_SEAT_LVL, lvl).putLong(K_SEAT_AT, now).apply();
+    }
+    private static void seatEnd(SharedPreferences p) { seatLvl = -1; p.edit().remove(K_SEAT_LVL).remove(K_SEAT_AT).apply(); }
+
+    private static void seatStep(Car c, SharedPreferences p, long now) {
+        if (seatLvl < 0) {
+            if (!continuing || !p.contains(K_SEAT_LVL)) return;
+            seatLvl = p.getInt(K_SEAT_LVL, 0); seatAt = p.getLong(K_SEAT_AT, now); seatSentAt = now; seatTries = 1; seatSeen = false;   // the app restarted during the steps
+        }
+        Integer cur = c.seatHeatD;
+        if (cur == null) return;
+        if (cur == seatLvl) {
+            seatSeen = true;
+            if (seatLvl == 0) { seatEnd(p); last = "Cold start: seat heat stepped down to off"; return; }
+        } else if (seatSeen) {
+            seatEnd(p); last = "Cold start: you changed the seat heat, left as you set it"; L.i("auto: " + last);
+            return;
+        } else if (now - seatSentAt >= SEAT_RETRY_MS) {
+            if (seatTries >= SEAT_TRIES) { seatEnd(p); last = "Cold start: the car didn't take seat heat " + seatLvl + ", set it by hand"; return; }
+            // going up only while parked; going down at any speed
+            if (cur > seatLvl) c.controls.autoSeatLower("Seat heat " + seatLvl + " (again)", seatLvl);
+            else c.controls.auto("Cold start: seat heat " + seatLvl + " (again)", Car.F_SEAT_HEAT_D, seatLvl);
+            seatTries++; seatSentAt = now;
+            return;
+        }
+        if (seatSeen && seatLvl > 0 && now - seatAt >= heatStep(p) * heatStepMs) {
+            int next = seatLvl - 1;
+            c.controls.autoSeatLower(next == 0 ? "Seat heat off" : "Seat heat down to " + next, next);
+            seatSet(p, next, now);
+            if (next > 0) last = "Cold start: seat heat down to " + next;
+        }
     }
 
     /** For tests: forget the current drive. */
@@ -340,5 +425,5 @@ final class Auto {
     static synchronized void release(Car c) { if (owner == c) owner = null; }
 
     static synchronized void reset() {
-        ClimateAuto.reset(); cycleOn = modeDone = heatDone = hotDone = false; hotOpenedAt = shadeBackFrom = 0; hotRoofPrev = hotRoofSettled = null; onAt = modeHeldAt = modeSentAt = 0; modeTries = 0; last = ""; }
+        ClimateAuto.reset(); cycleOn = modeDone = heatDone = hotDone = false; leaveAt = leaveOffAt = 0; leaveDone = leaveWasRunning = openWhileOn = false; leaveLockWas = null; hotOpenedAt = shadeBackFrom = 0; hotRoofPrev = hotRoofSettled = null; onAt = modeHeldAt = modeSentAt = 0; modeTries = 0; seatLvl = -1; last = ""; }
 }

@@ -98,14 +98,31 @@ public class AutoTest {
     @Test public void coldStartHeating() throws Exception {
         MainActivity a = start(false, true, 12);   // 10 °C outside, heat below 12
         Car car = carOf(a);
-        waitFor(() -> AptivCarSettingFunction.SENT.contains("setting 64=2"), 20000);
+        waitFor(() -> AptivCarSettingFunction.SENT.contains("setting 64=3"), 20000);
         pump(3000);
-        assertEquals("seat only: this H6 has no wheel heat", "[setting 64=2]", AptivCarSettingFunction.SENT.toString());
+        assertEquals("seat only: this H6 has no wheel heat", "[setting 64=3]", AptivCarSettingFunction.SENT.toString());
         assertTrue(Auto.last, Auto.last.startsWith("Cold start"));
         // the driver turns the seat off: it stays off
         AptivCarSettingFunction.VALUES.put(Car.F_SEAT_HEAT_D, 0);
         pump(7000);
         assertEquals(AptivCarSettingFunction.SENT.toString(), 1, AptivCarSettingFunction.SENT.size());
+    }
+
+    /** Seat heat starts at 3, then 2, 1, off, also while driving (2026-12-22). */
+    @Test public void seatHeatStepsDownToOff() throws Exception {
+        Auto.heatStepMs = 1600;   // 5 "minutes" = 8 s a level
+        try {
+            MainActivity a = start(false, true, 12);
+            waitFor(() -> AptivCarSettingFunction.SENT.contains("setting 64=3"), 20000);
+            CarPropertyManager.put(Car.P_SPEED, 0, 1000f);   // driving off
+            waitFor(() -> AptivCarSettingFunction.SENT.contains("setting 64=0"), 60000);
+            assertEquals("[setting 64=3, setting 64=2, setting 64=1, setting 64=0]", AptivCarSettingFunction.SENT.toString());
+            pump(12000);
+            assertEquals("stays off", 4, AptivCarSettingFunction.SENT.size());
+            assertTrue(Auto.last, Auto.last.contains("off"));
+            CarPropertyManager.put(Car.P_SPEED, 0, 0f);
+            render(a, "settings-heat.png");
+        } finally { Auto.heatStepMs = 60000; }
     }
 
     @Test public void warmEnoughDoesNothing() throws Exception {
@@ -201,6 +218,56 @@ public class AutoTest {
         for (int i = 0; i < 4; i++) AptivCarSettingFunction.VALUES.remove(Car.F_WIN_POS[i]);
         CarPropertyManager.put(Car.P_IGN, 0, 2);   // engine off
         waitFor(() -> AptivCarSettingFunction.SENT.contains("setting " + Car.F_WIN[0] + "=" + Car.WIN_CLOSE), 15000);
+    }
+
+    private void allShut() {
+        for (int i = 0; i < 4; i++) { AptivCarSettingFunction.VALUES.put(Car.F_WIN[i], 0); AptivCarSettingFunction.VALUES.put(Car.F_WIN_POS[i], Car.POS_UP); }
+        AptivCarSettingFunction.VALUES.put(Car.F_ROOF, Car.ROOF_CLOSE);
+        AptivCarSettingFunction.VALUES.put(Car.F_SHADE, Car.ROOF_CLOSE);
+    }
+    private static String note() { return RuntimeEnvironment.getApplication().getSharedPreferences("h6dash", 0).getString(Auto.K_LEAVE_NOTE, ""); }
+
+    /** A window opened right before switching off: the 5 s old reading still says closed (2026-12-21). */
+    @Test public void closesAWindowOpenedJustBeforeSwitchOff() throws Exception {
+        allShut();
+        Car car = carOf(start(false, false, 5));
+        pump(6000);
+        Integer[] was = car.winPos;   // wait for a fresh "closed" reading, then open and switch off between readings
+        was[0] = null;
+        waitFor(() -> car.winPos[0] != null, 8000);
+        AptivCarSettingFunction.VALUES.put(Car.F_WIN_POS[0], Car.POS_DOWN);
+        CarPropertyManager.put(Car.P_IGN, 0, 2);
+        waitFor(() -> Auto.leaveAt > 0, 3000);   // the countdown shows
+        waitFor(() -> AptivCarSettingFunction.SENT.contains("setting " + Car.F_WIN[0] + "=" + Car.WIN_CLOSE), 8000);
+        AptivCarSettingFunction.VALUES.put(Car.F_WIN_POS[0], Car.POS_UP);
+        waitFor(() -> note().contains("car confirmed"), 10000);
+    }
+
+    /** After switching off the car calls the windows "not on this car": they are still closed. */
+    @Test public void closesWhenWindowsReadNotFittedAtSwitchOff() throws Exception {
+        allShut();
+        AptivCarSettingFunction.VALUES.put(Car.F_WIN_POS[0], Car.POS_DOWN);
+        for (int i = 0; i < 4; i++) { AptivCarSettingFunction.STATES.put(Car.F_WIN[i], 0x40); AptivCarSettingFunction.STATES.put(Car.F_WIN_POS[i], 0x40); }
+        AptivCarSettingFunction.STATES.put(Car.F_ROOF, 0x40); AptivCarSettingFunction.STATES.put(Car.F_SHADE, 0x40);
+        start(false, false, 5);
+        pump(7000);
+        for (int i = 0; i < 4; i++) { AptivCarSettingFunction.STATES.put(Car.F_WIN[i], 0); AptivCarSettingFunction.STATES.put(Car.F_WIN_POS[i], 0); }
+        pump(1200);   // past the 1 s state cache
+        CarPropertyManager.put(Car.P_IGN, 0, 2);
+        waitFor(() -> AptivCarSettingFunction.SENT.contains("setting " + Car.F_WIN[0] + "=" + Car.WIN_CLOSE), 10000);
+    }
+
+    /** All closed at switch-off: nothing is sent, and a window opened later stays open. */
+    @Test public void leavesAWindowOpenedLater() throws Exception {
+        allShut();
+        start(false, false, 5);
+        pump(7000);
+        CarPropertyManager.put(Car.P_IGN, 0, 2);
+        pump(8500);
+        assertTrue(note(), note().endsWith("everything read closed"));
+        AptivCarSettingFunction.VALUES.put(Car.F_WIN_POS[0], Car.POS_DOWN);
+        pump(9000);
+        assertFalse(AptivCarSettingFunction.SENT.toString(), AptivCarSettingFunction.SENT.contains("setting " + Car.F_WIN[0] + "=" + Car.WIN_CLOSE));
     }
 
     /** The fill-up popup with H6 Dash's own number pad: keys go into the field, litres follow (2026-12-21). */

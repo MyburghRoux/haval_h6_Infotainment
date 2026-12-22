@@ -154,7 +154,7 @@ final class VehiclePage extends Page {
         r2.addView(u.gap(16, 1));
         autoBelow = stepper(u, r2, Auto.K_HEAT_BELOW, Auto.HEAT_BELOW_DEF, Auto.BELOW_MIN, Auto.BELOW_MAX);
         r2.addView(u.gap(16, 1));
-        autoSeat = stepper(u, r2, Auto.K_HEAT_SEAT, Auto.HEAT_SEAT_DEF, 1, 3);
+        autoSeat = stepper(u, r2, Auto.K_HEAT_STEP, Auto.HEAT_STEP_DEF, 1, Auto.HEAT_STEP_MAX);
         card.addView(r2);
         autoNote = u.text("", 15, Pal.FAINT, Draw.MED);
         autoNote.setPadding(0, u.px(10), 0, 0);
@@ -197,7 +197,7 @@ final class VehiclePage extends Page {
         autoHeat.setText(heat ? "Automatic heating: ON" : "Automatic heating: OFF");
         u().lit(autoHeat, heat);
         autoBelow.setText("below " + Auto.below(p) + " °C");
-        autoSeat.setText("seat " + Auto.seatLevel(p));
+        autoSeat.setText(Auto.heatStep(p) + " min a level");
         String note = "At each start, parked: the drive mode is set to the one picked here; when it's colder outside than the set "
                 + "temperature, the driver's seat heat comes on. Works with H6 Dash closed too, "
                 + "for 4 minutes after the head unit wakes.";

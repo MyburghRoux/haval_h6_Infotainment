@@ -19,8 +19,9 @@ final class Controls {
     static final int[] ACTIONS = { Car.H_POWER, Car.H_AC, Car.H_AUTO, Car.H_RECIRC, Car.H_DUAL, Car.H_FRONT_DEF, Car.H_REAR_DEF };
     // Climate levels: the vendor climate value call (id, value), with the allowed range.
     // Temperatures go in tenths of a degree, 16.0 to 32.0 °C in half degrees, as the car's own
-    // climate screen sends them. The fan is stepped with its up/down buttons.
-    static final int AIRFLOW_MAX = 4, FAN_MAX = 7, TEMP_MIN = 160, TEMP_MAX = 320;
+    // climate screen sends them. The fan and temperatures go to the direct functions (80-82) first; the
+    // fan's up/down buttons and 38/39 are the fallback.
+    static final int AIRFLOW_MAX = 3 /* the car's library drops 4 (screen only): that's the front defroster */, FAN_MAX = 7, TEMP_MIN = 160, TEMP_MAX = 320;
     /** What the car's climate widget sends to 38 / 39 when the finger lifts: "apply" (not a temperature). */
     static final int TEMP_RELEASE = -10;
     static final long PRESS_MS = 150, BETWEEN_MS = 500;
@@ -52,6 +53,8 @@ final class Controls {
     static boolean allowedAction(int id) { for (int a : ACTIONS) if (a == id) return true; return false; }
     static boolean allowedValue(int fn, int v) {
         switch (fn) {
+            case Car.H_VR_FAN: return v >= 1 && v <= FAN_MAX;
+            case Car.H_VR_T_DRIVER: case Car.H_VR_T_PASS:
             case Car.H_T_DRIVER: case Car.H_T_PASS: return v >= TEMP_MIN && v <= TEMP_MAX && v % 5 == 0;
             case Car.H_AIRFLOW: return v >= 0 && v <= AIRFLOW_MAX;
             default: return false;
@@ -153,6 +156,25 @@ final class Controls {
     }
     private static void sleep(long ms) { try { Thread.sleep(ms); } catch (InterruptedException ignore) { Thread.currentThread().interrupt(); } }
 
+    /** How long a direct value gets to show before the fallback, and how many misses in a row stop it being tried. */
+    long directMs = 2000;
+    static final int DIRECT_MISSES = 2;
+    private int fanMisses, tempMisses;   // controls thread only; forgotten when the app restarts
+
+    /** Send one direct climate value and wait for it to read back. False: use the fallback. */
+    private boolean direct(AptivBridge a, int fn, int v, int readFn) {
+        if (!allowedValue(fn, v)) return false;
+        String e = a.sendHvacValue(fn, v);
+        long end = System.currentTimeMillis() + directMs;
+        while (e == null && System.currentTimeMillis() < end) {
+            sleep(100);
+            Integer r = a.hvacValue(readFn);
+            if (r != null && r == v) { L.i("control: direct " + fn + " = " + v + " taken"); return true; }
+        }
+        L.w("control: direct " + fn + " = " + v + (e != null ? " not sent: " + e : " not taken") + ", using the fallback");
+        return false;
+    }
+
     /** Set a temperature, in tenths of a degree; the car reads it back from 16 (driver) / 17 (passenger). */
     void temp(final String name, final int fn, final int tenths) { temp(name, fn, tenths, false); }
     void temp(final String name, final int fn, final int tenths, boolean auto) {
@@ -164,6 +186,11 @@ final class Controls {
             // the -10. Without the -10 the car ignored the value (sent alone, it only ever "took" by chance).
             // -10 is that release marker, never a temperature; it goes out only here, right after an allowed value.
             public String go(AptivBridge a) {
+                if (took(a)) return null;   // already there
+                if (tempMisses < DIRECT_MISSES) {
+                    if (direct(a, fn == Car.H_T_DRIVER ? Car.H_VR_T_DRIVER : Car.H_VR_T_PASS, tenths, readFn)) { tempMisses = 0; return null; }
+                    tempMisses++;
+                }
                 for (int i = 0; i < 2; i++) {
                     String e = a.sendHvacValue(fn, tenths);
                     if (e == null) e = a.sendHvacValue(fn, TEMP_RELEASE);
@@ -177,12 +204,17 @@ final class Controls {
         }, verifyMs, auto);
     }
 
-    /** Fan to a speed, 1..7, with the fan up/down buttons, one press at a time, reading 18 between. */
+    /** Fan to a speed, 1..7: directly, else with the fan up/down buttons, one press at a time, reading 18 between. */
     void fan(final String name, final int target) { fan(name, target, false); }
     void fan(final String name, final int target, boolean auto) {
         if (target < 1 || target > FAN_MAX) { refuse(name); return; }
         send(name, new Op() {
             public String go(AptivBridge a) {
+                if (took(a)) return null;   // already there
+                if (fanMisses < DIRECT_MISSES) {
+                    if (direct(a, Car.H_VR_FAN, target, Car.H_FAN8)) { fanMisses = 0; return null; }
+                    fanMisses++;
+                }
                 for (int i = 0; i <= FAN_MAX; i++) {
                     Integer cur = a.hvacValue(Car.H_FAN8);
                     if (cur == null) return "fan speed unreadable";
@@ -524,6 +556,16 @@ final class Controls {
             }
             public boolean took(AptivBridge a) { for (int[] st : steps) if (!bodyTook(a, st[0], st[1])) return false; return true; }
         }, bodyMs, true);
+    }
+
+    /** Automatic seat heating stepping down (driver, 2026-12-22): the driver's seat to 2, 1 or off, at any speed; never up to 3. */
+    void autoSeatLower(final String name, final int lvl) {
+        if (lvl < 0 || lvl > 2 || !allowedSetting(Car.F_SEAT_HEAT_D, lvl)) { refuse(name); return; }
+        L.i("control: auto " + name);
+        send(name, new Op() {
+            public String go(AptivBridge a) { return a.sendSetting(Car.F_SEAT_HEAT_D, lvl); }
+            public boolean took(AptivBridge a) { Integer r = a.value(Car.F_SEAT_HEAT_D); return r != null && r == lvl; }
+        }, verifyMs, true);
     }
 
     /** Auto climate's sunshade (driver's pick, 2026-12-18): closing only, at any speed (the safe direction). */

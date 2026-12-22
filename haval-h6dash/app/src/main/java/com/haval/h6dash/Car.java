@@ -118,6 +118,9 @@ final class Car {
     static final int H_T10_DRIVER = 16, H_T10_PASS = 17, H_FAN8 = 18;
     // Press/release buttons the car's own climate screen uses (2026-12-16, com.gwmv3.vehicle HvacPresenter).
     static final int H_FAN_UP = 36, H_FAN_DOWN = 37;
+    // Exact temperature (tenths) and fan (1..7) in one call: FUNCTION_HVAC_VR_* in this car's library, the
+    // functions its voice control uses. Read back at 16/17/18 (driver's yes, 2026-12-22).
+    static final int H_VR_T_DRIVER = 80, H_VR_T_PASS = 81, H_VR_FAN = 82;
     static final int H_AIRFLOW = 19;   // FINDINGS: fan direction. Read back as 0 face, 1 face+feet, 2 feet, 3 feet+screen, 4 screen, 7 auto
 
     // ---- snapshot (written by the poll thread, read by the UI) ----
@@ -957,6 +960,7 @@ final class Car {
     final Integer[] winPos = new Integer[4];
     volatile Integer roof, shade, tailgate, doorsLocked;
     volatile boolean winFitted = true, roofFitted = true, shadeFitted = true;
+    private boolean winHad, roofHad, shadeHad;
     // Comfort switches the car's side menu sends (systemui PowerPresenter / VolumePresenter).
     static final int F_HUD = 128, F_HUD_HEIGHT = 130, F_HUD_BRIGHT = 131, F_WPC = 146, F_AMB_STATIC = 20, F_AMB_DYN = 21;
     static final int HUD_HEIGHT_MIN = 1, HUD_HEIGHT_MAX = 21, HUD_BRIGHT_MIN = 1, HUD_BRIGHT_MAX = 9;
@@ -1001,11 +1005,17 @@ final class Car {
             return;
         }
         for (int i = 0; i < 4; i++) winPos[i] = level(aptiv.live(F_WIN_POS[i]), 3);
-        winFitted = fitted(F_WIN[0]);
+        // Once a real position was read this car has them, whatever the state word says after switching off
+        // (driver, 2026-12-21: windows stayed open at engine off; "not on this car" would skip them).
+        boolean sure = aptiv.stateWorks();
+        if (sure) for (Integer w : winPos) if (w != null) winHad = true;
+        winFitted = winHad || fitted(F_WIN[0]);
         Integer r = aptiv.live(F_ROOF), s = aptiv.live(F_SHADE);
         roof = r == null || r < 0 || r > 102 ? null : r;
         shade = s == null || s < 0 || s > 102 ? null : s;
-        roofFitted = fitted(F_ROOF); shadeFitted = fitted(F_SHADE);
+        if (sure && roof != null) roofHad = true;
+        if (sure && shade != null) shadeHad = true;
+        roofFitted = roofHad || fitted(F_ROOF); shadeFitted = shadeHad || fitted(F_SHADE);
         tailgate = level(aptiv.live(F_TAILGATE), 7);
         hud = level(aptiv.live(F_HUD), 1); hudFitted = fitted(F_HUD);
         Integer hh = aptiv.live(F_HUD_HEIGHT), hb = aptiv.live(F_HUD_BRIGHT);
