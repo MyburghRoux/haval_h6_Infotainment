@@ -17,19 +17,18 @@ final class GuidePage extends Page {
     private static final int ROWS = 5, SPOT_ROWS = 4;
     private final Context ctx;
     private final Car car;
-    private final RectF stopBtn = new RectF(), autoSw = new RectF(), testBtn = new RectF(), holeBtn = new RectF(), outBtn = new RectF(), recBtn = new RectF(), olderBtn = new RectF(), newerBtn = new RectF();
+    private final RectF stopBtn = new RectF(), autoSw = new RectF(), testBtn = new RectF(), outBtn = new RectF(), recBtn = new RectF(), olderBtn = new RectF(), newerBtn = new RectF();
     private final RectF[] fwd = rects(ROWS), back = rects(ROWS), save = rects(Spots.NAMES.length), go = rects(SPOT_ROWS), del = rects(SPOT_ROWS);
     private final Guide.Track[] rowTrack = new Guide.Track[ROWS];
     private final Spots.Spot[] rowSpot = new Spots.Spot[SPOT_ROWS];
     private int page, testNo;
-    private boolean holeTried;
     private Spots.Spot delArmed; private long delAt;
     private String spotNote = ""; private long spotNoteAt;
 
     GuidePage(Context ctx, Car car) { super("Guide"); this.ctx = ctx; this.car = car; }
     private static RectF[] rects(int n) { RectF[] r = new RectF[n]; for (int i = 0; i < n; i++) r[i] = new RectF(); return r; }
 
-    @Override void onShow() { holeTried = false; if (!car.demo) Guide.refresh(TrackRecorder.get(ctx)); }
+    @Override void onShow() { if (!car.demo) Guide.refresh(TrackRecorder.get(ctx)); }
     @Override boolean animating() { return !car.demo && Guide.on(); }
 
     private boolean fix() { return !Double.isNaN(car.lat) && System.currentTimeMillis() - car.fixAt < Guide.FIX_MS; }
@@ -39,15 +38,7 @@ final class GuidePage extends Page {
         TrackRecorder tr = TrackRecorder.get(ctx);
         if (stopBtn.contains(x, y)) { Guide.stop(); return true; }
         if (autoSw.contains(x, y)) { car.prefs.edit().putBoolean(ClusterGuide.K_ARROWS, !ClusterGuide.arrowsOn(car.prefs)).apply(); return true; }
-        if (testBtn.contains(x, y)) { car.controls.clusterTest(testNo++ % 5); return true; }
-        if (holeBtn.contains(x, y)) {
-            // the first tap shows the way in use, each one after it the next way, and that one is then used on the road
-            int way = Controls.potholeWay(car.prefs);
-            if (holeTried) car.prefs.edit().putInt(Controls.K_POTHOLE_WAY, way = (way + 1) % Controls.HOLE_APPS.length).apply();
-            holeTried = true;
-            car.controls.clusterTest(5 + way);
-            return true;
-        }
+        if (testBtn.contains(x, y)) { car.controls.clusterTest(testNo++ % (Controls.CLUSTER_TESTS.length - 1)); return true; }
         if (car.demo) return false;
         if (outBtn.contains(x, y)) { Guide.wayOut(tr); return true; }
         if (recBtn.contains(x, y)) { tr.setOn(!tr.on()); Guide.refresh(tr); return true; }
@@ -105,10 +96,7 @@ final class GuidePage extends Page {
         SettingsPage.toggle(c, d, x + w - 24, y + 398, ClusterGuide.arrowsOn(car.prefs), autoSw);
         Controls k = car.controls;
         boolean recent = k.lastAt != 0 && System.currentTimeMillis() - k.lastAt < 9000 && k.last.startsWith("HUD test");
-        float bw = (w - 60) / 2;
-        TrailPage.flatButton(c, d, x + 24, y + 442, bw, 54, "Test arrows", false, testBtn);
-        TrailPage.flatButton(c, d, x + 36 + bw, y + 442, bw, 54, "Pothole: way " + (Controls.potholeWay(car.prefs) + 1), false, holeBtn);
-        d.textFit(c, x + 24, y + 519, recent ? k.last : "Tests: parked. The last pothole way is used.", 15, w - 48, recent && k.lastOk < 0 ? Pal.RED : Pal.DIM, Draw.MED, Draw.L);
+        TrailPage.flatButton(c, d, x + 24, y + 450, w - 48, 56, recent ? k.last : "Test the HUD, parked", recent && k.lastOk > 0, testBtn);
     }
 
     // ---------------------------------------------------------------- recorded tracks

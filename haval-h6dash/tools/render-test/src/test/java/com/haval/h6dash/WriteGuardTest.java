@@ -35,7 +35,7 @@ public class WriteGuardTest {
         "setAvmStartByKey", "setAvmExit", "setViewAngleSwitchMode", "setDMode"));
     /** Filling in a cluster message (a picture on the cluster or HUD), in ClusterBridge only (driver's picks 2026-12-22). */
     static final java.util.Set<String> CLUSTER = new java.util.HashSet<String>(java.util.Arrays.asList(
-        "setNaviApp", "setNaviStatus", "setNextRoadName", "setNextArrowIcon", "setDistanceToNextArrowNumber",
+        "setNaviApp", "setNaviStatus", "setNextRoadName", "setNextArrowIcon",
         "setDistanceToNextArrow", "setDistanceToNextArrowUnit"));
     static final Pattern SET_NAME = Pattern.compile("\"(set[A-Z]\\w*)\"");
     static final Pattern OTHER_WRITE = Pattern.compile(

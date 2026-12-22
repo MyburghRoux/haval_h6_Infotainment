@@ -87,18 +87,10 @@ public class ClusterTest {
         waitFor(() -> AptivMultiDisplayManager.SENT.contains("65 arrow 1,4,Turn,200 unit 2"));
         c.controls.clusterTest(5);
         waitFor(() -> AptivMultiDisplayManager.SENT.contains("65 arrow 1,0,Pothole,200 unit 2"));
-        c.controls.clusterTest(6);   // Android Auto's way: CarPlay's ends first
-        waitFor(() -> AptivMultiDisplayManager.SENT.contains("65 arrow 3,200,Pothole,200 unit 2"));
-        assertTrue(AptivMultiDisplayManager.SENT.indexOf("64 status 1,0") < AptivMultiDisplayManager.SENT.indexOf("64 status 3,1"));
-        c.controls.clusterTest(2);
-        waitFor(() -> AptivMultiDisplayManager.SENT.contains("65 arrow 1,3,Camp,200 unit 2"));
-        c.controls.clusterTest(8);
-        waitFor(() -> AptivMultiDisplayManager.SENT.contains("65 arrow 3,104,Pothole,200 unit 2"));
-        assertTrue(AptivMultiDisplayManager.SENT.contains("64 status 3,0"));
         c.controls.clusterTest(Controls.CLUSTER_TESTS.length - 1);
         waitFor(() -> c.controls.last.contains("cleared"));
         int k = AptivMultiDisplayManager.SENT.size();
-        assertEquals("the last way tried is the one switched off", "64 status 3,0", AptivMultiDisplayManager.SENT.get(k - 1));
+        assertEquals("64 status 1,0", AptivMultiDisplayManager.SENT.get(k - 1));
         pump(2500);
         assertEquals("nothing after Clear", k, AptivMultiDisplayManager.SENT.size());
         CarPropertyManager.put(Car.P_SPEED, 0, 1000f);
@@ -167,15 +159,9 @@ public class ClusterTest {
         rw.ahead = new RoadWatch.Pothole(); rw.aheadM = 180;
         g.step(c, System.currentTimeMillis());
         waitFor(() -> sent.contains("65 arrow 1,0,Pothole,180 unit 2"));
-        // the way picked on the Guide page, sent as Android Auto: the other one is switched off first
-        c.prefs.edit().putInt(Controls.K_POTHOLE_WAY, 3).commit();
-        rw.ahead = new RoadWatch.Pothole(); rw.aheadM = 160;
-        g.step(c, System.currentTimeMillis());
-        waitFor(() -> sent.contains("65 arrow 3,104,Pothole,160 unit 2"));
-        assertTrue(sent.toString(), sent.indexOf("64 status 1,0") >= 0 && sent.indexOf("64 status 1,0") < sent.indexOf("64 status 3,1"));
         rw.ahead = null; rw.aheadM = Double.NaN;
         g.step(c, System.currentTimeMillis());
-        waitFor(() -> sent.contains("64 status 3,0"));
+        waitFor(() -> sent.contains("64 status 1,0"));
     }
 
     /** Left while the car is on, H6 Dash stays away until the next start (driver, 2026-12-22). */
@@ -235,11 +221,7 @@ public class ClusterTest {
         rw.tarLat = rw.tarLon = Double.NaN;
         ac.get().onTab(13); c.fuelFine = 11.4; shot("fuel-sense.png");
         ac.get().onTab(20); shot("cluster-live.png");   // drawn, so the buttons have their places
-        Field pf = MainActivity.class.getDeclaredField("pages"); pf.setAccessible(true);
-        GuidePage gp = (GuidePage) ((java.util.List<?>) pf.get(ac.get())).get(20);
-        Field hf = GuidePage.class.getDeclaredField("holeBtn"); hf.setAccessible(true); android.graphics.RectF hb = (android.graphics.RectF) hf.get(gp);
-        gp.tap(hb.centerX(), hb.centerY()); assertEquals("the first tap shows the one in use", 0, Controls.potholeWay(c.prefs));
-        gp.tap(hb.centerX(), hb.centerY()); assertEquals("the next is kept", 1, Controls.potholeWay(c.prefs));
+        c.controls.clusterTest(5);
         pump(500); shot("cluster-live.png");
     }
     private void shot(String name) throws Exception {

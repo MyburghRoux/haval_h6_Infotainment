@@ -321,11 +321,11 @@ final class Controls {
     // ---------------------------------------------------------------- the instrument cluster (driver's picks, 2026-12-22)
     // Pictures only: nothing here changes how the car drives. The live arrows go out while driving, as the
     // car's own navigation would; the made-up test ones only while parked.
-    void clusterNavigating(final int app, final boolean on) {
-        if (!car.demo) ex.execute(new Runnable() { public void run() { note("directions " + (on ? "on" : "off"), car.cluster.sendNavigating(app, on)); } });
+    void clusterNavigating(final boolean on) {
+        if (!car.demo) ex.execute(new Runnable() { public void run() { note("directions " + (on ? "on" : "off"), car.cluster.sendNavigating(on)); } });
     }
-    void clusterArrow(final int app, final int arrow, final String name, final int metres) {
-        if (!car.demo) ex.execute(new Runnable() { public void run() { note("arrow", car.cluster.sendArrow(app, arrow, name, metres)); } });
+    void clusterArrow(final int arrow, final String name, final int metres) {
+        if (!car.demo) ex.execute(new Runnable() { public void run() { note("arrow", car.cluster.sendArrow(arrow, name, metres)); } });
     }
     private String clusterErr = "";
     private void note(String what, String err) {
@@ -351,10 +351,7 @@ final class Controls {
             String e = null;
             if (i == clear) e = clearTest();
             else {
-                int app = testAppFor(i);
-                if (testApp != 0 && testApp != app) clearTest();
-                testApp = app;
-                e = car.cluster.sendNavigating(app, true);
+                e = car.cluster.sendNavigating(true);
                 if (e == null) e = testArrow(i);
             }
             report(what + (e == null ? i == clear ? ": cleared" : ": look at the HUD" : ": not sent (" + e + ")"), e == null ? 1 : -1);
@@ -367,25 +364,11 @@ final class Controls {
             if (testNo == my) ex.execute(new Runnable() { public void run() { if (testNo == my) clearTest(); } });
         }}, TEST_MS);
     }
-    static final String[] CLUSTER_TESTS = {"left", "right", "straight on", "U-turn", "arrived", "pothole way 1", "pothole way 2", "pothole way 3", "pothole way 4", "clear"};
-    private static final String[] TEST_WORDS = {"Track", "Gate", "Camp", "Turn", "Arrived"};
-    private static final int[] TEST_ARROWS = {ClusterBridge.LEFT, ClusterBridge.RIGHT, ClusterBridge.STRAIGHT, ClusterBridge.U_TURN, ClusterBridge.ARRIVE};
-    /**
-     * Ways to show a pothole as words without an arrow (driver, 2026-12-22). Which one these displays draw so isn't
-     * known, so the driver picks: the last way tried on the Guide page is the one used on the road. The fourth is how
-     * the HUD first showed words only; the cluster draws a left arrow with it.
-     */
-    static final String K_POTHOLE_WAY = "cluster.potholeWay";
-    static final int[] HOLE_APPS = {ClusterBridge.APP, ClusterBridge.APP_AA, ClusterBridge.APP_AA, ClusterBridge.APP_AA},
-            HOLE_ARROWS = {ClusterBridge.NONE, ClusterBridge.AA_UNKNOWN, ClusterBridge.NONE, ClusterBridge.AA_LEFT};
-    static int potholeWay(android.content.SharedPreferences p) { return Math.max(0, Math.min(HOLE_APPS.length - 1, p.getInt(K_POTHOLE_WAY, 0))); }
-    private int testApp;   // on ex only: whose directions the test switched on, 0 none
-    private static int testAppFor(int i) { return i < TEST_ARROWS.length ? ClusterBridge.APP : HOLE_APPS[i - TEST_ARROWS.length]; }
-    private String testArrow(int i) {
-        int n = i - TEST_ARROWS.length;
-        return n < 0 ? car.cluster.sendArrow(ClusterBridge.APP, TEST_ARROWS[i], TEST_WORDS[i], 200) : car.cluster.sendArrow(HOLE_APPS[n], HOLE_ARROWS[n], "Pothole", 200);
-    }
-    private String clearTest() { int a = testApp == 0 ? ClusterBridge.APP : testApp; testApp = 0; return car.cluster.sendNavigating(a, false); }
+    static final String[] CLUSTER_TESTS = {"left", "right", "straight on", "U-turn", "arrived", "pothole", "clear"};
+    private static final String[] TEST_WORDS = {"Track", "Gate", "Camp", "Turn", "Arrived", "Pothole"};
+    private static final int[] TEST_ARROWS = {ClusterBridge.LEFT, ClusterBridge.RIGHT, ClusterBridge.STRAIGHT, ClusterBridge.U_TURN, ClusterBridge.ARRIVE, ClusterBridge.NONE};
+    private String testArrow(int i) { return car.cluster.sendArrow(TEST_ARROWS[i], TEST_WORDS[i], 200); }
+    private String clearTest() { return car.cluster.sendNavigating(false); }
 
     // ---------------------------------------------------------------- tailgate (driver's pick 61, 2026-12-22)
     /**

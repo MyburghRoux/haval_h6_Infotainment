@@ -18,8 +18,7 @@ final class ClusterGuide {
     private long arrowAt;
     private int arrowWas = -1, metresWas;
     private String nameWas = "";
-    /** Whose directions are switched on now, 0 none: a pothole can go out another way than the arrows. */
-    private int navApp;
+    private boolean navigating;
 
     static boolean arrowsOn(SharedPreferences p) { return p.getBoolean(K_ARROWS, false); }
 
@@ -53,19 +52,13 @@ final class ClusterGuide {
         }
         if (back && Double.isNaN(rw.tarLat)) back = false;   // back on tar: nothing to go back to
         if (q == null) {
-            if (navApp != 0) { c.controls.clusterNavigating(navApp, false); navApp = 0; arrowWas = -1; }
+            if (navigating) { navigating = false; arrowWas = -1; c.controls.clusterNavigating(false); }
             return;
         }
-        int app = ClusterBridge.APP, arrow = q.arrow;
-        if (arrow == ClusterBridge.NONE) { int way = Controls.potholeWay(c.prefs); app = Controls.HOLE_APPS[way]; arrow = Controls.HOLE_ARROWS[way]; }
         int mr = (int) Math.round(q.metres / 10) * 10;
-        if (app == navApp && arrow == arrowWas && mr == metresWas && q.text.equals(nameWas) && now - arrowAt < ARROW_EVERY_MS) return;
-        if (app != navApp) {
-            if (navApp != 0) c.controls.clusterNavigating(navApp, false);
-            navApp = app;
-            c.controls.clusterNavigating(app, true);
-        }
-        arrowWas = arrow; metresWas = mr; nameWas = q.text; arrowAt = now;
-        c.controls.clusterArrow(app, arrow, q.text, mr);
+        if (q.arrow == arrowWas && mr == metresWas && q.text.equals(nameWas) && now - arrowAt < ARROW_EVERY_MS) return;
+        if (!navigating) { navigating = true; c.controls.clusterNavigating(true); }
+        arrowWas = q.arrow; metresWas = mr; nameWas = q.text; arrowAt = now;
+        c.controls.clusterArrow(q.arrow, q.text, mr);
     }
 }
