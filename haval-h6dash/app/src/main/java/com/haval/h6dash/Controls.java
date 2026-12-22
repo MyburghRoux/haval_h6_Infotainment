@@ -64,7 +64,7 @@ final class Controls {
     static boolean allowedAction(int id) { for (int a : ACTIONS) if (a == id) return true; return false; }
     static boolean allowedValue(int fn, int v) {
         switch (fn) {
-            case Car.H_VR_FAN: return v >= 1 && v <= FAN_MAX;
+            case Car.H_FAN: return v >= 1 && v <= FAN_MAX;
             case Car.H_VR_T_DRIVER: case Car.H_VR_T_PASS:
             case Car.H_T_DRIVER: case Car.H_T_PASS: return v >= TEMP_MIN && v <= TEMP_MAX && v % 5 == 0;
             case Car.H_AIRFLOW: return v >= 0 && v <= AIRFLOW_MAX;
@@ -141,6 +141,10 @@ final class Controls {
      * Turn a climate toggle on or off. The car's climate actions are buttons: 1 is the press and
      * 0 the release, and each press flips the setting (the car's own screen does the same). So
      * it presses only when the setting isn't already where it was asked to be.
+     *
+     * Power (7) is the exception: the car's library calls it "HVAC off", and on the car it only ever switched
+     * the climate off (driver, 2026-12-22; logs of 2026-12-16 and 19). Fan up switches it on, as it was: same
+     * fan speed, A/C and air direction (2026-12-17 17:50:05).
      */
     void toggle(final String name, final int action, final boolean on) { toggle(name, action, on, false); }
     void toggle(final String name, final int action, final boolean on, boolean auto) {
@@ -149,6 +153,7 @@ final class Controls {
             public String go(AptivBridge a) {
                 Integer v = a.hvacValue(action);
                 if (v != null && isOn(action, v) == on) return null;   // already there
+                if (action == Car.H_POWER && on) return v == null ? "climate state unreadable" : press(a, Car.H_FAN_UP);
                 return press(a, action);
             }
             public boolean took(AptivBridge a) { Integer v = a.hvacValue(action); return v != null && isOn(action, v) == on; }
@@ -168,7 +173,7 @@ final class Controls {
     private static void sleep(long ms) { try { Thread.sleep(ms); } catch (InterruptedException ignore) { Thread.currentThread().interrupt(); } }
 
     /** How long a direct value gets to show before the fallback, and how many misses in a row stop it being tried. */
-    long directMs = 2000;
+    long directMs = 2000, fanMs = 1000;
     static final int DIRECT_MISSES = 2;
     private int fanMisses, tempMisses;   // controls thread only; forgotten when the app restarts
 
@@ -215,18 +220,39 @@ final class Controls {
         }, verifyMs, auto);
     }
 
-    /** Fan to a speed, 1..7: directly, else with the fan up/down buttons, one press at a time, reading 18 between. */
+    /** The car's own slider sends this when the finger lifts; never a speed. */
+    static final int FAN_RELEASE = -1;
+    /** A command that a newer one of its kind has overtaken: nothing more to do or report. */
+    private static final String OVERTAKEN = "overtaken";
+    private final java.util.concurrent.atomic.AtomicInteger fanAsked = new java.util.concurrent.atomic.AtomicInteger();
+
+    /**
+     * Fan to a speed, 1..7, as the car's own fan slider does it (function 40, then -1): the fan follows in about
+     * 0.1 s, also from off (car logs, 2026-12-16; driver, 2026-12-22: the car's own screen was instant, H6 Dash took a
+     * second). Read back from 18. If the car doesn't take it: the fan up/down buttons, one press at a time. Only the
+     * latest speed asked for counts.
+     */
     void fan(final String name, final int target) { fan(name, target, false); }
     void fan(final String name, final int target, boolean auto) {
-        if (target < 1 || target > FAN_MAX) { refuse(name); return; }
+        if (!allowedValue(Car.H_FAN, target)) { refuse(name); return; }
+        final int my = fanAsked.incrementAndGet();
         send(name, new Op() {
             public String go(AptivBridge a) {
+                if (fanAsked.get() != my) return OVERTAKEN;
                 if (took(a)) return null;   // already there
                 if (fanMisses < DIRECT_MISSES) {
-                    if (direct(a, Car.H_VR_FAN, target, Car.H_FAN8)) { fanMisses = 0; return null; }
+                    String e = a.sendHvacValue(Car.H_FAN, target);
+                    boolean ok = false;
+                    long end = System.currentTimeMillis() + fanMs;
+                    while (e == null && !ok && fanAsked.get() == my && System.currentTimeMillis() < end) { sleep(40); ok = took(a); }
+                    if (e == null) a.sendHvacValue(Car.H_FAN, FAN_RELEASE);
+                    if (ok) { fanMisses = 0; return null; }
+                    if (fanAsked.get() != my) return OVERTAKEN;
                     fanMisses++;
+                    L.w("control: fan " + target + (e != null ? " not sent: " + e : " not taken") + ", using the buttons");
                 }
                 for (int i = 0; i <= FAN_MAX; i++) {
+                    if (fanAsked.get() != my) return OVERTAKEN;
                     Integer cur = a.hvacValue(Car.H_FAN8);
                     if (cur == null) return "fan speed unreadable";
                     if (cur == target) return null;
@@ -598,6 +624,7 @@ final class Controls {
             if (body) bodyWaiting.decrementAndGet();
             AptivBridge a = car.aptiv;
             String err = op.go(a);
+            if (err == OVERTAKEN) return;
             if (err != null) {
                 L.w("control: " + what + " not sent: " + err);
                 report(what + ": not sent (" + err + ")", -1);
@@ -606,7 +633,7 @@ final class Controls {
             sent++;
             L.i("control: sent " + what);
             long end = System.currentTimeMillis() + verify;
-            boolean ok = false;
+            boolean ok = op.took(a);   // often there already
             while (!ok && System.currentTimeMillis() < end) {
                 try { Thread.sleep(stepMs); } catch (InterruptedException e) { return; }
                 ok = op.took(a);

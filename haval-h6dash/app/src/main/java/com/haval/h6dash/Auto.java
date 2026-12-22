@@ -37,6 +37,10 @@ final class Auto {
      * car, and always change it to it"): Off, Normal or Eco, set at every start, parked. The car can put its own
      * mode back a few seconds into the start, so it is set again (up to MODE_TRIES times) until the car has
      * held it for MODE_HOLD_MS.
+     *
+     * Only once the engine has been started (driver, 2026-12-22: not in Eco although the car said so): with just
+     * the power on, which is also how the car comes back about 2 s after switching off, the mode was sent and even
+     * read back, and then never again after the real start.
      */
     static final String K_START_MODE = "auto.startMode";
     static final int[] START_MODES = {-1, 0, 6};   // off, Normal, Eco (Car.MODES)
@@ -157,8 +161,10 @@ final class Auto {
     /** Shorter in tests. */
 
     private static boolean cycleOn, modeDone, heatDone;
-    private static long onAt, modeHeldAt, modeSentAt;
+    private static long onAt, engineAt, modeHeldAt, modeSentAt;
     private static int modeTries;
+    /** After the engine starts: a moment for the car to settle, and how long a car driven off at once is waited for. */
+    static final long ENGINE_SETTLE_MS = 2000, MODE_STANDSTILL_MS = 300000;
     /** Last thing done, for the settings card. */
     static volatile String last = "";
 
@@ -236,7 +242,7 @@ final class Auto {
             cycleOn = false; modeDone = heatDone = hotDone = false; return;
         }
         if (!cycleOn) {
-            cycleOn = true; onAt = now; modeHeldAt = modeSentAt = 0; modeTries = 0;
+            cycleOn = true; onAt = now; engineAt = 0; modeHeldAt = modeSentAt = 0; modeTries = 0;
             boolean moving = !Double.isNaN(c.speedKmh) && c.speedKmh > 3;
             long alive = p.getLong(K_ALIVE, 0);
             continuing = moving || (alive > 0 && now - alive < CONTINUE_MS);
@@ -258,8 +264,14 @@ final class Auto {
         }
         ParkState.save(c, now, false);
         if (now - aliveSavedAt >= ALIVE_EVERY_MS) { aliveSavedAt = now; p.edit().putLong(K_ALIVE, now).apply(); }
-        mode(c, p, now);
-        heat(c, p, now);
+        if (Boolean.FALSE.equals(c.engineStarted)) {
+            // power on, engine not started (yet, or any more): the drive mode and the seat heat wait for the real start
+            if (engineAt != 0) L.i("auto: engine not running, waiting for the next start");
+            engineAt = 0; modeDone = heatDone = false; modeHeldAt = modeSentAt = 0; modeTries = 0;
+        } else {
+            if (engineAt == 0) { engineAt = now; if (c.engineStarted != null) L.i("auto: engine started"); }
+            if (c.engineStarted == null || now - engineAt >= ENGINE_SETTLE_MS) { mode(c, p, now); heat(c, p, now); }
+        }
         seatStep(c, p, now);
         hot(c, p, now);
     }
@@ -340,10 +352,12 @@ final class Auto {
         if (want < 0) { modeDone = true; return; }
         int cur = c.driveMode;
         if (cur < 0) {
-            if (now - onAt > WAIT_MS) { modeDone = true; last = "Drive mode: the car didn't report it"; }
+            modeHeldAt = 0;
+            if (now - engineAt > WAIT_MS) { modeDone = true; last = "Drive mode: the car didn't report it"; }
             return;
         }
-        if (cur == want) {
+        // Reading the wanted mode counts once it was sent with the engine running: before that it can be left from earlier.
+        if (cur == want && (modeTries > 0 || c.engineStarted == null)) {
             // held long enough: the car won't put its own back now
             if (modeHeldAt == 0) modeHeldAt = now;
             else if (now - modeHeldAt >= modeHoldMs) {
@@ -356,9 +370,14 @@ final class Auto {
         modeHeldAt = 0;
         if (modeSentAt != 0 && now - modeSentAt < modeRetryMs) return;   // give the car time to answer
         if (modeTries >= MODE_TRIES) { modeDone = true; last = "Drive mode: the car kept " + c.modeName(cur); return; }
-        if (!c.controls.parked()) { modeDone = true; last = "Drive mode not set: already moving"; return; }
+        if (!c.controls.parked()) {
+            // Driven off already: at the next standstill. The car's own reset is Standard; anything else the driver picked.
+            if (cur != 0 && cur != want) { modeDone = true; last = "Drive mode: you picked " + c.modeName(cur); }
+            else if (now - engineAt > MODE_STANDSTILL_MS) { modeDone = true; last = "Drive mode not set: already moving"; }
+            return;
+        }
         modeTries++; modeSentAt = now;
-        last = "Drive mode set to " + c.modeName(want);
+        last = "Drive mode: setting " + c.modeName(want);
         c.controls.auto("Drive mode at start: " + c.modeName(want) + (modeTries > 1 ? " (again)" : ""), Car.F_DRIVE_MODE, want);
     }
 
@@ -366,7 +385,7 @@ final class Auto {
         if (heatDone) return;
         if (!heatOn(p)) { heatDone = true; seatEnd(p); return; }
         double out = c.outsideC;
-        if (Double.isNaN(out) || c.seatHeatD == null) { if (now - onAt > WAIT_MS) heatDone = true; return; }
+        if (Double.isNaN(out) || c.seatHeatD == null) { if (now - engineAt > WAIT_MS) heatDone = true; return; }
         heatDone = true;
         // steps cut short by switching off, with the car still at that level: ours, not the driver's
         int left = p.getInt(K_SEAT_LVL, -1);
@@ -445,5 +464,5 @@ final class Auto {
     static synchronized void release(Car c) { if (owner == c) owner = null; }
 
     static synchronized void reset() {
-        ClimateAuto.reset(); Car.resetDriveClock(); cycleOn = modeDone = heatDone = hotDone = false; leaveAt = leaveOffAt = 0; leaveDone = leaveWasRunning = openWhileOn = false; leaveLockWas = null; hotOpenedAt = shadeBackFrom = 0; hotRoofPrev = hotRoofSettled = null; onAt = modeHeldAt = modeSentAt = 0; modeTries = 0; seatLvl = -1; last = ""; }
+        ClimateAuto.reset(); Car.resetDriveClock(); cycleOn = modeDone = heatDone = hotDone = false; leaveAt = leaveOffAt = 0; leaveDone = leaveWasRunning = openWhileOn = false; leaveLockWas = null; hotOpenedAt = shadeBackFrom = 0; hotRoofPrev = hotRoofSettled = null; onAt = engineAt = modeHeldAt = modeSentAt = 0; modeTries = 0; seatLvl = -1; last = ""; }
 }

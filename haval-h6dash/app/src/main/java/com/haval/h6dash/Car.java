@@ -118,9 +118,9 @@ final class Car {
     static final int H_T10_DRIVER = 16, H_T10_PASS = 17, H_FAN8 = 18;
     // Press/release buttons the car's own climate screen uses (2026-12-16, com.gwmv3.vehicle HvacPresenter).
     static final int H_FAN_UP = 36, H_FAN_DOWN = 37;
-    // Exact temperature (tenths) and fan (1..7) in one call: FUNCTION_HVAC_VR_* in this car's library, the
-    // functions its voice control uses. Read back at 16/17/18 (driver's yes, 2026-12-22).
-    static final int H_VR_T_DRIVER = 80, H_VR_T_PASS = 81, H_VR_FAN = 82;
+    // Exact temperature (tenths) in one call: FUNCTION_HVAC_VR_* in this car's library, the
+    // functions its voice control uses. Read back at 16/17 (driver's yes, 2026-12-22).
+    static final int H_VR_T_DRIVER = 80, H_VR_T_PASS = 81;
     static final int H_AIRFLOW = 19;   // FINDINGS: fan direction. Read back as 0 face, 1 face+feet, 2 feet, 3 feet+screen, 4 screen, 7 auto
 
     // ---- snapshot (written by the poll thread, read by the UI) ----
@@ -150,6 +150,15 @@ final class Car {
     final int[] tyreRaw = new int[4];
     volatile int gearSel = -1, gearCur = -1, ignition = -1, driveMode = -1, powerMode = -1;
     static final int P_V_POWER_MODE = 0x21403013;
+    /** Bytes: power mode, the one before, engine state (0 off, 1 cranking, 2 running), start state (car logs, 2026-12-16..19). */
+    static final int P_V_ENGINE_STATE = 0x2170385e;
+    /**
+     * Whether the engine has been started since the car was switched on (start state 1); null when unreadable. Stays
+     * true while auto stop-start has it stopped. Power mode alone can't tell: it goes back to "on" about 2 s after
+     * switching off, and is "on" for as long as the driver sits there before starting.
+     */
+    volatile Boolean engineStarted;
+    static Boolean engineStarted(byte[] b) { return b == null || b.length < 4 || b[0] < 0 || b[0] > 7 ? null : b[3] == 1; }
     volatile Integer parkBrake, night, fuelLow, diffFront, diffMid, diffRear;
     // climate
     volatile Integer hvacPower, ac, auto, recirc, dual, frontDef, rearDef;
@@ -873,6 +882,7 @@ final class Car {
         // dongle's last rpm stays behind after switching off, so "engine on" comes from here (2026-12-19).
         int pm = toInt(b.num(P_V_POWER_MODE, 0));
         powerMode = demo ? 2 : pm >= 0 && pm <= 7 ? pm : -1;
+        engineStarted = demo ? null : engineStarted(bytes(P_V_ENGINE_STATE));
         parkBrake = toBool(b.num(P_PBRAKE, 0));
         night = toBool(b.num(P_NIGHT, 0));
         fuelLow = toBool(b.num(P_FUEL_LOW, 0));

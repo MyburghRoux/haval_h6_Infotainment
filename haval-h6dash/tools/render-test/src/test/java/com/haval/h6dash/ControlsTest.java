@@ -66,10 +66,10 @@ public class ControlsTest {
     @Test public void allowList() {
         assertTrue(Controls.allowedAction(Car.H_AC));
         assertFalse("drive mode is not a climate action", Controls.allowedAction(Car.F_DRIVE_MODE));
-        assertFalse("the fan goes through its buttons, not a value", Controls.allowedValue(Car.H_FAN, 3));
-        assertTrue(Controls.allowedValue(Car.H_VR_FAN, 7));
-        assertFalse(Controls.allowedValue(Car.H_VR_FAN, 0));
-        assertFalse(Controls.allowedValue(Car.H_VR_FAN, 8));
+        assertFalse("the slider's release marker is never a speed", Controls.allowedValue(Car.H_FAN, Controls.FAN_RELEASE));
+        assertTrue(Controls.allowedValue(Car.H_FAN, 7));
+        assertFalse(Controls.allowedValue(Car.H_FAN, 0));
+        assertFalse(Controls.allowedValue(Car.H_FAN, 8));
         assertTrue(Controls.allowedValue(Car.H_VR_T_PASS, 160));
         assertFalse(Controls.allowedValue(Car.H_VR_T_DRIVER, 330));
         assertFalse("screen only isn't an air direction the car takes", Controls.allowedValue(Car.H_AIRFLOW, 4));
@@ -97,6 +97,75 @@ public class ControlsTest {
         long end = System.currentTimeMillis() + 12000;
         while (System.currentTimeMillis() < end && !Integer.valueOf(v).equals(AptivCarHvacFunction.VALUES.get(fn))) pump(100);
         assertEquals(AptivCarHvacFunction.SENT.toString(), Integer.valueOf(v), AptivCarHvacFunction.VALUES.get(fn));
+    }
+
+    /** Driver, 2026-12-22: the car's own screen sets the fan at once, H6 Dash after a second. Sent and shown with the tap; the last of quick taps wins. */
+    @Test public void fanGoesAtOnce() throws Exception {
+        Intent i = new Intent().putExtra("demo", false).putExtra("tab", 3);
+        ActivityController<MainActivity> ac = Robolectric.buildActivity(MainActivity.class, i).setup();
+        Car car = carOf(ac.get());
+        long until = System.currentTimeMillis() + 15000;
+        while (System.currentTimeMillis() < until && (Double.isNaN(car.fan) || !car.aptiv.hvacReady())) pump(200);
+        car.controls.setEnabled(true);
+        long t0 = System.currentTimeMillis();
+        car.quick.stepFan(true);   // the header's +
+        assertEquals("shown with the tap", 4.0, car.quick.fan(), 0.01);
+        while (System.currentTimeMillis() - t0 < 900 && !Integer.valueOf(4).equals(AptivCarHvacFunction.VALUES.get(Car.H_FAN8))) Thread.sleep(5);
+        long took = System.currentTimeMillis() - t0;
+        assertEquals(Integer.valueOf(4), AptivCarHvacFunction.VALUES.get(Car.H_FAN8));
+        assertTrue("took " + took + " ms", took < 400);
+        waitDone(car);
+        assertEquals("as the car's slider: the speed, then the finger lifts", "[value 40=4, value 40=-1]", AptivCarHvacFunction.SENT.toString());
+        // a run of quick taps ends at the last one
+        for (int n = 5; n <= 7; n++) car.quick.setFan(n);
+        car.quick.setFan(2);
+        assertEquals(2.0, car.quick.fan(), 0.01);
+        waitDone(car);
+        assertEquals(Integer.valueOf(2), AptivCarHvacFunction.VALUES.get(Car.H_FAN8));
+        assertTrue(car.controls.last, car.controls.last.startsWith("Fan speed 2: car confirmed"));
+        // from off: the fan switches the climate on, as on the car's own screen
+        AptivCarHvacFunction.VALUES.put(Car.H_POWER, 0); AptivCarHvacFunction.VALUES.put(Car.H_FAN8, 0);
+        pump(5000);
+        int sent = AptivCarHvacFunction.SENT.size();
+        car.quick.stepFan(false); pump(500);
+        assertEquals("minus while off does nothing", sent, AptivCarHvacFunction.SENT.size());
+        car.quick.setFan(3);
+        waitDone(car);
+        assertEquals(Integer.valueOf(1), AptivCarHvacFunction.VALUES.get(Car.H_POWER));
+        assertEquals(Integer.valueOf(3), AptivCarHvacFunction.VALUES.get(Car.H_FAN8));
+        // Controls off: nothing pretended
+        car.controls.setEnabled(false); pump(1500);
+        car.quick.setFan(6);
+        assertEquals(3.0, car.quick.fan(), 0.01);
+        car.controls.setEnabled(true);
+        ac.pause().stop().destroy();
+    }
+
+    /** Driver, 2026-12-22: with the climate off, Power did nothing. 7 only switches it off; Fan up brings it back as it was. */
+    @Test public void powerSwitchesTheClimateOnAgain() throws Exception {
+        Intent i = new Intent().putExtra("demo", false).putExtra("tab", 3);
+        ActivityController<MainActivity> ac = Robolectric.buildActivity(MainActivity.class, i).setup();
+        Car car = carOf(ac.get());
+        long until = System.currentTimeMillis() + 15000;
+        while (System.currentTimeMillis() < until && (car.hvacPower == null || !car.aptiv.hvacReady())) pump(200);
+        car.controls.verifyMs = 1500;
+        car.controls.setEnabled(true);
+        car.controls.toggle("Power", Car.H_POWER, false);
+        waitDone(car);
+        assertEquals("[action 7=1, action 7=0]", AptivCarHvacFunction.SENT.toString());
+        assertTrue(car.controls.last, car.controls.last.startsWith("Power off: car confirmed"));
+        AptivCarHvacFunction.SENT.clear();
+        car.controls.toggle("Power", Car.H_POWER, true);
+        waitDone(car);
+        assertEquals("[action 36=1, action 36=0]", AptivCarHvacFunction.SENT.toString());
+        assertTrue(car.controls.last, car.controls.last.startsWith("Power on: car confirmed"));
+        assertEquals("the fan speed it had", Integer.valueOf(3), AptivCarHvacFunction.VALUES.get(Car.H_FAN8));
+        // already on: nothing sent, so the fan doesn't creep up
+        AptivCarHvacFunction.SENT.clear();
+        car.controls.toggle("Power", Car.H_POWER, true);
+        waitDone(car);
+        assertTrue(AptivCarHvacFunction.SENT.toString(), AptivCarHvacFunction.SENT.isEmpty());
+        ac.pause().stop().destroy();
     }
 
     @Test public void climateControlsEndToEnd() throws Exception {
@@ -142,7 +211,7 @@ public class ControlsTest {
         p.tap(1290, 160);
         waitDone(car);
         assertEquals(Integer.valueOf(5), AptivCarHvacFunction.VALUES.get(Car.H_FAN8));
-        assertTrue(AptivCarHvacFunction.SENT.contains("value 82=5"));
+        assertTrue(AptivCarHvacFunction.SENT.contains("value 40=5"));
         assertFalse(AptivCarHvacFunction.SENT.contains("action 36=1"));
         assertEquals(1, car.controls.lastOk);
         // driver +: 20.0 -> 20.5 °C, sent in tenths
@@ -161,7 +230,7 @@ public class ControlsTest {
         AptivCarHvacFunction.SENT.clear();
         int[] fans = {2, 4, 3};
         for (int f : fans) { car.controls.fan("Fan speed " + f, f); waitFor(Car.H_FAN8, f); }
-        assertEquals("given up on after two misses", 2, count("value 82="));
+        assertEquals("given up on after two misses", 2, count("value 40=") - count("value 40=-1"));
         assertTrue(AptivCarHvacFunction.SENT.contains("action 37=1"));
         int[] temps = {190, 220, 205};
         for (int t : temps) { car.controls.temp("Temperature", Car.H_T_DRIVER, t); waitFor(Car.H_T10_DRIVER, t); }

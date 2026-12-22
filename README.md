@@ -14,7 +14,7 @@ running natively on the car's own 1920 × 720 screen.
 ![Version](https://img.shields.io/badge/version-1.11-b3122e)
 ![Android](https://img.shields.io/badge/Android-9%20(API%2028)-3ddc84)
 ![Head unit](https://img.shields.io/badge/head%20unit-Aptiv%20gwmv3-555)
-![Tests](https://img.shields.io/badge/off--car%20tests-118-2e7d32)
+![Tests](https://img.shields.io/badge/off--car%20tests-124-2e7d32)
 ![Drive](https://img.shields.io/badge/layout-right--hand%20drive-444)
 
 <img src="haval-h6dash/docs/screenshots/home.png" alt="H6 Dash Home page" width="100%">
@@ -247,7 +247,7 @@ change the climate start switched off.
 | **Hot-day air dump** | Above 30 °C after a hot park, the sunroof tilts for a minute to let the heat out, then closes. |
 | **Sunshade** | Closes the sunshade once a drive when the sun is over 50° and it's 28 °C or more outside; open it again and it stays open. |
 | **Recirculate by itself** | In tunnels, on dusty gravel roads, and at spots you've saved (a smoky stretch, a dump, a factory), then fresh air again after. |
-| **Drive mode at start** | Off, Normal or Eco: set at every start while parked, and set again if the car puts its own mode back. |
+| **Drive mode at start** | Off, Normal or Eco: set once the engine has started, while standing still, and set again if the car puts its own mode back. |
 | **Automatic seat heating** | Below a temperature you choose: starts at 3, then steps down 2, 1, off. |
 | **Close all when leaving** | Switch the engine off with a window, the sunroof or the sunshade open, and they close 3 seconds later. |
 | **Open H6 Dash at start** | H6 Dash opens on Home a few seconds after the head unit starts. |
@@ -479,7 +479,7 @@ apksigner sign --key platform.pk8 --cert platform.x509.pem --out H6Dash.apk alig
 Plain Android, no AndroidX. `android.car` and Aptiv's `aptiv.support.car` are reached by reflection,
 so it builds without either SDK.
 
-**118 off-car tests** in `haval-h6dash/tools/render-test` run the real page code on the desktop and
+**124 off-car tests** in `haval-h6dash/tools/render-test` run the real page code on the desktop and
 render every page to PNG (the screenshots here come from them). They cover each page with demo data,
 no car, a simulated live car and garbage values; the trip, fuel, logbook, automation and puncture
 logic; and the write guard.

@@ -117,7 +117,7 @@ public class RegressionTest {
         pump(3000);
         List<String> sent = AptivCarHvacFunction.SENT.subList(n, AptivCarHvacFunction.SENT.size());
         assertTrue(sent.toString(), is(Car.H_AUTO, 1) && is(16, 220));
-        assertFalse("no fan speed: that would switch AUTO off again: " + sent, sent.contains("value 82=2"));
+        assertFalse("no fan speed: that would switch AUTO off again: " + sent, sent.contains("value 40=2"));
     }
 
     /** Dual zone: the driver's side and then the passenger's within a second: both go out. */

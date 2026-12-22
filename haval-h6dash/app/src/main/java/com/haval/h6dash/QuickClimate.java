@@ -9,14 +9,15 @@ import java.util.Locale;
  * The header's quick climate: one temperature for both sides, and the fan. Taps add up on screen and
  * go to the car one second after the last one (the car is slow to answer, so stepping from its
  * read-back made quick taps fight it). What was sent stays on screen until the car reads it back.
+ * The fan goes at once, each tap (driver, 2026-12-22: the car's own screen does); a newer speed overtakes an older one.
  * One per Car, so the main header and the camera overlay's header share it.
  */
 final class QuickClimate {
-    static final long SETTLE_MS = 1000, HOLD_MS = 6000;
+    static final long SETTLE_MS = 1000, HOLD_MS = 6000, FAN_HOLD_MS = 3000;
 
     private final Car car;
     private final Handler ui = new Handler(Looper.getMainLooper());
-    private int pendT = -1, sentT = -1, pendF = -1, sentF = -1;   // tenths of a degree; fan 1..7
+    private int pendT = -1, sentT = -1, sentF = -1;   // tenths of a degree; fan 1..7
     private long sentTUntil, sentFUntil;
 
     QuickClimate(Car car) { this.car = car; }
@@ -32,14 +33,13 @@ final class QuickClimate {
 
     /** Fan speed to show (0 = off, NaN when unknown). */
     double fan() {
-        if (pendF >= 0) return pendF;
         double f = car.fan;
         if (sentF >= 0 && System.currentTimeMillis() < sentFUntil && (Double.isNaN(f) || Math.round(f) != sentF)) return sentF;
         sentF = -1;
         return f;
     }
 
-    boolean waiting() { return pendT >= 0 || pendF >= 0; }
+    boolean waiting() { return pendT >= 0; }
 
     /** True while a header temperature is waiting to go or waiting for the car to read it back. */
     boolean tempPending() { return pendT >= 0 || sentT >= 0 && System.currentTimeMillis() < sentTUntil; }
@@ -64,24 +64,21 @@ final class QuickClimate {
         ui.postDelayed(sendTemp, SETTLE_MS);
     }
 
-    /** A fan speed from the Home slider (1..7): shown now, sent a second after the last change. */
+    /** A fan speed (1..7), from the Home slider or the Climate page's bars: shown and sent now. */
     void setFan(int n) {
         int next = Math.max(1, Math.min(Controls.FAN_MAX, n));
-        if (next == pendF) return;
-        pendF = next;
-        ui.removeCallbacks(sendFan);
-        ui.postDelayed(sendFan, SETTLE_MS);
+        if (next == Math.round(fan())) return;
+        if (car.controls.enabled()) { sentF = next; sentFUntil = System.currentTimeMillis() + FAN_HOLD_MS; }
+        car.controls.fan("Fan speed " + next, next);   // says so when Controls are off
     }
 
     /** One fan step up or down (1..7; the fan isn't switched off from here). */
     void stepFan(boolean up) {
         double cur = fan();
         int base = Double.isNaN(cur) ? 0 : (int) Math.round(cur);
+        if (!up && base <= 0) return;   // off: minus doesn't switch it on
         int next = Math.max(1, Math.min(Controls.FAN_MAX, base + (up ? 1 : -1)));
-        if (next == base) return;
-        pendF = next;
-        ui.removeCallbacks(sendFan);
-        ui.postDelayed(sendFan, SETTLE_MS);
+        if (next != base) setFan(next);
     }
 
     private final Runnable sendTemp = new Runnable() { public void run() {
@@ -128,10 +125,4 @@ final class QuickClimate {
         car.controls.volume(v);
     }};
 
-    private final Runnable sendFan = new Runnable() { public void run() {
-        int v = pendF;
-        if (v < 0) return;
-        pendF = -1; sentF = v; sentFUntil = System.currentTimeMillis() + HOLD_MS;
-        car.controls.fan("Fan speed " + v, v);
-    }};
 }

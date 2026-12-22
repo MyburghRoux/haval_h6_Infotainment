@@ -180,7 +180,7 @@ final class ClimatePage extends Page {
             return true;
         }
         for (int i = 0; i < fanBars.length; i++) {
-            if (fanBars[i].contains(x, y)) { k.fan("Fan speed " + (i + 1), i + 1); return true; }
+            if (fanBars[i].contains(x, y)) { car.quick.setFan(i + 1); return true; }
         }
         for (int i = 0; i < airTiles.length; i++) {
             if (airTiles[i].contains(x, y)) { k.value("Air " + Car.airflowText(i), Car.H_AIRFLOW, i); return true; }
@@ -243,7 +243,7 @@ final class ClimatePage extends Page {
         DrivePage.caps(c, d, x + w - 24, top + 38, "OUTSIDE " + (Double.isNaN(car.outsideC) ? Draw.DASH : Math.round(car.outsideC) + "°")
                 + (Double.isNaN(car.cabinC) ? "" : " · INSIDE " + Math.round(car.cabinC) + "°"), Pal.DIM);   // no "not sent" note (driver, 2026-12-19)
         // fan: seven steps, tap one to set it
-        double fan = car.fan;
+        double fan = car.quick.fan();   // a speed just tapped shows at once
         float fy = top + 62;
         d.text(c, ix, fy + 26, "Fan", 19, Pal.SILVER, Draw.MED, Draw.L);
         float bw = (iw - 90 - 70 - 6 * 6) / 7f;

@@ -97,6 +97,83 @@ public class AutoTest {
         assertEquals("setting 57=6", AptivCarSettingFunction.SENT.get(2));
     }
 
+    private static void engine(int power, int engine, int start) {
+        CarPropertyManager.put(Car.P_V_POWER_MODE, 0, power);
+        CarPropertyManager.put(Car.P_V_ENGINE_STATE, 0, new byte[]{(byte) power, 0, (byte) engine, (byte) start, 0x30});
+    }
+
+    /**
+     * Driver, 2026-12-22: "drive mode does not get set to eco even after the car says so". The car powers up again
+     * about 2 s after switching off, with the engine still off, and again when the driver gets in: Eco was sent (and
+     * read back) then, and never again once the engine really started.
+     */
+    @Test public void driveModeWaitsForTheEngine() throws Exception {
+        engine(2, 0, 0);   // ignition on, engine not started
+        MainActivity a = start(true, false, 10);
+        Car car = carOf(a);
+        car.controls.verifyMs = 1000;
+        pump(6000);
+        assertTrue("nothing before the engine: " + AptivCarSettingFunction.SENT, AptivCarSettingFunction.SENT.isEmpty());
+        engine(3, 1, 1); pump(1000); engine(2, 2, 1);   // cranked, running
+        waitFor(() -> AptivCarSettingFunction.SENT.size() == 1, 15000);
+        assertEquals("setting 57=6", AptivCarSettingFunction.SENT.get(0));
+        assertFalse("not called set before it held: " + Auto.last, Auto.last.startsWith("Drive mode set"));
+        waitFor(() -> Auto.last.startsWith("Drive mode set to ECO"), 15000);
+        // auto stop-start: the engine stops at a light, still started: nothing sent
+        engine(2, 0, 1); pump(3000); engine(2, 2, 1); pump(3000);
+        assertEquals(1, AptivCarSettingFunction.SENT.size());
+        // switched off (too short to be seen as power off), power straight back without the engine: the car drops to Standard
+        engine(2, 0, 0); AptivCarSettingFunction.VALUES.put(Car.F_DRIVE_MODE, 0);
+        pump(6000);
+        assertEquals("not while the engine is off", 1, AptivCarSettingFunction.SENT.size());
+        engine(2, 2, 1);
+        waitFor(() -> AptivCarSettingFunction.SENT.size() == 2, 15000);
+        assertEquals("setting 57=6", AptivCarSettingFunction.SENT.get(1));
+    }
+
+    /** Already reading Eco from before the engine started: sent once more with the engine running. */
+    @Test public void driveModeSentAgainWhenItAlreadyReadsEco() throws Exception {
+        engine(2, 0, 0);
+        AptivCarSettingFunction.VALUES.put(Car.F_DRIVE_MODE, 6);
+        MainActivity a = start(true, false, 10);
+        pump(4000);
+        assertTrue(AptivCarSettingFunction.SENT.isEmpty());
+        engine(2, 2, 1);
+        waitFor(() -> AptivCarSettingFunction.SENT.size() == 1, 15000);
+        pump(6000);
+        assertEquals("[setting 57=6]", AptivCarSettingFunction.SENT.toString());
+    }
+
+    /** Driving off before the car took it: set at the next standstill; a mode the driver picked meanwhile stays. */
+    @Test public void driveModeAtTheNextStandstill() throws Exception {
+        engine(2, 0, 0);
+        MainActivity a = start(true, false, 10);
+        pump(3000);
+        CarPropertyManager.put(Car.P_SPEED, 0, 1000f);
+        engine(2, 2, 1);
+        pump(5000);
+        assertTrue("never while moving", AptivCarSettingFunction.SENT.isEmpty());
+        CarPropertyManager.put(Car.P_SPEED, 0, 0f);
+        waitFor(() -> AptivCarSettingFunction.SENT.size() == 1, 15000);
+        assertEquals("setting 57=6", AptivCarSettingFunction.SENT.get(0));
+        // the next start: the driver picks Sport while driving off
+        engine(2, 0, 0); AptivCarSettingFunction.VALUES.put(Car.F_DRIVE_MODE, 0); pump(3000);
+        CarPropertyManager.put(Car.P_SPEED, 0, 1000f); engine(2, 2, 1); pump(4000);
+        AptivCarSettingFunction.VALUES.put(Car.F_DRIVE_MODE, 1); pump(3000);
+        CarPropertyManager.put(Car.P_SPEED, 0, 0f); pump(6000);
+        assertEquals("Sport stays", 1, AptivCarSettingFunction.SENT.size());
+    }
+
+    /** No seat heat with the engine off (the power comes back on by itself after switching off). */
+    @Test public void seatHeatWaitsForTheEngine() throws Exception {
+        engine(2, 0, 0);
+        start(false, true, 12);
+        pump(6000);
+        assertTrue(AptivCarSettingFunction.SENT.toString(), AptivCarSettingFunction.SENT.isEmpty());
+        engine(2, 2, 1);
+        waitFor(() -> AptivCarSettingFunction.SENT.contains("setting 64=3"), 20000);
+    }
+
     @Test public void coldStartHeating() throws Exception {
         MainActivity a = start(false, true, 12);   // 10 °C outside, heat below 12
         Car car = carOf(a);
