@@ -60,7 +60,7 @@ final class ServicePage extends Page {
             d.text(c, tx + tw - 20, ty + th / 2 + 34, "bar", 18, Pal.SILVER, Draw.MED, Draw.R);
             d.text(c, tx + 20, ty + th - 20, Double.isNaN(t) ? "temperature not read" : Math.round(t) + " °C", 17, Pal.SILVER, Draw.MED, Draw.L);
         }
-        d.text(c, x + 24, y + h - 18, "Air down and pump up for the trail: Off-road › Air down & track.", 14, Pal.DIM, Draw.MED, Draw.L);
+        d.text(c, x + 24, y + h - 18, "Air down and pump up for the trail: Off-road › Air & track.", 14, Pal.DIM, Draw.MED, Draw.L);
     }
 
     private void watch(Canvas c, Draw d, float x, float y, float w, float h) {

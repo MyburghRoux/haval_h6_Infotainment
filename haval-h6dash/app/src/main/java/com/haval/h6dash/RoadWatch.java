@@ -200,6 +200,11 @@ final class RoadWatch {
     private volatile boolean alertLeave;
     private boolean hotWarned, hotHidden;
 
+    static final double BELT_KMH = 10;
+    static final long BELT_MS = 5000;
+    private long beltAt;
+    private int beltsHidden, beltShown;
+
     /** The warnings that outrank the rest; true when one is showing. */
     private boolean carAlert(Car c, long now) {
         long left = Auto.leaveAt - now;
@@ -209,6 +214,19 @@ final class RoadWatch {
             return true;
         }
         alertLeave = false;
+        // Seat belts (driver's pick 56, 2026-12-22): driving with one off for 5 s; a tap hides it until the belts change.
+        int off = c.beltsOff == null ? 0 : c.beltsOff;
+        if (off != beltsHidden) beltsHidden = 0;
+        if (off == 0 || off == beltsHidden || Double.isNaN(c.speedKmh) || c.speedKmh < BELT_KMH) beltAt = 0;
+        else {
+            if (beltAt == 0) beltAt = now;
+            if (now - beltAt >= BELT_MS) {
+                alert = (off == 3 ? "Seat belts: driver and passenger" : off == 1 ? "Seat belt: driver" : "Seat belt: passenger") + " not fastened";
+                alertTapSwitches = false; alertUrgent = true; beltShown = off;
+                return true;
+            }
+        }
+        beltShown = 0;
         // (no handbrake warning: the car's electric handbrake releases itself on driving off; driver, 2026-12-19)
         double t = c.brakeC;
         if (!Double.isNaN(t) && t >= Car.BRAKES_HOT_C && !hotHidden) {
@@ -284,6 +302,7 @@ final class RoadWatch {
     /** The header banner was tapped. */
     void alertTapped(Car c) {
         if (alertLeave) { Auto.leaveCancel(); alert = null; alertLeave = false; return; }
+        if (beltShown != 0) { beltsHidden = beltShown; beltShown = 0; beltAt = 0; alert = null; alertUrgent = false; return; }
         // hot brakes: a tap hides it until they've cooled (the handbrake warning comes back while it's on)
         if (alertUrgent && alert != null && alert.startsWith("Brakes")) { hotHidden = true; alert = null; alertUrgent = false; return; }
         if (alertTapSwitches) c.controls.setting("Drive mode OFFROAD", Car.F_DRIVE_MODE, 10);

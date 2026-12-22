@@ -110,7 +110,10 @@ final class FuelPage extends Page {
         float by = y + 262;
         d.rect(c, x + 24, by, w - 48, 14, 7, Pal.TRACK);
         if (!Double.isNaN(frac)) d.rect(c, x + 24, by, (float) ((w - 48) * frac), 14, 7, frac < 0.15 ? Pal.RED : Pal.AMB);
-        row(c, d, x + 24, y + 330, w - 48, "In the tank", Double.isNaN(l) ? Draw.DASH : String.format(Locale.US, "%.0f L of %.0f", l, tank));
+        row(c, d, x + 24, y + 330, w - 48, "In the tank", Double.isNaN(l) ? Draw.DASH
+                : Double.isNaN(car.fuelFine) ? String.format(Locale.US, "%.0f L of %.0f", l, tank) : String.format(Locale.US, "≈ %.1f L of %.0f", car.fuelFine, tank));
+        String side = car.fuelSense.secondText();
+        if (side != null) d.textFit(c, x + 24, y + 490, "Second side of the tank " + side + ".", 15, w - 48, Pal.DIM, Draw.MED, Draw.L);
         double price = book().price();
         double fill = Double.isNaN(l) || Double.isNaN(tank) || price <= 0 ? Double.NaN : Math.max(0, tank - l) * price;
         row(c, d, x + 24, y + 380, w - 48, "To fill up", Double.isNaN(fill) ? (price <= 0 ? "set the price" : Draw.DASH) : "R " + Math.round(fill));

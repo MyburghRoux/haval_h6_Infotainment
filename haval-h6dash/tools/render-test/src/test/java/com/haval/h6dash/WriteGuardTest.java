@@ -32,16 +32,21 @@ public class WriteGuardTest {
 
     /** The 360 camera commands (2026-12-16, Trail camera), allowed in TrailCamera only. */
     static final java.util.Set<String> CAMERA = new java.util.HashSet<String>(java.util.Arrays.asList(
-        "setAvmStartByKey", "setAvmExit", "setViewAngleSwitchMode", "setDMode"));
+        "setAvmStartByKey", "setAvmExit", "setViewAngleSwitchMode", "setDMode",
+        "setCarBottomTransparencyStatus", "setGuidelineStatus"));   // see-through ground and guide lines, driver's picks 2026-12-22
+    /** Filling in a cluster message (a picture on the cluster or HUD), in ClusterBridge only (driver's picks 2026-12-22). */
+    static final java.util.Set<String> CLUSTER = new java.util.HashSet<String>(java.util.Arrays.asList(
+        "setNaviApp", "setNaviStatus", "setNextRoadName", "setNextArrowIcon", "setDistanceToNextArrowNumber"));
     static final Pattern SET_NAME = Pattern.compile("\"(set[A-Z]\\w*)\"");
     static final Pattern OTHER_WRITE = Pattern.compile(
         "setProperty|setVehicleFunction|setHvacFunction|setFunctionValue|Settings\\.(System|Global|Secure)\\.put|Runtime\\.getRuntime|ProcessBuilder|SystemProperties");
 
     /** Every "setX" string on the line is one of the camera commands, and nothing else writes. */
-    static boolean cameraOnly(String line) {
+    static boolean cameraOnly(String line) { return only(CAMERA, line); }
+    static boolean only(java.util.Set<String> names, String line) {
         Matcher m = SET_NAME.matcher(line);
         boolean any = false;
-        while (m.find()) { if (!CAMERA.contains(m.group(1))) return false; any = true; }
+        while (m.find()) { if (!names.contains(m.group(1))) return false; any = true; }
         return any && !OTHER_WRITE.matcher(line).find();
     }
 
@@ -49,7 +54,7 @@ public class WriteGuardTest {
         File[] files = src().listFiles();
         assertTrue("source not found at " + src().getAbsolutePath(), files != null && files.length > 5);
         StringBuilder hits = new StringBuilder();
-        int inBridge = 0, inCamera = 0, inTheme = 0, inExpert = 0, inPopup = 0, inProjection = 0, inVolPopup = 0;
+        int inBridge = 0, inCamera = 0, inTheme = 0, inExpert = 0, inPopup = 0, inProjection = 0, inVolPopup = 0, inCluster = 0;
         for (File f : files) {
             if (!f.getName().endsWith(".java")) continue;
             String[] lines = new String(Files.readAllBytes(f.toPath()), "UTF-8").split("\n");
@@ -59,6 +64,7 @@ public class WriteGuardTest {
                 boolean vendorSetter = SETTERS.contains(m.group().replace("\"", "")) || m.group().startsWith("setHvacFunction") || m.group().startsWith("setVehicleFunction");
                 if (f.getName().equals("AptivBridge.java") && vendorSetter) { inBridge++; continue; }
                 if (f.getName().equals("TrailCamera.java") && cameraOnly(lines[i])) { inCamera++; continue; }
+                if (f.getName().equals("ClusterBridge.java") && only(CLUSTER, lines[i])) { inCluster++; continue; }
                 // Expert Mode: which of the car's presets is in use, as the car's own screen records it (2026-12-17)
                 if (f.getName().equals("Controls.java") && lines[i].contains("Settings.System.putInt(") && lines[i].contains("Car.EXPERT_SELECT")) { inExpert++; continue; }
                 // The climate popup guard: only that one key, only in PopupGuard (driver's yes 2026-12-17)
@@ -78,6 +84,7 @@ public class WriteGuardTest {
         assertEquals("", hits.toString());
         assertTrue("the bridge's setters weren't found, so the scan is broken", inBridge >= 3);
         assertTrue("the camera commands weren't found, so the scan is broken", inCamera >= 3);
+        assertTrue("the cluster messages weren't found, so the scan is broken", inCluster >= 5);
         assertTrue("the theme switch wasn't found, so the scan is broken", inTheme == 1);
         assertTrue("one Expert preset write, in Controls", inExpert == 1);
         assertTrue("the popup guard sets and restores one key", inPopup == 2);
@@ -89,7 +96,7 @@ public class WriteGuardTest {
     static final java.util.Set<String> READS = new java.util.HashSet<String>(java.util.Arrays.asList(
         "createCar", "connect", "disconnect", "getCarManager", "getPropertyList", "getPropertyId", "getAreaIds",
         "getProperty", "getValue", "initFunction", "getVehicleFunctionValue", "getVehicleFunctionState",
-        "getHvacFunctionValue", "getHvacFunctionState", "getVehicleGear", "toTemperatureValue",
+        "getManager", "getHvacFunctionValue", "getHvacFunctionState", "getVehicleGear", "toTemperatureValue",
         "getAptivAvmManager", "getAptivRvcManager", "isLiveFrameSupported", "getLatestLiveFrame",
         "getVehicleFunctionValueArray",
         "createInsecureRfcommSocket",   // Bluetooth: the dongle's channel-1 socket
@@ -110,6 +117,7 @@ public class WriteGuardTest {
                 String n = m.group(1);
                 if (READS.contains(n)) continue;
                 if (SETTERS.contains(n) && f.getName().equals("AptivBridge.java")) continue;
+                if (n.equals("notifyValue") && f.getName().equals("ClusterBridge.java")) continue;   // the cluster's message channel (2026-12-22)
                 if (n.equals("setTheme") && f.getName().equals("ThemeBridge.java")) continue;   // the theme switch, driver's yes 2026-12-17
                 if (n.equals("playControl") && f.getName().equals("NowPlaying.java")) continue;   // next / previous / play-pause, driver's ask 2026-12-17
                 bad.append(f.getName()).append(": ").append(n).append('\n');
@@ -134,7 +142,7 @@ public class WriteGuardTest {
     }
 
     /** Only Controls calls the bridge's send methods, so every write passes its allow-list. */
-    static final Pattern SEND = Pattern.compile("\\.(send(HvacAction|HvacValue|Setting)|setMediaVolume)\\(");
+    static final Pattern SEND = Pattern.compile("\\.(send(HvacAction|HvacValue|Setting|Navigating|Arrow|Tilt)|setMediaVolume)\\(");
 
     @Test public void onlyControlsSends() throws Exception {
         StringBuilder bad = new StringBuilder();

@@ -86,6 +86,7 @@ final class Logbook {
     final List<Refuel> refuels = new ArrayList<Refuel>();
     private Drive cur;
     private long lastStep, lastOn, lastSave;
+    private double[] standSense;
     private double lastFuelL = Double.NaN, standFuelL = Double.NaN, lowFuelL = Double.NaN;
     /** Recent consumption for the car's range (refreshed after each drive and on load). */
     volatile double recent = Double.NaN;
@@ -167,8 +168,9 @@ final class Logbook {
         boolean standing = Double.isNaN(v) || v < 1;
         if (!Double.isNaN(fuel)) {
             if (!standing) { standFuelL = Double.NaN; standRefuel = null; }
-            else if (Double.isNaN(standFuelL) || fuel < standFuelL) standFuelL = fuel;
-            else if (fuel - standFuelL >= REFUEL_L) {
+            else if (Double.isNaN(standFuelL) || fuel < standFuelL) { standFuelL = fuel; standSense = c.fuelSense.now(); }
+            // the gauge went up: fuel only if a sensor in the tank moved too (2026-12-22; it asked about fill-ups that never were)
+            else if (fuel - standFuelL >= REFUEL_L && c.fuelSense.movedSince(standSense)) {
                 // The gauge climbs in steps while it settles: every step of one stop adds to the same fill-up.
                 Refuel r = standRefuel != null && now - standRefuel.grewAt < 15 * 60000L ? standRefuel : null;
                 if (r == null) {
@@ -179,7 +181,7 @@ final class Logbook {
                 r.litres += fuel - standFuelL;
                 r.grewAt = now;
                 L.i(String.format(Locale.US, "logbook: gauge saw about %.1f L go in (asking the driver)", r.litres));
-                standFuelL = fuel;
+                standFuelL = fuel; standSense = c.fuelSense.now();
             }
             lastFuelL = fuel;
         }

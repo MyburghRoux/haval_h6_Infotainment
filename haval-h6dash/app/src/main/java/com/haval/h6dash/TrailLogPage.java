@@ -16,11 +16,12 @@ import java.util.Locale;
 final class TrailLogPage extends Page {
     private final Context ctx;
     private final Car car;
-    private final RectF offBtn = new RectF();
+    private final RectF offBtn = new RectF(), guideBtn = new RectF();
 
     TrailLogPage(Context ctx, Car car) { super("Run"); this.ctx = ctx; this.car = car; }
 
     @Override boolean tap(float x, float y) {
+        if (guideBtn.contains(x, y)) { ClusterGuide.back = !ClusterGuide.back; return true; }
         if (offBtn.contains(x, y) && !TrailLog.offRoadMode(car.driveMode)) { car.controls.setting("Drive mode OFFROAD", Car.F_DRIVE_MODE, 10); return true; }
         return false;
     }
@@ -42,7 +43,7 @@ final class TrailLogPage extends Page {
         d.card(c, x, y, w, h, live ? "THIS RUN" : "LAST RUN", live ? "on since " + hm.format(new Date(r.start))
                 : r != null ? day.format(new Date(r.start)) + ", " + hm.format(new Date(r.start)) : "starts with a track or an off-road mode", live ? Pal.AMB : 0);
         if (r == null) {
-            d.wrap(c, x + 24, y + 96, w - 48, "A run starts when you record a track (Air down & track) or pick SNOW, SAND or OFFROAD, and ends five minutes after both stop.",
+            d.wrap(c, x + 24, y + 96, w - 48, "A run starts when you record a track (Air & track) or pick SNOW, SAND or OFFROAD, and ends five minutes after both stop.",
                     18, Pal.SILVER, Draw.MED, 26);
             return;
         }
@@ -120,6 +121,7 @@ final class TrailLogPage extends Page {
         double cLat = car.demo ? DEMO_LAT : car.lat, cLon = car.demo ? DEMO_LON : car.lon;
         double tLat = car.demo ? DEMO_LAT + 0.02 : rw.tarLat, tLon = car.demo ? DEMO_LON + 0.025 : rw.tarLon;
         boolean rough = car.demo || rw.rough;
+        guideBtn.setEmpty();
         d.card(c, x, y, w, h, "WAY BACK TO TAR", car.demo ? "on a rough road" : Double.isNaN(rw.rms) ? "no motion sensor reading" : rw.rough ? "on a rough road" : "on a smooth road", rough ? Pal.AMB : 0);
         if (Double.isNaN(tLat)) {
             d.wrap(c, x + 24, y + 88, w - 48, "When the road turns rough for a while, the last smooth spot is kept here, with the distance and direction back to it.",
@@ -135,6 +137,8 @@ final class TrailLogPage extends Page {
             OffRoadPage.arrow(c, d, cx, cy, R - 10, (float) (moving ? brg - car.headingDeg : brg), dist < 50 ? Pal.GREEN : Pal.AMB);
             d.text(c, x + 190, y + 130, dist < 50 ? "Back on the tar" : dist < 1000 ? Math.round(dist) + " m" : String.format(Locale.US, "%.1f km", dist / 1000), 44, Pal.TEXT, Draw.COND, Draw.L);
             d.text(c, x + 190, y + 162, "to where you left the tar, " + OffRoadPage.compass(brg), 17, Pal.SILVER, Draw.MED, Draw.L);
+            if (!car.demo && ClusterGuide.arrowsOn(car.prefs) && dist >= ClusterGuide.THERE_M)   // the arrow on the cluster too (2026-12-22)
+                TrailPage.flatButton(c, d, x + w - 24 - 160, y + 62, 160, 56, ClusterGuide.back ? "Guiding" : "Guide me", ClusterGuide.back, guideBtn);
             d.text(c, x + 190, y + 186, moving ? "arrow: from the car's nose" : "arrow: from north", 14, Pal.DIM, Draw.MED, Draw.L);
         }
         String a = rw.alert;

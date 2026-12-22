@@ -308,6 +308,8 @@ final class Car {
         aptiv = new AptivBridge(ctx);
         themes = new ThemeBridge(ctx);
         prefs = ctx.getSharedPreferences("h6dash", Context.MODE_PRIVATE);
+        cluster = new ClusterBridge(ctx);
+        fuelSense.load(prefs);
         Auto.defaults(prefs);
         autoNight.shown = prefs.getBoolean(K_NIGHT_LAST, false);   // start in the look shown last
         L.load(prefs);
@@ -407,10 +409,34 @@ final class Car {
     private byte[] bytes(int id) { Object o = bridge.get(id, 0); return o instanceof byte[] ? (byte[]) o : null; }
 
     /** Every 5 s: fuel and service distance. (Aptiv's "gearbox/engine oil" getters read RE300 hybrid frames: not on this car.) */
+    /** Seat belts (0x2170181f), found in the recordings: byte 0 the driver's, byte 1 the front passenger's; 1 = not fastened. */
+    static final int P_V_BELTS = 0x2170181f, P_V_TANK_MAIN = 0x21701817, P_V_TANK_SECOND = 0x21701818;
+    /** Bit 0: driver not belted, bit 1: passenger (someone sits there) not belted; null when unread. */
+    volatile Integer beltsOff;
+    static Integer beltsOff(byte[] b) { return b == null || b.length < 2 || (b[0] | b[1]) >> 1 != 0 ? null : b[0] | b[1] << 1; }
+    /** The tank's own two sensors (FuelSense). */
+    final FuelSense fuelSense = new FuelSense();
+    private double senseKmh = Double.NaN;
+    /** Litres with tenths from the sensors, NaN until learned. */
+    volatile double fuelFine = Double.NaN;
+    private void readTank() {
+        double v = speedKmh;
+        boolean steady = !Double.isNaN(v) && (v < 1 || Math.abs(v - senseKmh) < 3);
+        senseKmh = v;
+        int had = fuelSense.pairs.size();
+        fuelSense.add(FuelSense.raw(bytes(P_V_TANK_MAIN)), FuelSense.raw(bytes(P_V_TANK_SECOND)), headFuelL, steady);
+        if (fuelSense.pairs.size() != had || had == FuelSense.KEEP) fuelSense.save(prefs);
+        fuelFine = fuelSense.litres(headFuelL);
+    }
+    /** The instrument cluster and HUD (sends only through Controls). */
+    final ClusterBridge cluster;
+    private final ClusterGuide clusterGuide = new ClusterGuide();
+
     void readVendorProps() {
         if (demo) { headFuelL = 16.0; serviceKm = 14146; return; }
         byte[] f = bytes(P_V_FUEL), sv = bytes(P_V_SERVICE), od = bytes(P_V_OVERDUE);
         headFuelL = fuelLitres(le(f, 4));
+        readTank();
         if (!Double.isNaN(headFuelL) && !prefs.getBoolean(K_FUEL_LITRES, false)) prefs.edit().putBoolean(K_FUEL_LITRES, true).apply();
         long s = le(sv, 4), d = le(od, 4);
         overdueKm = d <= 0 || d > 100000 ? null : Integer.valueOf((int) d);
@@ -934,7 +960,9 @@ final class Car {
         gStep(nowT, speedKmh);
         tiltAlarmStep();
         RoadWatch road = RoadWatch.get(ctx);
+        if (slow) beltsOff = demo ? null : beltsOff(bytes(P_V_BELTS));
         if (road.owner(this)) { try { road.tick(this, nowT); } catch (Throwable t) { L.w("road: " + t); } }
+        if (slow && road.owner(this)) { try { clusterGuide.step(this, nowT); } catch (Throwable t) { L.w("cluster: " + t); } }
         if (slow) {
             boolean on = Auto.running(this);
             if (on && !engineWasOn && !demo && (Double.isNaN(speedKmh) || speedKmh < 3)) engineOnAt = nowT;

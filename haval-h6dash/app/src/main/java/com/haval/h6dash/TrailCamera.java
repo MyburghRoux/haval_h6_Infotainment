@@ -86,6 +86,34 @@ final class TrailCamera {
         }}).start();
     }
 
+    // ---------------------------------------------------------------- see-through ground and guide lines (picks 64 and 65, 2026-12-22)
+    // The module only has "switch over" calls, so each is read first and switched only when it differs, and what was
+    // changed is switched back before the camera closes. 1 is on (the car's own 360 screen reads its switches so).
+    static final String K_GROUND = "cam.ground", K_LINES = "cam.lines";
+    static boolean groundOn(android.content.SharedPreferences p) { return p.getBoolean(K_GROUND, false); }
+    static boolean linesOn(android.content.SharedPreferences p) { return p.getBoolean(K_LINES, false); }
+    private boolean groundChanged, linesChanged;
+    volatile String extrasNote = "";
+
+    /** Bring both to what the driver picked, while the camera is on. */
+    void extras() {
+        if (!on() || !bridge.working()) return;
+        if (groundOn(car.prefs) != groundChanged) { if (flipTo("getCarBottomTransparencyStatus", groundOn(car.prefs) ? 1 : 0)) { bridge.avm("setCarBottomTransparencyStatus"); groundChanged = !groundChanged; } }
+        if (linesOn(car.prefs) != linesChanged) { if (flipTo("getGuidelineStatus", linesOn(car.prefs) ? 1 : 0)) { bridge.avm("setGuidelineStatus"); linesChanged = !linesChanged; } }
+        h.postDelayed(new Runnable() { public void run() {
+            Object g = bridge.avm("getCarBottomTransparencyStatus"), l = bridge.avm("getGuidelineStatus");
+            extrasNote = "The camera reads: see-through ground " + word(g) + ", guide lines " + word(l) + ".";
+            L.i("control: camera extras, " + extrasNote);
+        }}, 600);
+    }
+    private boolean flipTo(String get, int want) { Object v = bridge.avm(get); return v instanceof Integer && (Integer) v != want; }
+    private static String word(Object v) { return v instanceof Integer ? (Integer) v == 1 ? "on" : "off" : "unknown"; }
+    private void extrasBack() {
+        if (groundChanged && flipTo("getCarBottomTransparencyStatus", 0)) bridge.avm("setCarBottomTransparencyStatus");
+        if (linesChanged && flipTo("getGuidelineStatus", 0)) bridge.avm("setGuidelineStatus");
+        groundChanged = linesChanged = false;
+    }
+
     void open() {
         if (root != null) return;      // on, or still closing
         bridge.connect();
@@ -97,7 +125,7 @@ final class TrailCamera {
         if (!running) bridge.avm("setAvmStartByKey");
         shownAt = System.currentTimeMillis();
         offSince = 0;
-        h.postDelayed(new Runnable() { public void run() { pick(view); } }, running ? 50 : 900);
+        h.postDelayed(new Runnable() { public void run() { pick(view); extras(); } }, running ? 50 : 900);
         h.post(tick);
     }
 
@@ -117,6 +145,7 @@ final class TrailCamera {
         if (root == null) return;
         L.i("camera: trail camera off (" + why + ")");
         h.removeCallbacksAndMessages(null);
+        if (bridge.connected) extrasBack();
         if ("app closed".equals(why)) { if (bridge.working()) bridge.avm("setAvmExit"); remove(); return; }
         boolean exit = !"reverse".equals(why) && !"360 off".equals(why) && bridge.working();
         if (!exit) { remove(); return; }      // reverse: go at once, the car's view is underneath

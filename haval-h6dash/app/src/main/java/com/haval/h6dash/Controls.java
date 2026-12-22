@@ -318,6 +318,100 @@ final class Controls {
         }
     }};
 
+    // ---------------------------------------------------------------- the instrument cluster (driver's picks, 2026-12-22)
+    // Pictures only: nothing here changes how the car drives. The live arrows and tilt go out while driving, as the
+    // car's own navigation would; the made-up test ones only while parked.
+    void clusterTilt(final double slope, final double roll) {
+        if (!car.demo) ex.execute(new Runnable() { public void run() { note("tilt", car.cluster.sendTilt(slope, roll)); } });
+    }
+    void clusterNavigating(final boolean on) {
+        if (!car.demo) ex.execute(new Runnable() { public void run() { note("directions " + (on ? "on" : "off"), car.cluster.sendNavigating(on)); } });
+    }
+    void clusterArrow(final int arrow, final String name, final int metres) {
+        if (!car.demo) ex.execute(new Runnable() { public void run() { note("arrow", car.cluster.sendArrow(arrow, name, metres)); } });
+    }
+    private String clusterErr = "";
+    private void note(String what, String err) {
+        String e = err == null ? "" : what + ": " + err;
+        if (!e.equals(clusterErr)) { clusterErr = e; if (err != null) L.w("cluster: " + e); }
+    }
+
+    static final long TEST_MS = 10000;
+    private volatile int testNo;
+    /** ClusterPage.TESTS: 0 left, 1 right, 2 straight, 3 nose up, 4 left side down, 5 clear. Clears itself. */
+    void clusterTest(final int i) {
+        final String what = "Cluster test, " + (i >= 0 && i < ClusterPage.TESTS.length ? ClusterPage.TESTS[i].toLowerCase(java.util.Locale.ROOT) : "?");
+        if (i < 0 || i >= ClusterPage.TESTS.length) { refuse(what); return; }
+        if (!enabled()) { report("Cluster test: Controls are off", -1); return; }
+        if (car.demo) { report("Cluster test: demo mode, nothing sent", -1); return; }
+        if (i != 5 && !parked()) { report("Cluster test: only while parked", -1); return; }
+        final int my = ++testNo;
+        ex.execute(new Runnable() { public void run() {
+            String e;
+            if (i < 3) {
+                e = car.cluster.sendNavigating(true);
+                if (e == null) e = car.cluster.sendArrow(i == 0 ? ClusterBridge.TURN + ClusterBridge.LEFT : i == 1 ? ClusterBridge.TURN : ClusterBridge.STRAIGHT, "H6 Dash test", 200);
+            } else if (i < 5) e = car.cluster.sendTilt(i == 3 ? 15 : 0, i == 4 ? 15 : 0);
+            else e = clearTest();
+            report(what + (e == null ? i == 5 ? ": cleared" : ": sent, look at the cluster and HUD" : ": not sent (" + e + ")"), e == null ? 1 : -1);
+        }});
+        if (i != 5) quietH.postDelayed(new Runnable() { public void run() {
+            if (testNo == my) ex.execute(new Runnable() { public void run() { clearTest(); } });
+        }}, TEST_MS);
+    }
+    private String clearTest() {
+        String a = car.cluster.sendNavigating(false), b = car.cluster.sendTilt(Double.NaN, Double.NaN);
+        return a != null ? a : b;
+    }
+
+    // ---------------------------------------------------------------- tailgate (driver's pick 61, 2026-12-22)
+    /**
+     * The car's library takes 0 or 1 for the power tailgate and doesn't say which opens it. So the first time, from
+     * fully closed only (nothing can happen but opening), 1 is tried and then 0, and the one that opened it is kept.
+     * Close is the other one, and stays locked until then. Standing still in P, never by an automation; the page asks
+     * for a second tap, because the tailgate needs room behind and above the car.
+     */
+    static final String K_GATE_OPEN = "tailgate.openValue";
+    static final int GATE_OPENED = 1, GATE_CLOSED = 2, GATE_OPENING = 3, GATE_CLOSING = 4, GATE_RELEASING = 6, GATE_LATCHING = 7;
+    long gateMs = 4000;
+    static boolean gateKnown(android.content.SharedPreferences p) { int v = p.getInt(K_GATE_OPEN, -1); return v == 0 || v == 1; }
+
+    void tailgate(final boolean open) {
+        final String what = open ? "Tailgate open" : "Tailgate close";
+        if (!enabled()) { report("Controls are off", -1); return; }
+        if (car.demo) { report(what + ": demo mode, nothing sent", -1); return; }
+        if (car.tailgate == null) { report(what + ": the car doesn't report a tailgate", -1); return; }
+        if (!parked() || !"P".equals(car.gearLabel())) { report(what + ": only standing still in P", -1); return; }
+        if (!open && !gateKnown(car.prefs)) { report(what + ": open it from here once first", -1); return; }
+        report(what + ": sending", 0);
+        bodyEx.execute(new Runnable() { public void run() {
+            AptivBridge a = car.aptiv;
+            Integer st = a.value(Car.F_TAILGATE);
+            if (st == null || st != (open ? GATE_CLOSED : GATE_OPENED)) { report(what + ": it isn't fully " + (open ? "closed" : "open"), -1); return; }
+            int known = car.prefs.getInt(K_GATE_OPEN, -1);
+            int[] tries = gateKnown(car.prefs) ? new int[]{open ? known : 1 - known} : new int[]{1, 0};
+            for (int v : tries) {
+                if (!parked()) { report(what + ": stopped, the car is moving", -1); return; }
+                String e = a.sendSetting(Car.F_TAILGATE, v);
+                if (e != null) { report(what + ": not sent (" + e + ")", -1); return; }
+                sent++;
+                L.i("control: sent " + what + " (" + v + ")");
+                long end = System.currentTimeMillis() + gateMs;
+                while (System.currentTimeMillis() < end) {
+                    sleep(stepMs);
+                    Integer r = a.value(Car.F_TAILGATE);
+                    if (r == null || r.equals(st)) continue;
+                    boolean right = open ? r == GATE_OPENING || r == GATE_OPENED || r == GATE_RELEASING : r == GATE_CLOSING || r == GATE_CLOSED || r == GATE_LATCHING;
+                    if (right && open && !gateKnown(car.prefs)) car.prefs.edit().putInt(K_GATE_OPEN, v).apply();
+                    report(what + (right ? ": car confirmed" : ": the car says " + Car.tailgateText(r)), right ? 1 : 0);
+                    car.climateNow();
+                    return;
+                }
+            }
+            report(what + ": sent, the tailgate didn't move", 0);
+        }});
+    }
+
     /** Set a seat heat/ventilation level or the steering wheel heat. */
     void setting(final String name, final int fn, final int v) {
         if (!allowedSetting(fn, v)) { refuse(name); return; }

@@ -37,7 +37,7 @@ final class DashView extends View {
     static final String[][] SECTIONS = {
             {"Home", "Home"},                                  // day-to-day at a glance (2026-12-19), nearest the driver
             {"Drive", "Drive", "Perf", "Road"},
-            {"Off-road", "Trail", "Off-road", "Run"},
+            {"Off-road", "Trail", "Off-road", "Run", "Cluster"},
             {"Comfort", "Climate", "Cabin", "Auto climate", "Sound"},
             {"Trips", "Trip", "Fuel", "Log"},
             {"Vehicle", "Settings", "Health", "Service", "Vehicle", "All data", "Test"},   // Data moved in here (2026-12-19)
@@ -52,8 +52,9 @@ final class DashView extends View {
         switch (page) {
             case "Drive": return "Overview";
             case "Perf": return "Performance";
-            case "Off-road": return "Air down & track";
+            case "Off-road": return "Air & track";
             case "Run": return "Trail log";
+            case "Cluster": return "Cluster";
             case "Road": return "Road watch";
             case "Trip": return "Trips";
             case "Log": return "Logbook";

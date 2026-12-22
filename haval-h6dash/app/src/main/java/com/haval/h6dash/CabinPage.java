@@ -20,6 +20,7 @@ final class CabinPage extends Page {
     private final RectF allOpen = new RectF(), allClose = new RectF(), ctlBtn = new RectF();
     private final RectF hudPill = new RectF(), wpcPill = new RectF(), ambPill = new RectF(), dynPill = new RectF();
     private final RectF hMinus = new RectF(), hPlus = new RectF(), bMinus = new RectF(), bPlus = new RectF();
+    private final RectF gateBtn = new RectF();
     private final RectF aMinus = new RectF(), aPlus = new RectF();
     private final RectF[] swatch = new RectF[Car.AMB_VALUES.length];
     { for (int i = 0; i < swatch.length; i++) swatch[i] = new RectF(); }
@@ -62,6 +63,14 @@ final class CabinPage extends Page {
             return true;
         }
         if (hudPill.contains(x, y)) { flip(k, "Head-up display", Car.F_HUD, car.hud); return true; }
+        if (gateBtn.contains(x, y)) {
+            boolean open = car.tailgate == null || car.tailgate != Controls.GATE_OPENED;
+            int which = open ? 3 : 4;
+            if (!k.enabled() || (!open && !Controls.gateKnown(car.prefs))) { k.tailgate(open); return true; }   // says why not
+            if (armed(which)) { armed = 0; k.tailgate(open); }
+            else { armed = which; armedAt = System.currentTimeMillis(); }
+            return true;
+        }
         if (wpcPill.contains(x, y)) { flip(k, "Phone charger", Car.F_WPC, car.wpc); return true; }
         if (ambPill.contains(x, y)) { flip(k, "Ambient light", Car.F_AMB_STATIC, car.ambStatic); return true; }
         if (dynPill.contains(x, y)) { flip(k, "Dynamic ambient light", Car.F_AMB_DYN, car.ambDyn); return true; }
@@ -159,7 +168,7 @@ final class CabinPage extends Page {
         d.card(c, x, TOP, w, BOT - TOP, "CABIN", null, 0);
         pill(c, d, x + 24, TOP + 60, w - 48, "Phone charger", car.wpcFitted ? car.wpc : null, car.wpcFitted, wpcPill);
         pill(c, d, x + 24, TOP + 136, w - 48, "Ambient light", car.ambStaticFitted ? car.ambStatic : null, car.ambStaticFitted, ambPill);
-        d.textFit(c, x + 24, TOP + 226, "One fixed colour on this car: on or off.", 18, w - 48, Pal.DIM, Draw.MED, Draw.L);
+        d.textFit(c, x + 24, TOP + 226, "Red, on with the headlights; the car's brightness dims it.", 18, w - 48, Pal.DIM, Draw.MED, Draw.L);
         d.line(c, x + 24, TOP + 252, x + w - 24, TOP + 252, Pal.EDGE, 1);
         String tg = Car.tailgateText(car.tailgate);
         String lk = car.doorsLocked == null ? null : car.doorsLocked == 1 ? "locked" : "unlocked";
@@ -169,6 +178,16 @@ final class CabinPage extends Page {
             d.text(c, x + 24, ry, rows[i][0], 20, Pal.SILVER, Draw.MED, Draw.L);
             String v = rows[i][1];
             d.text(c, x + w - 24, ry + 2, v == null ? Draw.DASH : v.toLowerCase(java.util.Locale.ROOT), 22, v == null ? Pal.FAINT : Pal.TEXT, Draw.COND, Draw.R);
+        }
+        // power tailgate: two taps, standing still in P
+        gateBtn.setEmpty();
+        if (tg != null) {
+            boolean opened = car.tailgate == Controls.GATE_OPENED, still = opened || car.tailgate == Controls.GATE_CLOSED;
+            boolean a = armed(opened ? 4 : 3);
+            TrailPage.flatButton(c, d, x + 24, TOP + 376, w - 48, 64, a ? "Tap again: is there room?" : !still ? "Tailgate " + tg : opened ? "Close tailgate" : "Open tailgate", a, gateBtn);
+            Controls k = car.controls;
+            boolean recent = k.lastAt != 0 && System.currentTimeMillis() - k.lastAt < 8000 && k.last.startsWith("Tailgate");
+            d.textFit(c, x + 24, TOP + 470, recent ? k.last : "Standing still in P only.", 16, w - 48, recent && k.lastOk < 0 ? Pal.RED : Pal.DIM, Draw.MED, Draw.L);
         }
         dynPill.setEmpty(); aMinus.setEmpty(); aPlus.setEmpty();
         for (RectF r : swatch) r.setEmpty();

@@ -32,7 +32,7 @@ Launch options: `--ez demo true|false` (demo data), `--ei tab N` (open on a page
 cd tools/render-test && mvn -o test -Dout.dir=/path/to/shots
 ```
 
-124 tests, about 11 minutes; run one suite at a time (they share `target/`). `RenderTest` renders
+133 tests, about 15 minutes; run one suite at a time (they share `target/`). `RenderTest` renders
 every page as `demo-N`, `nocar-N`, `night-N`, `live-*` and `stress-*` PNGs; the screenshots in
 `docs/screenshots/` come from `demo-N` and `night-N`. `WriteGuardTest` fails the build if anything
 outside `Controls.java` writes to the car, a system setting or a shell.
@@ -46,7 +46,7 @@ outside `Controls.java` writes to the car, a system setting or a shell.
 | 6 | Performance | Drive | | 19 | Sound | Comfort |
 | 15 | Road watch | Drive | | 1 | Trips | Trips |
 | 2 | Trail | Off-road | | 13 | Fuel | Trips |
-| 8 | Air down & track | Off-road | | 9 | Logbook | Trips |
+| 8 | Air & track | Off-road | | 9 | Logbook | Trips |
 | 14 | Trail log | Off-road | | 11, 12, 16 | Settings, Health, Service | Vehicle |
 | 3 | Climate | Comfort | | 4, 5, 10 | Car, All data, Test | Vehicle |
 

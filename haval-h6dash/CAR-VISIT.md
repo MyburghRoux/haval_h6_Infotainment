@@ -161,13 +161,13 @@ Tabs reorganised (2026-12-18), check each sits right:
 - Trips › Trips: trip meters + latest drives only. Trips › Fuel: range | fuel costs (week, month, per km, L/100 bars) | fill-ups. Trips › Logbook: drives, totals, export.
 - Vehicle › Service (new): service countdown, odometer, 12 V health, four tyres, puncture watch + "Tyres set".
 - Vehicle › Settings: Automatic card full height (no service card). Vehicle › Health: "Read fault codes" button on the engine card (needs the dongle, parked).
-- Off-road › Air down & track: TILT SENSOR card (Set level, Invert pitch/roll, Swap) instead of the puncture watch. Off-road › Trail: DAYLIGHT card instead of the puncture watch.
+- Off-road › Air & track: TILT SENSOR card (Set level, Invert pitch/roll, Swap) instead of the puncture watch. Off-road › Trail: DAYLIGHT card instead of the puncture watch.
 - Comfort › Cabin: no Outside/Inside rows (Climate has them). Data › All data: no tilt or fault-code buttons.
 - Drive › Road watch / Off-road › Trail log: drive with the logcat running and note the "road: rms=… peak=…" lines on smooth tar, on gravel and over a known pothole or speed bump. The limits (RoadWatch: rough above 0.9, pothole 4.0, big jolt 9.0 m/s²) are first guesses from a sensor that followed the car's push poorly; tune them from those lines.
 - Drive › Road watch, pothole memory: hit a known pothole once at 40+ km/h on a smooth road; drive the same way again: "Pothole ahead" should show about 250 m before, with a beep.
 - Gravel: after 20 s of rough road in NORMAL/ECO/SPORT the header suggests OFFROAD (a tap switches); Off-road › Trail log's Way back to tar and Surface cards should then point to where the tar ended.
 - Snapshot (Drive › Road watch): one firm stop from 60 km/h (over 0.55 g) should add a "Hard brake" line; tools/car.sh pull copies events/*.csv.
 - Trail log run: Record track or pick OFFROAD: the run card fills (distance, climb, pitch/roll, wheel spin). Daylight shows sunset and time left.
-- Air down & track: "Back: my path" makes the arrow follow the recorded route back instead of a straight line.
+- Air & track: "Back: my path" makes the arrow follow the recorded route back instead of a straight line.
 - Hot-day air dump: start the car above 30 °C outside with the sunroof closed and the car parked: it tilts, then closes after a minute (or at 30 km/h). Switch: Vehicle › Settings › Automatic.
 - Health: "Short trips, last 7 days" row; five or more short drives and no 20-minute drive puts a line on the start-up card.

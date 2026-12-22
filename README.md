@@ -14,7 +14,7 @@ running natively on the car's own 1920 × 720 screen.
 ![Version](https://img.shields.io/badge/version-1.11-b3122e)
 ![Android](https://img.shields.io/badge/Android-9%20(API%2028)-3ddc84)
 ![Head unit](https://img.shields.io/badge/head%20unit-Aptiv%20gwmv3-555)
-![Tests](https://img.shields.io/badge/off--car%20tests-124-2e7d32)
+![Tests](https://img.shields.io/badge/off--car%20tests-133-2e7d32)
 ![Drive](https://img.shields.io/badge/layout-right--hand%20drive-444)
 
 <img src="haval-h6dash/docs/screenshots/home.png" alt="H6 Dash Home page" width="100%">
@@ -109,22 +109,24 @@ fuel economy; a G-meter; peaks since the last reset; and **acceleration timers**
 
 <img src="haval-h6dash/docs/screenshots/road-watch.png" alt="Road watch" width="100%">
 
+**Seat belts:** the header says so when you drive off with one not fastened.
+
 **Road watch:** a **pothole memory**. A sharp jolt on an otherwise smooth road is saved with its
 place and direction, and the next time you drive towards it the header warns "Pothole ahead",
 about 250 m before. Hard brakes and big jolts are kept as snapshots: 30 seconds before and 10 after.
 
 ### Off-road
 
-| Trail | Air down and track |
+| Trail | Air and track |
 |---|---|
-| <img src="haval-h6dash/docs/screenshots/trail.png" alt="Trail"> | <img src="haval-h6dash/docs/screenshots/air-down.png" alt="Air down and track"> |
+| <img src="haval-h6dash/docs/screenshots/trail.png" alt="Trail"> | <img src="haval-h6dash/docs/screenshots/air-down.png" alt="Air and track"> |
 
 **Trail:** an air-down helper with target pressures for road, gravel, sand and rocks, and how much
 to let out of each tyre; the driveline and terrain mode; altitude, barometer, heading and steering
 angle; pitch and roll with a tilt alarm; daylight left, worked out on the car with no internet; and
 the 360 module's **side cameras** shown inside the page.
 
-**Air down and track:** the tilt alarm's limits; a **GPS track recorder** that writes GPX files
+**Air and track:** the tilt alarm's limits; a **GPS track recorder** that writes GPX files
 (they open in Google Earth, Gaia or OsmAnd) and shows **the way back**; and the slow-puncture watch.
 
 <img src="haval-h6dash/docs/screenshots/trail-log.png" alt="Trail log" width="100%">
@@ -133,6 +135,12 @@ the 360 module's **side cameras** shown inside the page.
 steepest pitch and roll, and wheel-spin moments; daylight left; an arrow and distance **back to the
 tar**; and a surface reading. After 20 seconds of rough road, or wheels slipping in Normal, Eco or
 Sport, it suggests switching to Off-road.
+
+**Cluster:** sends the car's **tilt** to the instrument cluster, and an **arrow** to a saved pothole or
+back to the tar, through the car's own channel for song titles and directions. Both start switched off:
+parked tests show whether your cluster and head-up display draw them. Also here: the 360 camera's
+**see-through ground** and guide lines, with one button that opens the side camera with both on.
+*New in 1.13 and not confirmed on a car yet.*
 
 ### Comfort
 
@@ -146,7 +154,8 @@ four windows, the sunroof and the sunshade, a tap each to open or close, with Op
 something.
 
 **Cabin:** the head-up display's height and brightness; the **sunroof** (tilt, open, close, stop) and
-**sunshade**; ambient light, the phone charger, and the door and tailgate status.
+**sunshade**; ambient light, the phone charger, the doors, and the **power tailgate** (two taps, standing
+still in P; it learns which of the car's two commands opens it, starting from closed).
 
 | Auto climate | Sound |
 |---|---|
@@ -170,7 +179,8 @@ exactly as before.
 used, average speed and time.
 
 **Fuel:** range left from your own consumption, the cost of a fill, fuel costs by week and month,
-and a **fill-up log**. When the fuel goes up while you're standing, the Trips button **flashes**;
+and a **fill-up log**. It learns the tank's own sensors, so the litres get tenths and a jumping gauge isn't
+taken for a fill-up. When the fuel goes up while you're standing, the Trips button **flashes**;
 press it to enter the pump slip (litres and price). Readings in the first two minutes after a start
 are ignored, so a settling gauge never counts as a fill-up.
 
@@ -479,7 +489,7 @@ apksigner sign --key platform.pk8 --cert platform.x509.pem --out H6Dash.apk alig
 Plain Android, no AndroidX. `android.car` and Aptiv's `aptiv.support.car` are reached by reflection,
 so it builds without either SDK.
 
-**124 off-car tests** in `haval-h6dash/tools/render-test` run the real page code on the desktop and
+**133 off-car tests** in `haval-h6dash/tools/render-test` run the real page code on the desktop and
 render every page to PNG (the screenshots here come from them). They cover each page with demo data,
 no car, a simulated live car and garbage values; the trip, fuel, logbook, automation and puncture
 logic; and the write guard.
