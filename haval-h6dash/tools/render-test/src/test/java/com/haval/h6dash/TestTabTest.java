@@ -145,6 +145,20 @@ public class TestTabTest {
         car.controls.test(TestTable.find(TestTable.HVAC, 4), 0);
         waitDone(car);
         assertTrue(AptivCarHvacFunction.SENT.toString(), AptivCarHvacFunction.SENT.toString().contains("4=0"));
+        // what the Climate page does with a press is pressed from here too, not sent as a value the car ignores
+        AptivCarHvacFunction.VALUES.put(2, 0); AptivCarHvacFunction.SENT.clear();
+        car.controls.test(TestTable.find(TestTable.HVAC, 2), 1);
+        waitDone(car);
+        assertEquals("[action 2=1, action 2=0]", AptivCarHvacFunction.SENT.toString());
+        assertEquals(1, car.controls.lastOk);
+        AptivCarHvacFunction.VALUES.put(9, 0); AptivCarHvacFunction.SENT.clear();
+        car.controls.test(TestTable.find(TestTable.HVAC, 9), 1);
+        waitDone(car);
+        assertEquals("[action 9=1, action 9=0]", AptivCarHvacFunction.SENT.toString());
+        AptivCarHvacFunction.SENT.clear();
+        car.controls.test(TestTable.find(TestTable.HVAC, 18), 4);
+        waitDone(car);
+        assertTrue(AptivCarHvacFunction.SENT.toString(), AptivCarHvacFunction.SENT.contains("value 40=4"));
         // a head-unit switch
         car.controls.test(TestTable.key("def_torque_display_enable"), 1);
         assertEquals(1, android.provider.Settings.System.getInt(a.getContentResolver(), "def_torque_display_enable", -1));

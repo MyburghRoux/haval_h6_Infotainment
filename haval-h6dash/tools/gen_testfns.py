@@ -215,7 +215,7 @@ HVAC_READONLY = {1, 22, 23, 24, 25, 26, 28}
 
 
 def hvac_row(fid, name, consts, fnkeys):
-    lab = "Off switch (1 = climate off)" if fid == 7 else words(name.replace("HVAC_", ""))
+    lab = "Climate power" if fid == 7 else words(name.replace("HVAC_", ""))
     o = []
     if fid in HVAC_GROUP:
         k = HVAC_GROUP[fid]

@@ -23,6 +23,10 @@ final class ClusterBridge {
     static final int APP = 1;
     /** Arrow numbers as the phone gives them to CarPlay. */
     static final int LEFT = 1, RIGHT = 2, STRAIGHT = 3, U_TURN = 4, ARRIVE = 12;
+    /** CarPlay's "no turn": meant to show the words and distance only (potholes; driver, 2026-12-22). */
+    static final int NONE = 0;
+    /** Android Auto's number, what it sends for a step it has no arrow for, and its left (words only on the HUD, but an arrow on the cluster). */
+    static final int APP_AA = 3, AA_UNKNOWN = 200, AA_LEFT = 104;
     static final int UNIT_KM = 0, UNIT_METRE = 2;
 
     private final Context ctx;
@@ -63,12 +67,13 @@ final class ClusterBridge {
     private static void send(Object manager, int id, Object msg) throws Exception { manager.getClass().getMethod("notifyValue", int.class, Object.class).invoke(manager, id, msg); }
 
     /** Tell the cluster that directions start or stop. Null when sent, else why not. */
-    String sendNavigating(boolean on) {
+    String sendNavigating(boolean on) { return sendNavigating(APP, on); }
+    String sendNavigating(int app, boolean on) {
         try {
             Object m = manager();
             if (m == null) return note.equals("connected") ? "cluster service not ready" : note;
             Object s = message("NaviCurrentNaviStatus");
-            put(s, "setNaviApp", int.class, APP);
+            put(s, "setNaviApp", int.class, app);
             put(s, "setNaviStatus", int.class, on ? 1 : 0);
             send(m, MSG_NAVI, s);
             return null;
@@ -76,14 +81,16 @@ final class ClusterBridge {
     }
 
     /** One arrow with a name and the metres to it. */
-    String sendArrow(int arrow, String name, int metres) {
+    String sendArrow(int arrow, String name, int metres) { return sendArrow(APP, arrow, name, metres); }
+    String sendArrow(int app, int arrow, String name, int metres) {
         try {
             Object m = manager();
             if (m == null) return note.equals("connected") ? "cluster service not ready" : note;
             Object t = message("NaviTurnByTurnInformation");
-            put(t, "setNaviApp", int.class, APP);
+            put(t, "setNaviApp", int.class, app);
             put(t, "setNextRoadName", String.class, name);
             put(t, "setNextArrowIcon", int.class, arrow);
+            if (app == APP_AA) put(t, "setDistanceToNextArrowNumber", int.class, metres);
             boolean km = metres >= 1000;
             put(t, "setDistanceToNextArrow", String.class, km ? String.format(Locale.US, "%.1f", metres / 1000.0) : String.valueOf(metres));
             put(t, "setDistanceToNextArrowUnit", int.class, km ? UNIT_KM : UNIT_METRE);

@@ -61,6 +61,8 @@ final class TestPage extends Page {
 
     /** The value waiting for its second tap. */
     TestTable.Row pendRow; int pendValue; long pendAt;
+    /** The row last sent from, which shows what came of it. */
+    private TestTable.Row sentRow; private long sentAt;
     /** Stepper values not sent yet, per row. */
     private final Map<TestTable.Row, Integer> stepVal = new HashMap<TestTable.Row, Integer>();
 
@@ -115,6 +117,9 @@ final class TestPage extends Page {
                 + "parked (windows and roof any time). Untested on the car: check each one by hand.", 15, Pal.DIM, Draw.REG);
         intro.setPadding(0, ui.px(12), 0, ui.px(14));
         intro.setLineSpacing(0, 1.15f);
+        tLast = ui.text("", 16, Pal.TEXT, Draw.MED);   // at the top: it was below everything, off the screen
+        tLast.setPadding(0, ui.px(10), 0, 0);
+        box.addView(tLast);
         box.addView(intro);
         tControls = button(box, new View.OnClickListener() { public void onClick(View v) {
             car.controls.setEnabled(!car.controls.enabled()); sync();
@@ -171,9 +176,6 @@ final class TestPage extends Page {
         tSpeed = ui.text("", 15, Pal.DIM, Draw.MED);
         tSpeed.setPadding(0, ui.px(14), 0, 0);
         box.addView(tSpeed);
-        tLast = ui.text("", 16, Pal.TEXT, Draw.MED);
-        tLast.setPadding(0, ui.px(10), 0, 0);
-        box.addView(tLast);
         return box;
     }
 
@@ -374,8 +376,9 @@ final class TestPage extends Page {
     /** A value button: the first tap arms it, the second within 5 s sends it. */
     void press(TestTable.Row r, int v) {
         long now = System.currentTimeMillis();
-        if (pendRow == r && pendValue == v && now - pendAt < CONFIRM_MS) {
-            pendRow = null;
+        boolean off = !car.controls.testArmed || !car.controls.enabled();   // say so at the first tap
+        if (off || pendRow == r && pendValue == v && now - pendAt < CONFIRM_MS) {
+            pendRow = null; sentRow = r; sentAt = now;
             car.controls.test(r, v);
         } else {
             pendRow = r; pendValue = v; pendAt = now;
@@ -434,7 +437,10 @@ final class TestPage extends Page {
         else if (!r.note.isEmpty()) sub.append("  ·  ").append(r.note);
         if (l.note != null) sub.append("  ·  ").append(l.note);
         if (l.changed()) sub.append("  ·  was ").append(l.mark);
-        hd.sub.setText(sub);
+        Controls k = car.controls;
+        boolean result = r == sentRow && k.lastAt >= sentAt && System.currentTimeMillis() - k.lastAt < 15000;
+        hd.sub.setText(result ? k.last : sub);
+        hd.sub.setTextColor(!result ? Pal.FAINT : k.lastOk > 0 ? Pal.GREEN : k.lastOk == 0 ? Pal.AMB2 : Pal.RED);
         for (int i = 0; i < hd.vb.size(); i++) {
             int v = hd.vv.get(i);
             TextView b = hd.vb.get(i);

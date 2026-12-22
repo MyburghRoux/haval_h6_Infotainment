@@ -16,7 +16,7 @@ final class TestFns {
         "H|4|Climate|Loop mode|W|0=Recirculation,1=Fresh,2=Auto|||",
         "H|5|Climate|Zone mode|W|0=Single,1=Dual,2=Three|||",
         "H|6|Climate|Dual mode|R||||",
-        "H|7|Climate|Off switch (1 = climate off)|W|0=Off,1=On|||",
+        "H|7|Climate|Climate power|W|0=Off,1=On|||",
         "H|8|Climate|AQS|W|0=Off,1=On|||",
         "H|9|Climate|Ionizer|W|0=Off,1=On|||",
         "H|10|Climate|Front defrost|W|0=Off,1=On|||",
