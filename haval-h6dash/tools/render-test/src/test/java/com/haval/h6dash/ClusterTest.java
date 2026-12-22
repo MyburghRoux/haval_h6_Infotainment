@@ -20,7 +20,7 @@ import org.robolectric.shadows.ShadowLooper;
 import java.lang.reflect.Field;
 import static org.junit.Assert.*;
 
-/** 1.13: tilt and arrows on the cluster, tailgate, seat belts, the tank's sensors, see-through ground. */
+/** 1.13: tilt and arrows on the cluster, tailgate, seat belts, the tank's sensors. */
 @RunWith(RobolectricTestRunner.class)
 @Config(sdk = 30, qualifiers = "w1820dp-h720dp-land-mdpi", manifest = Config.NONE)
 @GraphicsMode(GraphicsMode.Mode.NATIVE)
@@ -86,11 +86,24 @@ public class ClusterTest {
         c.controls.clusterTest(0);
         waitFor(() -> AptivMultiDisplayManager.SENT.size() == 2);
         assertEquals("[64 status 3,1, 65 arrow 3,104,H6 Dash test,200]", AptivMultiDisplayManager.SENT.toString());
+        waitFor(() -> AptivMultiDisplayManager.SENT.size() == 3);   // sent again, for the HUD
+        assertEquals("65 arrow 3,104,H6 Dash test,200", AptivMultiDisplayManager.SENT.get(2));
         waitFor(() -> AptivMultiDisplayManager.SENT.contains("64 status 3,0"));   // clears itself
+        assertFalse("CarPlay's directions left alone", AptivMultiDisplayManager.SENT.toString().contains("status 1,"));
+        AptivMultiDisplayManager.SENT.clear();
         c.controls.clusterTest(3);
-        waitFor(() -> "{\"slopeValid\":true,\"slopeValue\":15.0,\"rollValue\":0.0}".equals(lastTilt()));
+        waitFor(() -> AptivMultiDisplayManager.SENT.size() == 2);
+        assertEquals("[64 status 1,1, 65 arrow 1,1,H6 Dash test,200 unit 2]", AptivMultiDisplayManager.SENT.toString());
+        c.controls.clusterTest(4);   // the CarPlay-style one ends first
+        waitFor(() -> AptivMultiDisplayManager.SENT.contains("65 arrow 3,103,H6 Dash test,200"));
+        assertTrue(AptivMultiDisplayManager.SENT.indexOf("64 status 1,0") < AptivMultiDisplayManager.SENT.indexOf("64 status 3,1"));
         c.controls.clusterTest(5);
-        waitFor(() -> lastTilt().contains("\"slopeValid\":false"));
+        waitFor(() -> c.controls.last.contains("cleared"));
+        int k = AptivMultiDisplayManager.SENT.size();
+        assertEquals("64 status 3,0", AptivMultiDisplayManager.SENT.get(k - 1));
+        pump(2500);
+        assertEquals("nothing after Clear", k, AptivMultiDisplayManager.SENT.size());
+        assertNull("tests don't touch the tilt", lastTilt());
         CarPropertyManager.put(Car.P_SPEED, 0, 1000f);
         waitFor(() -> c.speedKmh > 10);
         int n = AptivMultiDisplayManager.SENT.size();
@@ -234,31 +247,12 @@ public class ClusterTest {
         assertTrue(Double.isNaN(new FuelSense().litres(12)));
     }
 
-    /** The 360 module's switches: read, switched over only when needed, and back at the end. */
-    public static class Avm {
-        public int ground = 0, lines = 1; public final java.util.List<String> log = new java.util.ArrayList<String>();
-        public boolean getAvmWorkStatus() { return true; }
-        public int getCarBottomTransparencyStatus() { return ground; }
-        public int getGuidelineStatus() { return lines; }
-        public boolean setCarBottomTransparencyStatus() { ground ^= 1; log.add("ground"); return true; }
-        public boolean setGuidelineStatus() { lines ^= 1; log.add("lines"); return true; }
-        public boolean setAvmExit() { log.add("exit"); return true; }
-    }
-    @Test public void cameraExtrasGoBack() throws Exception {
-        Car c = start(TrailCamera.K_GROUND, TrailCamera.K_LINES);
-        Field tf = MainActivity.class.getDeclaredField("trailCam"); tf.setAccessible(true);
-        TrailCamera cam = (TrailCamera) tf.get(ac.get());
-        Avm avm = new Avm();
-        Field af = CameraBridge.class.getDeclaredField("avm"); af.setAccessible(true); af.set(cam.bridge, avm); cam.bridge.connected = true;
-        Field rf = TrailCamera.class.getDeclaredField("root"); rf.setAccessible(true); rf.set(cam, new android.widget.FrameLayout(ac.get()));
-        cam.extras(); cam.extras();
-        assertEquals("guide lines were on already", "[ground]", avm.log.toString());
-        pump(900);
-        assertTrue(cam.extrasNote, cam.extrasNote.contains("ground on"));
-        rf.set(cam, new android.widget.FrameLayout(ac.get()));
-        Field wf = TrailCamera.class.getDeclaredField("wm"); wf.setAccessible(true); wf.set(cam, ac.get().getSystemService(android.content.Context.WINDOW_SERVICE));
-        cam.close("button");
-        assertEquals("[ground, ground, exit]", avm.log.toString());
-        assertEquals(0, avm.ground); assertEquals(1, avm.lines);
+    @Test public void opensTheCarsOffroadScreen() throws Exception {
+        start(); ac.get().onTab(20); pump(300); shot("cluster-page.png");
+        Field pf = MainActivity.class.getDeclaredField("pages"); pf.setAccessible(true);
+        ClusterPage p = (ClusterPage) ((java.util.List<?>) pf.get(ac.get())).get(20);
+        p.openOffroad.run();
+        Intent i = ((org.robolectric.shadows.ShadowActivity) org.robolectric.shadow.api.Shadow.extract(ac.get())).getNextStartedActivity();
+        assertEquals("com.gwmv3.vehicle.suv", i.getAction());
     }
 }

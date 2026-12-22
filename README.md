@@ -11,7 +11,7 @@ running natively on the car's own 1920 × 720 screen.
 
 [![Buy me a coffee](https://img.shields.io/badge/%E2%98%95%20Buy%20me%20a%20coffee-support%20development-ffdd00?logo=buymeacoffee&logoColor=black)](https://buymeacoffee.com/Myburgh.codes)
 
-![Version](https://img.shields.io/badge/version-1.11-b3122e)
+![Version](https://img.shields.io/badge/version-1.14-b3122e)
 ![Android](https://img.shields.io/badge/Android-9%20(API%2028)-3ddc84)
 ![Head unit](https://img.shields.io/badge/head%20unit-Aptiv%20gwmv3-555)
 ![Tests](https://img.shields.io/badge/off--car%20tests-133-2e7d32)
@@ -136,11 +136,11 @@ steepest pitch and roll, and wheel-spin moments; daylight left; an arrow and dis
 tar**; and a surface reading. After 20 seconds of rough road, or wheels slipping in Normal, Eco or
 Sport, it suggests switching to Off-road.
 
-**Cluster:** sends the car's **tilt** to the instrument cluster, and an **arrow** to a saved pothole or
-back to the tar, through the car's own channel for song titles and directions. Both start switched off:
-parked tests show whether your cluster and head-up display draw them. Also here: the 360 camera's
-**see-through ground** and guide lines, with one button that opens the side camera with both on.
-*New in 1.13 and not confirmed on a car yet.*
+**Cluster:** shows an **arrow** to a saved pothole or back to the tar on the instrument cluster and the
+head-up display, through the car's own channel for directions. Starts switched off; parked tests show what
+your car draws. On the 2021 H6 2.0T the cluster draws left, right and straight on; the head-up display drew
+right, but for left only the distance. It also opens the car's own hidden **off-road screen**, and can pass
+the car's tilt to it (*not confirmed on a car yet*).
 
 ### Comfort
 

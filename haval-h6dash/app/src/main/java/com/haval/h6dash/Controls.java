@@ -336,9 +336,13 @@ final class Controls {
         if (!e.equals(clusterErr)) { clusterErr = e; if (err != null) L.w("cluster: " + e); }
     }
 
-    static final long TEST_MS = 10000;
+    static final long TEST_MS = 10000, TEST_AGAIN_MS = 2000;
     private volatile int testNo;
-    /** ClusterPage.TESTS: 0 left, 1 right, 2 straight, 3 nose up, 4 left side down, 5 clear. Clears itself. */
+    private boolean testCarPlay;   // on ex only: the CarPlay-style test is showing
+    /**
+     * ClusterPage.TESTS: 0 left, 1 right, 2 straight, 3 left with CarPlay's number, 4 slight left, 5 clear. Sent again
+     * every 2 s, as in real use: the first left test (sent once) reached the cluster but not the HUD. Clears itself.
+     */
     void clusterTest(final int i) {
         final String what = "Cluster test, " + (i >= 0 && i < ClusterPage.TESTS.length ? ClusterPage.TESTS[i].toLowerCase(java.util.Locale.ROOT) : "?");
         if (i < 0 || i >= ClusterPage.TESTS.length) { refuse(what); return; }
@@ -347,21 +351,32 @@ final class Controls {
         if (i != 5 && !parked()) { report("Cluster test: only while parked", -1); return; }
         final int my = ++testNo;
         ex.execute(new Runnable() { public void run() {
-            String e;
-            if (i < 3) {
-                e = car.cluster.sendNavigating(true);
-                if (e == null) e = car.cluster.sendArrow(i == 0 ? ClusterBridge.TURN + ClusterBridge.LEFT : i == 1 ? ClusterBridge.TURN : ClusterBridge.STRAIGHT, "H6 Dash test", 200);
-            } else if (i < 5) e = car.cluster.sendTilt(i == 3 ? 15 : 0, i == 4 ? 15 : 0);
-            else e = clearTest();
+            String e = null;
+            if (i == 5) e = clearTest();
+            else {
+                if (testCarPlay && i != 3) clearTest();
+                if (i == 3) testCarPlay = true;
+                e = car.cluster.sendNavigating(i == 3 ? ClusterBridge.APP_CARPLAY : ClusterBridge.APP, true);
+                if (e == null) e = testArrow(i);
+            }
             report(what + (e == null ? i == 5 ? ": cleared" : ": sent, look at the cluster and HUD" : ": not sent (" + e + ")"), e == null ? 1 : -1);
         }});
-        if (i != 5) quietH.postDelayed(new Runnable() { public void run() {
-            if (testNo == my) ex.execute(new Runnable() { public void run() { clearTest(); } });
+        if (i == 5) return;
+        for (long t = TEST_AGAIN_MS; t < TEST_MS; t += TEST_AGAIN_MS) quietH.postDelayed(new Runnable() { public void run() {
+            if (testNo == my) ex.execute(new Runnable() { public void run() { if (testNo == my) testArrow(i); } });
+        }}, t);
+        quietH.postDelayed(new Runnable() { public void run() {
+            if (testNo == my) ex.execute(new Runnable() { public void run() { if (testNo == my) clearTest(); } });
         }}, TEST_MS);
     }
+    private String testArrow(int i) {
+        if (i == 3) return car.cluster.sendArrow(ClusterBridge.APP_CARPLAY, ClusterBridge.CARPLAY_LEFT, "H6 Dash test", 200);
+        return car.cluster.sendArrow(i == 0 ? ClusterBridge.TURN + ClusterBridge.LEFT : i == 1 ? ClusterBridge.TURN
+                : i == 4 ? ClusterBridge.SLIGHT + ClusterBridge.LEFT : ClusterBridge.STRAIGHT, "H6 Dash test", 200);
+    }
     private String clearTest() {
-        String a = car.cluster.sendNavigating(false), b = car.cluster.sendTilt(Double.NaN, Double.NaN);
-        return a != null ? a : b;
+        if (testCarPlay) { testCarPlay = false; car.cluster.sendNavigating(ClusterBridge.APP_CARPLAY, false); }
+        return car.cluster.sendNavigating(false);
     }
 
     // ---------------------------------------------------------------- tailgate (driver's pick 61, 2026-12-22)
