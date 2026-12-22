@@ -166,7 +166,9 @@ final class Car {
     volatile Integer seatHeatD, seatHeatP, seatVentD, seatVentP, wheelHeat;
     /** False once the car says the feature isn't fitted (its state word: NOT_EXIST). This H6 has
      *  neither seat ventilation nor a heated wheel (logs of 2026-12-01 and 2026-12-15). */
-    volatile boolean ventFitted = true, wheelHeatFitted;
+    volatile boolean ventFitted, wheelHeatFitted;
+    /** Kept once the car has shown seat ventilation running: this car has it. */
+    static final String K_VENT_SEEN = "seat.ventSeen";
     // phone-style sensors
     volatile double altM = Double.NaN, headingDeg = Double.NaN, gpsSpeedKmh = Double.NaN;
     volatile double pitch = Double.NaN, roll = Double.NaN;
@@ -934,7 +936,11 @@ final class Car {
         seatHeatD = level(aptiv.live(F_SEAT_HEAT_D), 3); seatHeatP = level(aptiv.live(F_SEAT_HEAT_P), 3);
         seatVentD = level(aptiv.live(F_SEAT_VENT_D), 3); seatVentP = level(aptiv.live(F_SEAT_VENT_P), 3);
         wheelHeat = level(aptiv.live(F_WHEEL_HEAT), 3);
-        ventFitted = fitted(F_SEAT_VENT_D) || fitted(F_SEAT_VENT_P);
+        // This H6 has no seat ventilation (the driver, 2026-12-22), yet the car reads it as 0, not "missing". So it
+        // only shows once a level of 1 to 3 has been read, i.e. someone switched it on with the car's own controls.
+        if (((seatVentD != null && seatVentD > 0) || (seatVentP != null && seatVentP > 0)) && !prefs.getBoolean(K_VENT_SEEN, false))
+            prefs.edit().putBoolean(K_VENT_SEEN, true).apply();
+        ventFitted = prefs.getBoolean(K_VENT_SEEN, false) && (fitted(F_SEAT_VENT_D) || fitted(F_SEAT_VENT_P));
         // This H6 has no steering wheel heat (coding SteeringHeating 0; the driver confirmed 2026-12-17), so it
         // only shows when the car positively reports the function as working, not merely "not missing".
         wheelHeatFitted = aptiv.stateWorks() && aptiv.live(F_WHEEL_HEAT) != null;
@@ -1505,7 +1511,8 @@ final class Car {
         speedKmh = 62 + 20 * Math.sin(t / 9.0);
         rpm = 2200 + 900 * Math.sin(t / 5.0);
         gearSel = 8; gearCur = 128;
-        frontTq = 40 + 15 * Math.sin(t / 4.0); rearTq = 60 - 15 * Math.sin(t / 4.0);
+        // only what this H6 really reports: no torque split, gearbox temperature or seat ventilation (2026-12-22)
+        frontTq = rearTq = Double.NaN; ventFitted = false;
         gLon = 0.25 * Math.sin(t / 3.0); gLat = 0.35 * Math.sin(t / 4.3);
         for (int i = 0; i < 4; i++) wheelKmh[i] = speedKmh * (1 + 0.02 * i); dctGear = 4; coupling = 30 + 25 * Math.sin(t / 3.0);
         gPeak[0] = 0.62; gPeak[1] = 0.41; gPeak[2] = 0.55; gPeak[3] = 0.48;
@@ -1515,7 +1522,7 @@ final class Car {
         mediaVol = 12; mediaVolMax = 39; battV = 14.1; battSoh = 78; steerDeg = 90 * Math.sin(t / 4.0);
         double[] tp = {2.31, 2.29, 2.36, 2.34}; double[] tt = {34, 35, 32, 33};
         for (int i = 0; i < 4; i++) { tyreBar[i] = tp[i]; tyreC[i] = tt[i]; tyreRaw[i] = (int) (tp[i] * 100000); }
-        slot[0] = 92; slot[1] = 104; slot[2] = 47; slot[3] = 71;
+        slot[0] = 92; slot[1] = 104; slot[2] = 47; slot[3] = Double.NaN;
         slot[4] = 0.8 + 0.4 * Math.sin(t / 3.0); slot[5] = 14.1;
         engLoad = 46 + 18 * Math.sin(t / 3.0); throttle = 31 + 15 * Math.sin(t / 3.0);
         airGs = 24 + 9 * Math.sin(t / 3.0); fuelLh = Elm.litresPerHourFromAir(airGs); fuelFromAir = true;

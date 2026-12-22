@@ -319,7 +319,7 @@ public class ControlsTest {
         Car car = carOf(a);
         ClimatePage p = (ClimatePage) pagesOf(a).get(3);
         long until = System.currentTimeMillis() + 15000;
-        while (System.currentTimeMillis() < until && (car.ventFitted || car.wheelHeatFitted)) pump(200);
+        while (System.currentTimeMillis() < until && (car.seatHeatD == null || car.ventFitted || car.wheelHeatFitted)) pump(200);
         assertFalse("ventilation not fitted", car.ventFitted);
         assertFalse("wheel heat not fitted", car.wheelHeatFitted);
         car.controls.setEnabled(true);
@@ -334,6 +334,22 @@ public class ControlsTest {
         assertTrue(car.controls.last, car.controls.last.contains("not fitted"));
         assertEquals(1, AptivCarSettingFunction.SENT.size());
         car.controls.setEnabled(false);
+        ac.pause().stop().destroy();
+    }
+
+    /** The car reads ventilation as 0 even without it: hidden until a level has really been seen (driver, 2026-12-22). */
+    @Test public void seatVentOnlyOnceSeen() throws Exception {
+        ActivityController<MainActivity> ac = Robolectric.buildActivity(MainActivity.class, new Intent().putExtra("demo", false).putExtra("tab", 3)).setup();
+        Car car = carOf(ac.get());
+        long until = System.currentTimeMillis() + 15000;
+        while (System.currentTimeMillis() < until && car.seatVentD == null) pump(200);
+        pump(1200);
+        assertEquals(Integer.valueOf(0), car.seatVentD);
+        assertFalse("reads 0: not shown", car.ventFitted);
+        AptivCarSettingFunction.VALUES.put(Car.F_SEAT_VENT_D, 2);
+        until = System.currentTimeMillis() + 15000;
+        while (System.currentTimeMillis() < until && !car.ventFitted) pump(200);
+        assertTrue("running: this car has it", car.ventFitted);
         ac.pause().stop().destroy();
     }
 
