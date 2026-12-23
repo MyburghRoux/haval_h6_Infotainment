@@ -66,8 +66,7 @@ final class TestPage extends Page {
     /** Stepper values not sent yet, per row. */
     private final Map<TestTable.Row, Integer> stepVal = new HashMap<TestTable.Row, Integer>();
 
-    private TextView tControls, tArm, tFitted, tCount, tLast, tSpeed, tMark, tChanged, tRec, tFast, tLog, tRace, tRaceOut;
-    private long raceAt;
+    private TextView tControls, tArm, tFitted, tCount, tLast, tSpeed, tMark, tChanged, tRec, tFast, tLog;
     final SignalRecorder recorder;
 
     TestPage(Context ctx, Car car) {
@@ -134,17 +133,6 @@ final class TestPage extends Page {
         tFitted = button(box, new View.OnClickListener() { public void onClick(View v) {
             fittedOnly = !fittedOnly; applyFilter(); sync();
         }});
-        tRace = button(box, new View.OnClickListener() { public void onClick(View v) {
-            Controls k = car.controls;
-            long now = android.os.SystemClock.elapsedRealtime();
-            if (k.raceBusy || (raceAt != 0 && now - raceAt < CONFIRM_MS)) { raceAt = 0; k.raceTest(); }
-            else if (k.raceNot() != null) k.raceTest();   // says why not
-            else { raceAt = now; h.postDelayed(new Runnable() { public void run() { sync(); } }, CONFIRM_MS + 50); }
-            sync();
-        }});
-        tRaceOut = ui.text("", 15, Pal.SILVER, Draw.MED);
-        tRaceOut.setPadding(0, ui.px(10), 0, 0);
-        box.addView(tRaceOut);
         LinearLayout marks = ui.row();
         tMark = half(marks, "Mark values", new View.OnClickListener() { public void onClick(View v) { mark(); } });
         tChanged = half(marks, "", new View.OnClickListener() { public void onClick(View v) {
@@ -225,12 +213,6 @@ final class TestPage extends Page {
         ui.lit(tControls, on);
         tArm.setText(armed ? "Test writes ON (tap to turn off)" : "Test writes OFF");
         ui.lit(tArm, armed);
-        Controls rk = car.controls;
-        boolean ask = raceAt != 0 && android.os.SystemClock.elapsedRealtime() - raceAt < CONFIRM_MS;
-        tRace.setText(rk.raceBusy ? "Looking for Race (tap to stop)" : ask ? "Tap again to send " + Controls.RACE_TRY.length + " unknown numbers" : "Look for Race mode");
-        ui.lit(tRace, rk.raceBusy || ask);
-        String ro = car.prefs.getString(Controls.K_RACE, "");
-        tRaceOut.setText(rk.raceBusy ? rk.last : ro.isEmpty() ? "In P, engine running, handbrake on, feet off the pedals. About 40 seconds." : ro);
         tFitted.setText(fittedOnly ? "Showing: on this car (tap for all)" : "Showing: all functions");
         tChanged.setText(changedOnly ? "Changed only: ON" : "Changed only");
         ui.lit(tChanged, changedOnly);

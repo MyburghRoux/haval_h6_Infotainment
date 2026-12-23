@@ -109,61 +109,6 @@ public class ClusterTest {
         } finally { aptiv.thememanager.AptivThemeManager.current = 0; Controls.answerMs = 8000; Controls.holdMs = 15000; AptivMultiDisplayManager.answer = 0; }
     }
 
-    /** The race test: six unnamed numbers, one at a time, Normal after each; only in P with the engine running (2026-12-23). */
-    @Test public void raceTest() throws Exception {
-        java.util.List<String> sent = AptivCarSettingFunction.SENT;
-        java.util.Map<Integer, Integer> car = new java.util.concurrent.ConcurrentHashMap<>();
-        try {
-            // both there from the start: a signal the car didn't have is only asked again after a while
-            CarPropertyManager.put(Car.P_V_ENGINE_STATE, 0, new byte[]{2, 0, 0, 0});
-            CarPropertyManager.put(Car.P_V_DRIVE_STATE, 0, new byte[]{0, 0, 0});
-            CarPropertyManager.put(Car.P_V_TELLTALE, 0, new byte[4]);
-            Car c = start(); Controls k = c.controls;
-            k.raceWatchMs = 500; k.raceBackMs = 1600;
-            AptivCarSettingFunction.raw = car;
-            // engine off: nothing goes out
-            waitFor(() -> !Boolean.TRUE.equals(c.engineStarted));
-            sent.clear(); k.raceTest(); assertTrue(k.last, k.last.contains("start the engine")); assertEquals("[]", sent.toString());
-            CarPropertyManager.put(Car.P_V_ENGINE_STATE, 0, new byte[]{2, 0, 0, 1});
-            waitFor(() -> Boolean.TRUE.equals(c.engineStarted));
-            // a car that ignores them all
-            k.raceTest(); waitFor(() -> !k.raceBusy);
-            StringBuilder want = new StringBuilder("setting 57=0");
-            for (int n : new int[]{5, 6, 7, 8, 12, 14}) want.append(", raw ").append(0x21703811).append('=').append(n).append(", setting 57=0");
-            assertEquals("[" + want + "]", sent.toString());
-            String r = c.prefs.getString(Controls.K_RACE, "");
-            assertTrue(r, r.startsWith("No Race mode found") && r.contains("5: ignored") && r.contains("14: ignored"));
-            // one that knows number 7 as mode 9, and has 6 as another name for Eco
-            car.put(7, 9); car.put(6, 6); car.put(14, 14);
-            k.raceTest(); waitFor(() -> !k.raceBusy);
-            r = c.prefs.getString(Controls.K_RACE, "");
-            assertTrue(r, r.startsWith("The car took a mode it doesn't list") && r.contains("7: NEW, the car went to SPORT PLUS") && r.contains("6: the car went to ECO") && r.contains("14: the car reported a drive mode fault"));
-            // a warning light: Normal, and no more numbers
-            car.clear(); sent.clear(); k.raceWatchMs = 4000; k.raceTest();
-            waitFor(() -> sent.size() == 2);
-            CarPropertyManager.put(Car.P_V_TELLTALE, 0, new byte[]{8, 0, 0, 0});   // check engine
-            waitFor(() -> !k.raceBusy);
-            assertEquals("[setting 57=0, raw " + 0x21703811 + "=5, setting 57=0]", sent.toString());
-            assertTrue(k.last, k.last.contains("a warning light came on at number 5, Normal is back"));
-            CarPropertyManager.put(Car.P_V_TELLTALE, 0, new byte[4]);
-            // out of P, and a mode picked by hand: the same
-            for (int way = 0; way < 2; way++) {
-                sent.clear(); k.raceTest(); waitFor(() -> sent.size() == 2);
-                if (way == 0) AptivCarSettingFunction.GEAR = 1; else k.setting("Drive mode SPORT", Car.F_DRIVE_MODE, 1);
-                waitFor(() -> !k.raceBusy);
-                assertEquals("[setting 57=0, raw " + 0x21703811 + "=5, setting 57=0]", sent.toString());
-                assertTrue(k.last, k.last.contains("Not finished"));
-                AptivCarSettingFunction.GEAR = 0; waitFor(() -> "P".equals(c.gearLabel()));
-            }
-            // Normal doesn't come back: said so, and no more numbers
-            k.raceWatchMs = 1500; sent.clear(); k.raceTest(); waitFor(() -> sent.size() == 2); car.put(-1, 9);
-            waitFor(() -> !k.raceBusy);
-            assertTrue(k.last, k.last.contains("Switch the car off and on"));
-            assertEquals(1, sent.stream().filter(s -> s.startsWith("raw")).count());
-            assertEquals("not on the list", c.aptiv.sendDriveCommand(4));
-        } finally { AptivCarSettingFunction.raw = null; }
-    }
-
     private static void pump(long ms) throws Exception {
         long end = System.currentTimeMillis() + ms;
         while (System.currentTimeMillis() < end) { ShadowLooper.idleMainLooper(20, java.util.concurrent.TimeUnit.MILLISECONDS); Thread.sleep(20); }   // delayed tasks need the clock moved on
