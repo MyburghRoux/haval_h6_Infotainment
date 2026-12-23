@@ -1,0 +1,35 @@
+H6 Dash
+Copyright (C) 2026 MyburghRoux
+https://github.com/MyburghRoux/haval_h6_Infotainment
+
+This program is free software: you can redistribute it and/or modify it under the terms of the GNU
+General Public License as published by the Free Software Foundation, version 3. The full text is in
+the LICENSE file.
+
+This program is distributed in the hope that it will be useful, but WITHOUT ANY WARRANTY; without
+even the implied warranty of MERCHANTABILITY or FITNESS FOR A PARTICULAR PURPOSE. See the GNU
+General Public License for more details.
+
+
+Additional terms under section 7 of the GNU General Public License, version 3
+
+a) Attribution, section 7(b). Copies and works based on this program must keep this NOTICE file and
+   the following author attribution, in the source and in the Appropriate Legal Notices displayed
+   by works containing it (for an app with a screen: its About page or similar):
+
+       Based on H6 Dash by MyburghRoux
+       https://github.com/MyburghRoux/haval_h6_Infotainment
+
+b) Origin, section 7(c). The origin of this material must not be misrepresented, and modified
+   versions must be marked in a reasonable way as different from the original version.
+
+
+Parts made by others
+
+These are not covered by the terms above and keep their own licences:
+
+- Barlow and Barlow Condensed fonts: Copyright 2017 The Barlow Project Authors, SIL Open Font
+  License 1.1 (haval-h6dash/app/src/main/assets/fonts/OFL.txt)
+- MapLibre Native for Android: BSD-2-Clause
+- Gradle wrapper: Apache License 2.0
+- Map data: (C) OpenStreetMap contributors, Open Database License

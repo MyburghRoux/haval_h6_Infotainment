@@ -39,6 +39,7 @@ running natively on the car's own 1920 × 720 screen.
 - [How it works](#how-it-works)
 - [Build and test](#build-and-test)
 - [Repository](#repository)
+- [Licence and credit](#licence-and-credit)
 - [Disclaimer](#disclaimer)
 
 ---
@@ -509,6 +510,27 @@ Developer notes: [haval-h6dash/README.md](haval-h6dash/README.md).
 | `main` | **H6 Dash**: the app, its tests, screenshots and tools, in [`haval-h6dash/`](haval-h6dash/) |
 | [`research`](https://github.com/MyburghRoux/haval_h6_Infotainment/tree/research) | How the head unit was opened up, the system reconnaissance, the command reference, possible modifications and a browser mock-up |
 | [`docs/hacks-master-list`](https://github.com/MyburghRoux/haval_h6_Infotainment/tree/docs/hacks-master-list) | Earlier experiments: the first live-data app, the signing probe and a WebView dashboard |
+
+---
+
+## Licence and credit
+
+H6 Dash is licensed under the **[GNU General Public License v3.0](LICENSE)**, with an added credit
+term in **[NOTICE](NOTICE)**. You may use, change and share it. If you pass on a version of it, or a
+project that uses its code, you must:
+
+- **give credit**, in the source and where your app shows its legal notices (such as an About page):
+
+  > Based on [H6 Dash](https://github.com/MyburghRoux/haval_h6_Infotainment) by MyburghRoux
+
+- **share your source code** under the same licence
+- **say what you changed**, and not present the original work as your own
+
+If you only use the research or the decoded car signals, please give the same credit: they took a lot
+of time in a real car.
+
+Parts made by others keep their own licences and credits: the Barlow fonts (SIL Open Font License),
+MapLibre Native (BSD-2-Clause) and map data © OpenStreetMap contributors.
 
 ---
 
