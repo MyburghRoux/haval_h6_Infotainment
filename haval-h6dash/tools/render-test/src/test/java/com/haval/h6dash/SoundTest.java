@@ -68,7 +68,7 @@ public class SoundTest {
         assertFalse("not one of ours", CarSound.allowed("VOLUME_TABLE_RANGE", new float[]{0}));
         assertFalse("not one of ours", CarSound.allowed("BEEP_CONTROL", new float[]{0, 0}));
         assertFalse(CarSound.allowedDelay(0, 10.5f)); assertFalse(CarSound.allowedDelay(6, 1)); assertFalse(CarSound.allowedDelay(0, Float.NaN));
-        assertFalse(CarSound.allowedOwn(CarSound.BALANCE, 11)); assertFalse(CarSound.allowedOwn(CarSound.SEAT, 3)); assertFalse(CarSound.allowedOwn(CarSound.OWN, 0));
+        assertFalse(CarSound.allowedOwn(CarSound.BALANCE, 11)); assertFalse(CarSound.allowedOwn(CarSound.SPEED_VOL, 4)); assertFalse(CarSound.allowedOwn(CarSound.OWN, 0));
     }
     private static void check(float[] v) {
         for (CarSound.Cmd k : CarSound.commands(v, CarSound.ALL)) assertTrue(k.toString(), CarSound.allowed(k.name, k.f));
@@ -118,12 +118,12 @@ public class SoundTest {
         assertEquals(-1, CarSound.presetNo(car.prefs));
         assertTrue(CarSound.tune(car.prefs)[CarSound.BASS_DB] > 0);
 
-        // the driver's seat: the right speakers wait, the factory's seat setting is whole car
+        // the driver's seat: the right speakers wait; the car's own seat setting is left alone
         p.view = SoundPage.V_SPEAKERS; shot(a, "sound-speakers");
         AptivCarAudio.SENT.clear();
         p.tap(32 + 24 + 250 + 12 + 100, 152 + 60 + 32);
-        done(car, "car confirmed");
-        assertEquals("seat 0", AptivCarAudio.SENT.get(0));
+        done(car, "sent to the amplifier");
+        noLoad();
         assertArrayEquals(new float[]{0.1f, 1.7f, 0, 1.4f, 0, 0, 0}, AptivCarAudio.DELAY, 0.001f);
         shot(a, "sound-driver");
 
@@ -135,13 +135,20 @@ public class SoundTest {
         done(car, "car confirmed");
         assertEquals("[balance 1]", AptivCarAudio.SENT.toString());
 
-        // surround: the DTS switch loads the factory table, so the tune follows
+        // the front seat: the factory's values for it, as part of the tune
+        AptivCarAudio.SENT.clear();
+        p.tap(32 + 24 + 100, 152 + 60 + 76 + 32);
+        done(car, "sent to the amplifier");
+        noLoad();
+        assertArrayEquals(new float[]{1.7f, 0.1f, 1.4f, 0, 0, 0, 0}, AptivCarAudio.DELAY, 0.001f);
+        assertEquals(1, CarSound.seatOf(CarSound.tune(car.prefs)));
+
+        // surround: DTS is only shown, a tap there does nothing
         p.view = SoundPage.V_SURROUND; shot(a, "sound-surround");
         AptivCarAudio.SENT.clear();
         p.tap(32 + 452 - 24 - 36, 152 + 36);
-        done(car, "car confirmed");
-        assertEquals("dts false", AptivCarAudio.SENT.get(0));
-        assertTrue(AptivCarAudio.SENT.toString().contains("AUDIO_EQ_PARAMS"));
+        pump(500);
+        assertEquals("[]", AptivCarAudio.SENT.toString());
         p.tap(32 + 24 + 196 + 12 + 60, 152 + 80 + 28);   // Music
         done(car, "sent to the amplifier");
         assertEquals("DTS_LISTEN_MODE[2.0]", AptivCarAudio.SENT.get(AptivCarAudio.SENT.size() - 1));
@@ -152,13 +159,35 @@ public class SoundTest {
         p.tap(1840, 112);
         done(car, "own sound is back");
         s = AptivCarAudio.SENT.toString();
-        assertEquals("seat 0", AptivCarAudio.SENT.get(0));
-        assertTrue(s, s.contains("AUDIO_EQ_PARAMS[0.0, 80.0, 0.7, 0.0]") && s.endsWith("tone 0=5, tone 1=3, tone 2=6]"));
+        noLoad();
+        assertTrue("DTS is on, so the car's own tone doesn't count: " + s, s.contains("AUDIO_EQ_PARAMS[0.0, 80.0, 0.7, 0.0]"));
         assertArrayEquals(new float[7], AptivCarAudio.DELAY, 0);
         assertFalse(CarSound.on(car.prefs));
         p.view = SoundPage.V_APP; shot(a, "sound-app");
         ac.pause().stop().destroy();
     }
+
+    /** The seat and DTS settings load the factory table, which went very loud in the car: nothing may send them. */
+    @Test public void neverLoadsTheFactoryTable() throws Exception {
+        for (int v = -10; v <= 10; v++) for (int k : new int[]{CarSound.SEAT, CarSound.DTS, CarSound.TONE_BASS, CarSound.TONE_MID, CarSound.TONE_TREBLE}) assertFalse(CarSound.allowedOwn(k, v));
+        ActivityController<MainActivity> ac = open(false);
+        MainActivity a = ac.get(); Car car = carOf(a);
+        waitReady(car);
+        for (int k : new int[]{CarSound.SEAT, CarSound.DTS, CarSound.TONE_BASS}) {
+            car.controls.soundOwn("Sound test", k, 1);
+            assertTrue(car.controls.last, car.controls.last.contains("not allowed"));
+            assertNotNull("the bridge refuses it too", car.aptiv.sendSound(k, 1));
+        }
+        // off with DTS off: there the car's own bass, mid and treble count, so they come back
+        AptivCarAudio.dts = false;
+        car.controls.soundStock();
+        done(car, "own sound is back");
+        String s = AptivCarAudio.SENT.toString();
+        assertTrue(s, s.contains("AUDIO_EQ_PARAMS[0.0, 80.0, 0.7, 5.0]") && s.contains("AUDIO_EQ_PARAMS[1.0, 800.0, 0.7, 3.0]") && s.contains("AUDIO_EQ_PARAMS[2.0, 8000.0, 0.7, 6.0]"));
+        noLoad();
+        ac.pause().stop().destroy();
+    }
+    private static void noLoad() { for (String x : AptivCarAudio.SENT) assertFalse(x, x.startsWith("seat") || x.startsWith("dts ") || x.startsWith("tone")); }
 
     /** A kept tune goes out by itself at the start, twice, and not when Controls refuse nothing else. */
     @Test public void comesBackAfterAStart() throws Exception {

@@ -152,7 +152,7 @@ public class DecodeTest {
     /** The car's speed number is taken as km/h until GPS shows otherwise, and the answer is kept. */
     @Test public void clusterValues() {
         org.junit.Assert.assertEquals(23.0, Car.clusterOutsideC(126), 1e-9);
-        org.junit.Assert.assertEquals(-40.0, Car.clusterOutsideC(0), 1e-9);
+        org.junit.Assert.assertTrue("0 is nothing sent yet, not -40", Double.isNaN(Car.clusterOutsideC(0)));
         org.junit.Assert.assertTrue(Double.isNaN(Car.clusterOutsideC(0xFF)));
         org.junit.Assert.assertTrue(Double.isNaN(Car.clusterOutsideC(-128)));
         org.junit.Assert.assertTrue(Double.isNaN(Car.clusterOutsideC(null)));

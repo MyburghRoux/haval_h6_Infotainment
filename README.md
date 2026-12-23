@@ -11,10 +11,10 @@ running natively on the car's own 1920 × 720 screen.
 
 [![Buy me a coffee](https://img.shields.io/badge/%E2%98%95%20Buy%20me%20a%20coffee-support%20development-ffdd00?logo=buymeacoffee&logoColor=black)](https://buymeacoffee.com/Myburgh.codes)
 
-![Version](https://img.shields.io/badge/version-1.19-b3122e)
+![Version](https://img.shields.io/badge/version-1.20-b3122e)
 ![Android](https://img.shields.io/badge/Android-9%20(API%2028)-3ddc84)
 ![Head unit](https://img.shields.io/badge/head%20unit-Aptiv%20gwmv3-555)
-![Tests](https://img.shields.io/badge/off--car%20tests-147-2e7d32)
+![Tests](https://img.shields.io/badge/off--car%20tests-150-2e7d32)
 ![Drive](https://img.shields.io/badge/layout-right--hand%20drive-444)
 
 <img src="haval-h6dash/docs/screenshots/home.png" alt="H6 Dash Home page" width="100%">
@@ -170,9 +170,9 @@ still in P; it learns which of the car's two commands opens it, starting from cl
 - **Equaliser:** bass, mid and treble, each with its own frequency, width and gain; drag the points on
   the curve or use − / +. Six presets (Flat, Warm, Punch, Voices, Motorway, Night) and three tunes of
   your own.
-- **Surround:** DTS on or off and its listening modes, stage and voice lift, bass boost, and the
+- **Surround:** the DTS listening modes, stage and voice lift, bass boost, and the
   volume levelling and peak limit.
-- **Speakers:** the factory's seat settings, plus a **Driver** setting for right-hand drive (the
+- **Speakers:** the factory's values for each seat, plus a **Driver** setting for right-hand drive (the
   factory's Front was tuned for left-hand drive), a delay for each speaker, balance, fade and louder
   with speed.
 - **App effects:** Android's own 5-band equaliser and loudness, for CarPlay, Bluetooth and USB.
@@ -270,7 +270,7 @@ change the climate start switched off.
 | **Sunshade** | Closes the sunshade once a drive when the sun is over 50° and it's 28 °C or more outside; open it again and it stays open. |
 | **Recirculate by itself** | In tunnels, on dusty gravel roads, and at spots you've saved (a smoky stretch, a dump, a factory), then fresh air again after. |
 | **Drive mode at start** | Off, Normal or Eco: set once the engine has started, while standing still, and set again if the car puts its own mode back. |
-| **Automatic seat heating** | Below a temperature you choose: starts at 3, then steps down 2, 1, off. |
+| **Automatic seat heating** | When the air outside is below a temperature you choose: starts at 3, then steps down 2, 1, off. |
 | **Close all when leaving** | Switch the engine off with a window, the sunroof or the sunshade open, and they close 3 seconds later. |
 | **Open H6 Dash at start** | H6 Dash opens on Home a few seconds after the head unit starts. |
 
@@ -501,7 +501,7 @@ apksigner sign --key platform.pk8 --cert platform.x509.pem --out H6Dash.apk alig
 Plain Android, no AndroidX. `android.car` and Aptiv's `aptiv.support.car` are reached by reflection,
 so it builds without either SDK.
 
-**147 off-car tests** in `haval-h6dash/tools/render-test` run the real page code on the desktop and
+**150 off-car tests** in `haval-h6dash/tools/render-test` run the real page code on the desktop and
 render every page to PNG (the screenshots here come from them). They cover each page with demo data,
 no car, a simulated live car and garbage values; the trip, fuel, logbook, automation and puncture
 logic; and the write guard.

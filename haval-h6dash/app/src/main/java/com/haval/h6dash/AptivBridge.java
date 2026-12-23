@@ -218,9 +218,7 @@ final class AptivBridge {
                 case CarSound.BALANCE: k.getMethod("setAudioBalance", int.class).invoke(audio, v); break;
                 case CarSound.FADE: k.getMethod("setAudioFade", int.class).invoke(audio, v); break;
                 case CarSound.SPEED_VOL: { Object e = nth("SpeedCompensation", v); k.getMethod("setSpeedCompensationLevel", e.getClass()).invoke(audio, e); break; }
-                case CarSound.SEAT: { Object e = nth("BestPosition", v); k.getMethod("setAudioBestPosition", e.getClass()).invoke(audio, e); break; }
-                case CarSound.DTS: k.getMethod("enableDTSForInternalAMP", boolean.class).invoke(audio, v == 1); break;
-                default: { Object t = nth("AudioEQType", which - CarSound.TONE_BASS); k.getMethod("setAudioEQ", t.getClass(), int.class).invoke(audio, t, v); }
+                default: return "not one H6 Dash sets";   // seat and DTS: see CarSound.allowedOwn
             }
             return null;
         } catch (Throwable t) { return CarBridge.why(t); }

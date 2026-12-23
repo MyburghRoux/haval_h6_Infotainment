@@ -52,12 +52,10 @@ final class SoundPage extends Page {
         car.prefs.edit().putBoolean(CarSound.K_ON, on).apply();
         if (on) car.controls.sound(CarSound.ALL); else car.controls.soundStock();
     }
-    /** Whole car, front and rear are the car's own seat setting; the driver's is ours, on top of whole car. */
+    /** The factory's values for a seat, or the driver's, as part of the tune: the car's own seat setting stays as it is (CarSound.allowedOwn). */
     private void seat(int s, boolean driver) {
         float[] v = CarSound.tune(car.prefs);
-        if (driver) CarSound.save(car.prefs, CarSound.driver(v), CarSound.presetNo(car.prefs));   // needs the tuning on
-        else CarSound.keep(car.prefs, CarSound.seated(v, s));
-        car.controls.soundOwn("Sound seat " + (driver ? "driver" : SEATS[s == 0 ? 0 : s + 1].toLowerCase(java.util.Locale.US)), CarSound.SEAT, s);
+        put(driver ? CarSound.driver(v) : CarSound.seated(v, s), CarSound.STAGE | CarSound.BASS | CarSound.DELAY, CarSound.presetNo(car.prefs));
     }
     private void own(String name, int which, int by) {
         Integer v = CarSound.own[which];
@@ -240,16 +238,14 @@ final class SoundPage extends Page {
         float x = 32;
         d.card(c, x, y, w, HT, "DTS", null, 0);
         final Integer dts = car.demo ? Integer.valueOf(1) : CarSound.own[CarSound.DTS];
-        SettingsPage.toggle(c, d, x + w - 24, y + 36, dts == null ? null : dts == 1, hit(new Runnable() { public void run() {
-            if (dts != null) car.controls.soundOwn("Sound DTS " + (dts == 1 ? "off" : "on"), CarSound.DTS, 1 - dts);
-        } }));
+        d.text(c, x + w - 24, y + 43, dts == null ? Draw.DASH : dts == 1 ? "On" : "Off", 20, Pal.TEXT, Draw.MED, Draw.R);
         float bw = (w - 60) / 2;
         for (int i = 0; i < MODES.length; i++) {
             final int m = MODE_NO[i];
             TrailPage.flatButton(c, d, x + 24 + (i % 2) * (bw + 12), y + 80 + (i / 2) * 68, bw, 56, MODES[i], Math.round(v[CarSound.LISTEN]) == m,
                     hit(new Runnable() { public void run() { set(CarSound.LISTEN, m); } }));
         }
-        d.wrap(c, x + 24, y + 312, w - 48, "The switch is the car's own DTS setting. A listening mode only does something while it's on. "
+        d.wrap(c, x + 24, y + 312, w - 48, "DTS is switched on and off in the car's own sound settings. A listening mode only does something while it's on. "
                 + "Going back to Car's own takes a restart of the head unit.", 18, Pal.DIM, Draw.MED, 25);
 
         x += w + g;
@@ -302,14 +298,15 @@ final class SoundPage extends Page {
         boolean on = CarSound.on(car.prefs);
         d.card(c, x, y, w, HT, "TUNED FOR", null, 0);
         Integer seat = car.demo ? Integer.valueOf(0) : CarSound.own[CarSound.SEAT];
-        int now = seat == null ? -1 : seat == 0 ? (on && CarSound.isDriver(v) ? 1 : 0) : seat + 1;
+        int of = !on ? (seat == null ? -1 : seat) : CarSound.isDriver(v) ? 3 : CarSound.seatOf(v);
+        int now = of < 0 ? -1 : of == 3 ? 1 : of == 0 ? 0 : of + 1;
         float bw = (w - 60) / 2;
         for (int i = 0; i < 4; i++) {
             final int n = i;
             TrailPage.flatButton(c, d, x + 24 + (i % 2) * (bw + 12), y + 60 + (i / 2) * 76, bw, 64, SEATS[i], now == i,
                     hit(new Runnable() { public void run() { seat(n < 2 ? 0 : n - 1, n == 1); } }));
         }
-        d.wrap(c, x + 24, y + 244, w - 48, "Whole car, Front and Rear are the factory's own settings. Its Front was made for left-hand drive: it waits for the left "
+        d.wrap(c, x + 24, y + 244, w - 48, "Whole car, Front and Rear use the factory's values. Its Front was made for left-hand drive: it waits for the left "
                 + "speakers. Driver is the same thing mirrored for this car, so the music sits in front of you instead of at the right door.", 18, Pal.TEXT, Draw.MED, 26);
 
         x = 608; w = 680;

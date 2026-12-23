@@ -54,7 +54,7 @@ final class Updater {
         final Context ctx = car.context();
         new Thread(new Runnable() { public void run() {
             try { if (offerUrl == null) check(ctx); else install(car, ctx); }
-            catch (Throwable t) { status = "Update failed: " + t.getMessage(); L.w("update: " + t); }
+            catch (Throwable t) { status = failed("Update failed: ", t.getMessage()); L.w("update: " + t); }
             finally { busy = false; }
         }}, "h6dash-update").start();
     }
@@ -108,6 +108,7 @@ final class Updater {
         if (why == null) { offerUrl = null; status = "Installed " + offerName + ": H6 Dash restarts by itself."; return; }
         L.w("update: local adb: " + why);
         if (why.startsWith("Failure")) { refuse(f, why); return; }
+        viaAdb = why;
         status = "Installing " + offerName + " (" + why + "; trying the normal installer)…";
         PackageInstaller pi = pm.getPackageInstaller();
         PackageInstaller.SessionParams sp = new PackageInstaller.SessionParams(PackageInstaller.SessionParams.MODE_FULL_INSTALL);
@@ -123,6 +124,14 @@ final class Updater {
             s.commit(PendingIntent.getBroadcast(ctx, id, done, PendingIntent.FLAG_UPDATE_CURRENT).getIntentSender());
         }
         offerUrl = null;
+    }
+
+    /** Why the debug connection couldn't install, the last time. */
+    private static volatile String viaAdb = "";
+    /** GWM's whitelist only gets a say when the debug connection failed: that is what to fix (driver, 2026-12-23; the switch goes off at every restart). */
+    static String failed(String what, String msg) {
+        if (msg == null || !msg.contains("whitelist")) return what + msg;
+        return "ADB is off: Engineer mode › Enable ADB, then Install" + (viaAdb.contains("is off") ? "." : " (" + viaAdb + ").");
     }
 
     private static void refuse(File f, String why) {
@@ -158,7 +167,7 @@ final class Updater {
             if (ACTION_DONE.equals(a)) {
                 int st = i.getIntExtra(PackageInstaller.EXTRA_STATUS, -999);
                 String msg = i.getStringExtra(PackageInstaller.EXTRA_STATUS_MESSAGE);
-                if (st != PackageInstaller.STATUS_SUCCESS) { status = "Install failed: " + msg; L.w("update: install failed " + st + " " + msg); }
+                if (st != PackageInstaller.STATUS_SUCCESS) { status = failed("Install failed: ", msg); L.w("update: install failed " + st + " " + msg); }
             } else if (Intent.ACTION_MY_PACKAGE_REPLACED.equals(a)) {
                 L.i("update: installed, starting again");
                 ctx.startActivity(new Intent(ctx, MainActivity.class).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK));

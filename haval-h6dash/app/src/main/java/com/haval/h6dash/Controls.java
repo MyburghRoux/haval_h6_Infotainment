@@ -333,26 +333,23 @@ final class Controls {
     }
 
     /**
-     * One of the car's own sound settings (balance, fade, speed volume, seat, DTS). The car keeps it, and shows it in
-     * its own sound screen. Seat and DTS make the sound driver load the factory table, so the tune follows again.
+     * One of the car's own sound settings (balance, fade, speed volume). The car keeps it, and shows it in its own
+     * sound screen. Never seat or DTS: see CarSound.allowedOwn.
      */
     void soundOwn(final String name, final int which, final int v) {
         if (!CarSound.allowedOwn(which, v)) { refuse(name); return; }
         send(name, new Op() {
-            public String go(AptivBridge a) {
-                String e = a.sendSound(which, v);
-                if (e != null || (which != CarSound.SEAT && which != CarSound.DTS) || !CarSound.on(car.prefs)) return e;
-                sleep(300);
-                return sendTune(a, CarSound.tune(car.prefs), CarSound.ALL);
-            }
+            public String go(AptivBridge a) { return a.sendSound(which, v); }
             public boolean took(AptivBridge a) { Integer r = a.sound(which); CarSound.own[which] = r; return r != null && r == v; }
         });
     }
 
     /**
-     * Back to the car's own sound: the seat sent again as it is (that loads the factory table), then every value H6
-     * Dash can change as the factory file has it, the equaliser flat, and the car's own bass, mid and treble. The
-     * listening mode isn't in that file: a head unit restart brings the car's own back.
+     * Back to the car's own sound: every value H6 Dash can change, as the factory file has it. The same commands as a
+     * tune and nothing else: 1.19 also made the driver load the factory table here, and volume 1 then played like
+     * volume 30 (driver, 2026-12-23). The car's own bass, mid and treble only count while DTS is off (the sound driver
+     * drops them otherwise), so only then are they the equaliser's gains. The listening mode isn't in that file: a head
+     * unit restart brings the car's own back.
      */
     void soundStock() {
         if (!enabled()) { report("Controls are off", -1); return; }
@@ -360,14 +357,14 @@ final class Controls {
         ex.execute(new Runnable() { public void run() {
             AptivBridge a = car.aptiv;
             Integer s = a.sound(CarSound.SEAT);
-            int seat = s != null && CarSound.allowedOwn(CarSound.SEAT, s) ? s : CarSound.SEAT_ALL;
-            String e = a.sendSound(CarSound.SEAT, seat);
-            sleep(300);
-            if (e == null) e = sendTune(a, CarSound.stock(seat), CarSound.ALL);
-            for (int t = CarSound.TONE_BASS; e == null && t <= CarSound.TONE_TREBLE; t++) {
-                Integer own = a.sound(t);
-                if (own != null && CarSound.allowedOwn(t, own)) e = a.sendSound(t, own);
+            int seat = s != null && s >= 0 && s <= 2 ? s : CarSound.SEAT_ALL;
+            float[] v = CarSound.stock(seat);
+            Integer dts = a.sound(CarSound.DTS);
+            for (int t = 0; dts != null && dts == 0 && t < 3; t++) {
+                Integer own = a.sound(CarSound.TONE_BASS + t);
+                if (own != null) v[t * 3 + 2] = CarSound.clamp(t * 3 + 2, own);
             }
+            String e = sendTune(a, v, CarSound.ALL);
             soundDone(e == null ? "Sound: the car's own sound is back" : "Sound: not sent (" + e + ")", e == null);
         }});
     }

@@ -144,5 +144,7 @@ All from our own recon of the head unit, in `CarSound.java`:
   It lists whole car, front, rear and off. The listening mode isn't in it.
 - **Read-back:** delays (from the driver) and the car's own settings. The library's getters for tuning
   commands only repeat what the same app sent, so the page says "sent", not "confirmed".
-- **Reloads:** changing the seat or DTS makes the driver load the factory table, so the tune is sent again
-  after it, and at each start.
+- **Reloads:** setting the seat or DTS makes the driver load the factory table. 1.19 did that when the tuning was
+  switched off, and in the car volume 1 then played like volume 30 until a restart (2026-12-23). H6 Dash no longer
+  sends either; `CarSound.allowedOwn` refuses them. Off sends the factory's values as ordinary tuning commands.
+- **The car's own bass, mid and treble:** the driver drops them while DTS is on.

@@ -83,6 +83,16 @@ final class CarSound {
     }
     static boolean isDriver(float[] v) { for (int i = 0; i < 4; i++) if (Math.abs(v[D_FL + i] - DRIVER_DELAY[i]) > 0.01) return false; return true; }
 
+    /** Which of the factory's seats a tune's delays are, or -1. */
+    static int seatOf(float[] v) {
+        for (int s = 0; s < 3; s++) {
+            boolean same = true;
+            for (int i = 0; i < 4; i++) same &= Math.abs(v[D_FL + i] - SEAT_DELAY[s][i]) <= 0.01;
+            if (same) return s;
+        }
+        return -1;
+    }
+
     // ---------------------------------------------------------------- presets (the equaliser only)
     static final String[] PRESETS = {"Flat", "Warm", "Punch", "Voices", "Motorway", "Night"};
     private static final float[][] PRESET = {
@@ -101,8 +111,6 @@ final class CarSound {
     static float[] tune(SharedPreferences p) { float[] v = parse(p.getString(K_TUNE, null)); if (v != null) return v; Integer s = own[SEAT]; return stock(s == null ? SEAT_ALL : s); }
     static float[] slot(SharedPreferences p, int s) { return parse(p.getString(K_SLOT + s, null)); }
     static void save(SharedPreferences p, float[] v, int preset) { p.edit().putString(K_TUNE, text(v)).putInt(K_PRESET, preset).putBoolean(K_ON, true).apply(); }
-    /** Changed without switching the tuning on. */
-    static void keep(SharedPreferences p, float[] v) { p.edit().putString(K_TUNE, text(v)).apply(); }
     static void saveSlot(SharedPreferences p, int s, float[] v) { p.edit().putString(K_SLOT + s, text(v)).apply(); }
 
     static String text(float[] v) {
@@ -183,12 +191,14 @@ final class CarSound {
 
     // ---------------------------------------------------------------- the car's own sound settings (it keeps and reports these)
     static final int BALANCE = 0, FADE = 1, SPEED_VOL = 2, SEAT = 3, DTS = 4, TONE_BASS = 5, TONE_MID = 6, TONE_TREBLE = 7, OWN = 8;
+    /**
+     * What H6 Dash may set of these. Not the seat or DTS: both make the sound driver load its factory table, and in the
+     * car volume 1 then played like volume 30 until a restart (driver, 2026-12-23). Bass, mid and treble are only read.
+     */
     static boolean allowedOwn(int which, int v) {
         switch (which) {
-            case BALANCE: case FADE: case TONE_BASS: case TONE_MID: case TONE_TREBLE: return v >= -10 && v <= 10;
+            case BALANCE: case FADE: return v >= -10 && v <= 10;
             case SPEED_VOL: return v >= 0 && v <= 3;
-            case SEAT: return v >= 0 && v <= 2;
-            case DTS: return v == 0 || v == 1;
             default: return false;
         }
     }

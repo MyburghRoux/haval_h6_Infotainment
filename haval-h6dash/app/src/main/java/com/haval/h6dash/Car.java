@@ -1570,11 +1570,17 @@ final class Car {
     static Integer level(Integer v, int max) { return v == null || v < 0 || v > max ? null : v; }
     static Integer toBool(double d) { return Double.isNaN(d) ? null : (d != 0 ? 1 : 0); }
     static int toInt(double d) { return Double.isNaN(d) ? -1 : (int) Math.round(d); }
+    /** The warmest any outside sensor says (the car's, the engine ECU's, Android's), for what must never run on a warm day. */
+    double outsideWarmest() {
+        double w = outsideC;
+        for (double t : new double[]{outsideCar, outsideEcu, outsideStd}) if (!Double.isNaN(t) && !(t <= w)) w = t;
+        return w;
+    }
     static double intToD(Integer i) { return i == null ? Double.NaN : i; }
     static double clamp(double v, double lo, double hi) { return Math.max(lo, Math.min(hi, v)); }
-    /** Cluster outside temperature: raw x 0.5 - 40 (GWM's home screen); 0xFF and out-of-range raw are no value. */
+    /** Cluster outside temperature: raw x 0.5 - 40 (GWM's home screen); 0 (nothing sent yet, it would be -40), 0xFF and out-of-range raw are no value. */
     static double clusterOutsideC(Integer raw) {
-        if (raw == null || raw < 0 || raw >= 0xFF) return Double.NaN;
+        if (raw == null || raw <= 0 || raw >= 0xFF) return Double.NaN;
         return sane(raw * 0.5 - 40, -50, 70);
     }
     /** Cluster fuel range in km; 0xFFFF / 0x7FF and other sentinels fall outside 0..2000. */

@@ -239,7 +239,7 @@ final class Auto {
             if (hotOpenedAt > 0 && knownOff(c)) hotClose(c, "engine off");
             if (knownOff(c)) { p.edit().remove(K_ALIVE).apply(); aliveSavedAt = 0; }
             seatLvl = -1;   // the saved level stays, for the next start
-            cycleOn = false; modeDone = heatDone = hotDone = false; return;
+            coldSince = 0; cycleOn = false; modeDone = heatDone = hotDone = false; return;
         }
         if (!cycleOn) {
             cycleOn = true; onAt = now; engineAt = 0; modeHeldAt = modeSentAt = 0; modeTries = 0;
@@ -267,7 +267,7 @@ final class Auto {
         if (Boolean.FALSE.equals(c.engineStarted)) {
             // power on, engine not started (yet, or any more): the drive mode and the seat heat wait for the real start
             if (engineAt != 0) L.i("auto: engine not running, waiting for the next start");
-            engineAt = 0; modeDone = heatDone = false; modeHeldAt = modeSentAt = 0; modeTries = 0;
+            engineAt = coldSince = 0; modeDone = heatDone = false; modeHeldAt = modeSentAt = 0; modeTries = 0;
         } else {
             if (engineAt == 0) { engineAt = now; if (c.engineStarted != null) L.i("auto: engine started"); }
             if (c.engineStarted == null || now - engineAt >= ENGINE_SETTLE_MS) { mode(c, p, now); heat(c, p, now); }
@@ -381,20 +381,34 @@ final class Auto {
         c.controls.auto("Drive mode at start: " + c.modeName(want) + (modeTries > 1 ? " (again)" : ""), Car.F_DRIVE_MODE, want);
     }
 
+    /**
+     * Cold is what the air outside says (driver, 2026-12-23: the seat heat came on at 30 °C). The cabin estimate can
+     * only call it off: after a short stop with the A/C at 16 it says 16 °C on any hot day. The warmest sensor counts,
+     * and it must read cold for heatSureMs, because the first readings after a restart can be empty.
+     */
+    static long heatSureMs = 5000;   // shorter in tests
+    private static long coldSince;
+
     private static void heat(Car c, SharedPreferences p, long now) {
-        if (heatDone) return;
+        if (heatDone) { coldSince = 0; return; }
         if (!heatOn(p)) { heatDone = true; seatEnd(p); return; }
-        double out = c.outsideC;
-        if (Double.isNaN(out) || c.seatHeatD == null) { if (now - engineAt > WAIT_MS) heatDone = true; return; }
-        heatDone = true;
+        double out = c.outsideWarmest();
+        if (Double.isNaN(out) || c.seatHeatD == null) { coldSince = 0; if (now - engineAt > WAIT_MS) heatDone = true; return; }
+        // a sunny park warms the cabin; never more than 8 degrees' worth counts against a cold day
+        boolean cold = out <= below(p) && (Double.isNaN(startCabin) || Math.min(startCabin, out + 8) <= below(p));
+        if (cold) {
+            if (coldSince == 0) coldSince = now;
+            if (now - coldSince < heatSureMs) return;
+        }
+        heatDone = true; coldSince = 0;
         // steps cut short by switching off, with the car still at that level: ours, not the driver's
         int left = p.getInt(K_SEAT_LVL, -1);
         seatEnd(p);
-        double cold = Double.isNaN(startCabin) ? out : Math.min(startCabin, out + 8);   // a sunny park warms it
-        if (cold > below(p) && left > 0 && c.seatHeatD == left) {
-            c.controls.autoSeatLower("Seat heat off (left from the last start)", 0); seatSet(p, 0, now); return;
+        if (!cold) {
+            if (left > 0 && c.seatHeatD == left) { c.controls.autoSeatLower("Seat heat off (left from the last start)", 0); seatSet(p, 0, now); return; }
+            L.i("auto: " + out + " °C outside" + (startNote.isEmpty() ? "" : ", " + startNote) + ", no heating");
+            return;
         }
-        if (cold > below(p)) { L.i("auto: " + out + " °C outside" + (startNote.isEmpty() ? "" : ", " + startNote) + ", no heating"); return; }
         if (!c.controls.parked()) { last = "Heating not started: already moving"; return; }
         if (c.seatHeatD != 0 && c.seatHeatD != left) { last = "Cold start: seat heat was already on"; return; }
         c.controls.auto("Cold start: seat heat " + HEAT_START, Car.F_SEAT_HEAT_D, HEAT_START);

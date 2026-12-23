@@ -210,6 +210,37 @@ public class AutoTest {
         assertTrue(AptivCarSettingFunction.SENT.toString(), AptivCarSettingFunction.SENT.isEmpty());
     }
 
+    /**
+     * Driver, 2026-12-23: "its 30c and heat seat got switched on". A short stop with the A/C at 16 makes the cabin
+     * estimate 16 °C, which is under a threshold of 18; the air outside is what counts.
+     */
+    @Test public void noSeatHeatOnAHotDayAfterAShortStop() throws Exception {
+        CarPropertyManager.put(Car.P_V_OUTSIDE, Car.A_V_OUTSIDE, 140);   // 30 °C
+        java.io.File f = new java.io.File(RuntimeEnvironment.getApplication().getFilesDir(), ParkState.FILE);
+        java.nio.file.Files.write(f.toPath(), ("{\"offAt\":" + (System.currentTimeMillis() - 60000) + ",\"ac\":true,\"outside\":30,\"held\":16}").getBytes("UTF-8"));
+        try {
+            start(false, true, 18);
+            pump(12000);
+            assertTrue("the case itself: " + Auto.startCabin, Auto.startCabin < 18);
+            assertFalse(AptivCarSettingFunction.SENT.toString(), AptivCarSettingFunction.SENT.contains("setting 64=3"));
+        } finally { f.delete(); }
+    }
+
+    /** The first readings after a restart: empty, then a wrong cold one, then the real 30 °C. No heat. */
+    @Test public void noSeatHeatFromTheFirstReadings() throws Exception {
+        CarPropertyManager.put(Car.P_V_OUTSIDE, Car.A_V_OUTSIDE, 0);
+        Auto.heatSureMs = 8000;
+        try {
+            start(false, true, 12);
+            pump(4000);
+            CarPropertyManager.put(Car.P_V_OUTSIDE, Car.A_V_OUTSIDE, 82);   // 1 °C
+            pump(4000);
+            CarPropertyManager.put(Car.P_V_OUTSIDE, Car.A_V_OUTSIDE, 140);
+            pump(14000);
+            assertFalse(AptivCarSettingFunction.SENT.toString(), AptivCarSettingFunction.SENT.contains("setting 64=3"));
+        } finally { Auto.heatSureMs = 5000; }
+    }
+
     @Test public void openedMidDriveDoesNothing() throws Exception {
         CarPropertyManager.put(Car.P_SPEED, 0, 2000f);   // raw count: well over 3 km/h
         start(true, true, 30);
