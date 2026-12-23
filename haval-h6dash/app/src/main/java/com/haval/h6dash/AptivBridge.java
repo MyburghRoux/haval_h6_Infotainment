@@ -401,7 +401,7 @@ final class AptivBridge {
     }
 
     /**
-     * One raw drive mode command, the way the library itself sends the ones it knows (setFunctionValue, function 57).
+     * One raw drive mode command, the way the library itself sends the ones it knows (function 57).
      * Only the numbers it has no name for, only from Controls.raceTest (driver's ask, 2026-12-23). Null when sent.
      */
     String sendDriveCommand(int n) {

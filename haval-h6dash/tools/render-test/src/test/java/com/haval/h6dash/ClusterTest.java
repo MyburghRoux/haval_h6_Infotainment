@@ -114,10 +114,13 @@ public class ClusterTest {
         java.util.List<String> sent = AptivCarSettingFunction.SENT;
         java.util.Map<Integer, Integer> car = new java.util.concurrent.ConcurrentHashMap<>();
         try {
+            // both there from the start: a signal the car didn't have is only asked again after a while
+            CarPropertyManager.put(Car.P_V_ENGINE_STATE, 0, new byte[]{2, 0, 0, 0});
+            CarPropertyManager.put(Car.P_V_DRIVE_STATE, 0, new byte[]{0, 0, 0});
+            CarPropertyManager.put(Car.P_V_TELLTALE, 0, new byte[4]);
             Car c = start(); Controls k = c.controls;
             k.raceWatchMs = 500; k.raceBackMs = 1600;
             AptivCarSettingFunction.raw = car;
-            CarPropertyManager.put(Car.P_V_TELLTALE, 0, new byte[4]);
             // engine off: nothing goes out
             waitFor(() -> !Boolean.TRUE.equals(c.engineStarted));
             sent.clear(); k.raceTest(); assertTrue(k.last, k.last.contains("start the engine")); assertEquals("[]", sent.toString());
