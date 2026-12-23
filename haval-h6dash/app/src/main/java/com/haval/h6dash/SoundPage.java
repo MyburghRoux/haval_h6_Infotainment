@@ -35,27 +35,25 @@ final class SoundPage extends Page {
     @Override void onHide() { CarSound.pageShown = false; }
 
     // ---------------------------------------------------------------- changes
-    /** The tune is kept and its group sent; the first change also switches the tuning on, and then everything goes. */
-    private void put(float[] v, int groups, int preset) {
-        boolean was = CarSound.on(car.prefs);
+    /** The tune is kept and what changed in it sent; the first change also switches the tuning on. */
+    private void put(float[] v, int preset) {
         CarSound.save(car.prefs, v, preset);
-        car.controls.sound(was ? groups : CarSound.ALL);
+        car.controls.sound();
     }
     private void set(int i, float val) {
         float[] v = CarSound.tune(car.prefs);
         v[i] = CarSound.clamp(i, val);
-        int g = CarSound.group(i);
-        put(v, g, g == CarSound.EQ ? -1 : CarSound.presetNo(car.prefs));
+        put(v, CarSound.group(i) == CarSound.EQ ? -1 : CarSound.presetNo(car.prefs));
     }
     private void bump(int i, int dir) { set(i, CarSound.step(i, CarSound.tune(car.prefs)[i], dir)); }
     private void master(boolean on) {
         car.prefs.edit().putBoolean(CarSound.K_ON, on).apply();
-        if (on) car.controls.sound(CarSound.ALL); else car.controls.soundStock();
+        if (on) car.controls.sound(); else car.controls.soundStock();
     }
     /** The factory's values for a seat, or the driver's, as part of the tune: the car's own seat setting stays as it is (CarSound.allowedOwn). */
     private void seat(int s, boolean driver) {
         float[] v = CarSound.tune(car.prefs);
-        put(driver ? CarSound.driver(v) : CarSound.seated(v, s), CarSound.STAGE | CarSound.BASS | CarSound.DELAY, CarSound.presetNo(car.prefs));
+        put(driver ? CarSound.driver(v) : CarSound.seated(v, s), CarSound.presetNo(car.prefs));
     }
     private void own(String name, int which, int by) {
         Integer v = CarSound.own[which];
@@ -118,9 +116,9 @@ final class SoundPage extends Page {
         CarSound.save(car.prefs, v, -1);
         dragged = true;
         long now = android.os.SystemClock.uptimeMillis();
-        if (!was || now - sentAt > 200) { sentAt = now; car.controls.sound(was ? CarSound.EQ : CarSound.ALL); }   // heard while the finger moves
+        if (!was || now - sentAt > 200) { sentAt = now; car.controls.sound(); }   // heard while the finger moves
     }
-    @Override void dragEnd(float x, float y) { dragMove(x, y); if (dragged) car.controls.sound(CarSound.EQ); dragged = false; }
+    @Override void dragEnd(float x, float y) { dragMove(x, y); if (dragged) car.controls.sound(); dragged = false; }
 
     // ---------------------------------------------------------------- drawing
     private static final float TOP = 152, HT = 460;
@@ -208,7 +206,7 @@ final class SoundPage extends Page {
         for (int i = 0; i < CarSound.PRESETS.length; i++) {
             final int n = i;
             TrailPage.flatButton(c, d, x + 24 + (i % 2) * (bw + 12), y + 56 + (i / 2) * 66, bw, 56, CarSound.PRESETS[i], on && CarSound.presetNo(p) == i,
-                    hit(new Runnable() { public void run() { put(CarSound.preset(CarSound.tune(car.prefs), n), CarSound.EQ, n); } }));
+                    hit(new Runnable() { public void run() { put(CarSound.preset(CarSound.tune(car.prefs), n), n); } }));
         }
         d.text(c, x + 24, y + 290, "MY TUNES", 18, Pal.DIM, Draw.MED, Draw.L, 0.08f);
         d.text(c, x + w - 24, y + 290, "Everything but the seat, balance and fade", 17, Pal.DIM, Draw.MED, Draw.R);
@@ -220,7 +218,7 @@ final class SoundPage extends Page {
             float sx = x + 24 + i * (sw + 12);
             String name = String.valueOf((char) ('A' + i));
             TrailPage.flatButton(c, d, sx, y + 308, sw, 60, kept == null ? name + ": empty" : "Play " + name, on && kept != null && CarSound.text(kept).equals(now),
-                    hit(new Runnable() { public void run() { if (kept != null) put(kept, CarSound.ALL, -1); } }));
+                    hit(new Runnable() { public void run() { if (kept != null) put(kept, -1); } }));
             boolean sure = slotArmed == i && System.currentTimeMillis() - slotAt < 4000;
             TrailPage.flatButton(c, d, sx, y + 380, sw, 56, sure ? "Replace " + name + "?" : "Save " + name, sure, hit(new Runnable() { public void run() {
                 if (kept == null || (slotArmed == n && System.currentTimeMillis() - slotAt < 4000)) { CarSound.saveSlot(car.prefs, n, CarSound.tune(car.prefs)); slotArmed = -1; }
@@ -238,14 +236,16 @@ final class SoundPage extends Page {
         float x = 32;
         d.card(c, x, y, w, HT, "DTS", null, 0);
         final Integer dts = car.demo ? Integer.valueOf(1) : CarSound.own[CarSound.DTS];
-        d.text(c, x + w - 24, y + 43, dts == null ? Draw.DASH : dts == 1 ? "On" : "Off", 20, Pal.TEXT, Draw.MED, Draw.R);
+        SettingsPage.toggle(c, d, x + w - 24, y + 36, dts == null ? null : dts == 1, hit(new Runnable() { public void run() {
+            if (dts != null) car.controls.soundOwn("Sound DTS " + (dts == 1 ? "off" : "on"), CarSound.DTS, 1 - dts);
+        } }));
         float bw = (w - 60) / 2;
         for (int i = 0; i < MODES.length; i++) {
             final int m = MODE_NO[i];
             TrailPage.flatButton(c, d, x + 24 + (i % 2) * (bw + 12), y + 80 + (i / 2) * 68, bw, 56, MODES[i], Math.round(v[CarSound.LISTEN]) == m,
                     hit(new Runnable() { public void run() { set(CarSound.LISTEN, m); } }));
         }
-        d.wrap(c, x + 24, y + 312, w - 48, "DTS is switched on and off in the car's own sound settings. A listening mode only does something while it's on. "
+        d.wrap(c, x + 24, y + 312, w - 48, "The switch is the car's own DTS setting. A listening mode only does something while it's on. "
                 + "Going back to Car's own takes a restart of the head unit.", 18, Pal.DIM, Draw.MED, 25);
 
         x += w + g;
@@ -255,7 +255,7 @@ final class SoundPage extends Page {
         onOff(c, d, x, y + 220, w, "Lift the voices", CarSound.FOCUS_C, v);
         amount(c, d, x, y + 284, w, "Voices", CarSound.CENTRE, v);
         onOff(c, d, x, y + 348, w, "Phantom centre", CarSound.PHANTOM, v);
-        d.wrap(c, x + 24, y + 408, w - 48, "Raises the sound to ear height and puts singers in the middle.", 17, Pal.DIM, Draw.MED, 23);
+        d.wrap(c, x + 24, y + 408, w - 48, dts != null && dts == 0 ? "Only while DTS is on." : "Raises the sound to ear height and puts singers in the middle.", 17, Pal.DIM, Draw.MED, 23);
 
         x += w + g;
         d.card(c, x, y, w, HT, "BASS BOOST", null, 0);
@@ -264,7 +264,7 @@ final class SoundPage extends Page {
         onOff(c, d, x, y + 220, w, "Rear speakers", CarSound.BOOST_R, v);
         amount(c, d, x, y + 284, w, "Rear", CarSound.BOOST_R_AMT, v);
         onOff(c, d, x, y + 348, w, "Subwoofer", CarSound.BOOST_S, v);
-        d.wrap(c, x + 24, y + 408, w - 48, "If the doors rattle or crackle, turn the amount down.", 17, Pal.DIM, Draw.MED, 23);
+        d.wrap(c, x + 24, y + 408, w - 48, dts != null && dts == 0 ? "Only while DTS is on." : "If the doors rattle or crackle, turn the amount down.", 17, Pal.DIM, Draw.MED, 23);
 
         x += w + g;
         d.card(c, x, y, w, HT, "LEVEL", null, 0);

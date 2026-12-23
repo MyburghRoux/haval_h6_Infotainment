@@ -12,7 +12,8 @@ import java.util.Locale;
  *  - the calls: aptiv.support.car.AptivCarAudio (setTuningCommand, setSpeakerDelay, ...)
  *  - the limits: GWM's Engineer Mode sound screen, whose labels carry name#min#max. The sound driver checks nothing
  *    itself, so nothing outside them may leave here (allowed(), and Controls asks it for every single command)
- *  - the stock values: vendor/aptiv/audio/B01G_*_Speaker_Calibration.xml, the same in all four B01 files.
+ *  - the stock values: vendor/aptiv/audio/B01G_*_Speaker_Calibration.xml, the same in all four B01 files, for DTS on.
+ *    The equaliser's frequencies and widths aren't in it: 80, 800, 8000 Hz and 0.7 are ours, the factory's are unknown.
  * The car keeps its own bass/mid/treble, balance, fade, speed volume, seat and DTS switch; the tuning commands and
  * delays it forgets when the head unit restarts, so H6 Dash sends them again at each start (tick).
  */
@@ -164,6 +165,31 @@ final class CarSound {
         return l;
     }
 
+    /** What only does something while DTS is on (the driver switches those parts past the sound otherwise). */
+    static final int DTS_ONLY = MODE | STAGE | BASS;
+    /**
+     * What the amplifier holds when H6 Dash has sent nothing: the factory table. The equaliser's NaN: its factory
+     * frequencies are unknown, so it differs from every tune. With DTS off the table has no delays.
+     */
+    static float[] factory(int seat, boolean dts) {
+        float[] v = stock(dts ? seat : SEAT_ALL);
+        for (int i = 0; i < 9; i++) v[i] = Float.NaN;
+        return v;
+    }
+    /**
+     * Only the commands that change something from one state to the other. Sending all of it each time made the volume
+     * climb slowly after every change (driver, 2026-12-23): the levelling values went along unchanged, and the
+     * amplifier most likely starts its levelling over for each of them.
+     */
+    static List<Cmd> changes(float[] from, float[] to, boolean dts) {
+        int groups = dts ? ALL : ALL & ~DTS_ONLY;
+        java.util.Set<String> held = new java.util.HashSet<String>();
+        for (Cmd k : commands(from, groups)) held.add(k.toString());
+        List<Cmd> l = new ArrayList<Cmd>();
+        for (Cmd k : commands(to, groups)) if (!held.contains(k.toString())) l.add(k);
+        return l;
+    }
+
     private static boolean in(float v, float lo, float hi) { return v >= lo && v <= hi; }   // false for NaN
     private static boolean sw(float v) { return v == 0 || v == 1; }
     /** The allow-list: these commands, with these values, and no others (the ranges of the factory's own sound screen; EQ gain as the car's tone control). */
@@ -191,14 +217,12 @@ final class CarSound {
 
     // ---------------------------------------------------------------- the car's own sound settings (it keeps and reports these)
     static final int BALANCE = 0, FADE = 1, SPEED_VOL = 2, SEAT = 3, DTS = 4, TONE_BASS = 5, TONE_MID = 6, TONE_TREBLE = 7, OWN = 8;
-    /**
-     * What H6 Dash may set of these. Not the seat or DTS: both make the sound driver load its factory table, and in the
-     * car volume 1 then played like volume 30 until a restart (driver, 2026-12-23). Bass, mid and treble are only read.
-     */
+    /** What H6 Dash may set of these. The seat goes through the tune instead (seated, driver); bass, mid and treble are only read. */
     static boolean allowedOwn(int which, int v) {
         switch (which) {
             case BALANCE: case FADE: return v >= -10 && v <= 10;
             case SPEED_VOL: return v >= 0 && v <= 3;
+            case DTS: return v == 0 || v == 1;
             default: return false;
         }
     }

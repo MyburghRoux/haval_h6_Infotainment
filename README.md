@@ -11,7 +11,7 @@ running natively on the car's own 1920 × 720 screen.
 
 [![Buy me a coffee](https://img.shields.io/badge/%E2%98%95%20Buy%20me%20a%20coffee-support%20development-ffdd00?logo=buymeacoffee&logoColor=black)](https://buymeacoffee.com/Myburgh.codes)
 
-![Version](https://img.shields.io/badge/version-1.20-b3122e)
+![Version](https://img.shields.io/badge/version-1.21-b3122e)
 ![Android](https://img.shields.io/badge/Android-9%20(API%2028)-3ddc84)
 ![Head unit](https://img.shields.io/badge/head%20unit-Aptiv%20gwmv3-555)
 ![Tests](https://img.shields.io/badge/off--car%20tests-150-2e7d32)
@@ -170,7 +170,7 @@ still in P; it learns which of the car's two commands opens it, starting from cl
 - **Equaliser:** bass, mid and treble, each with its own frequency, width and gain; drag the points on
   the curve or use − / +. Six presets (Flat, Warm, Punch, Voices, Motorway, Night) and three tunes of
   your own.
-- **Surround:** the DTS listening modes, stage and voice lift, bass boost, and the
+- **Surround:** DTS on or off and its listening modes, stage and voice lift, bass boost, and the
   volume levelling and peak limit.
 - **Speakers:** the factory's values for each seat, plus a **Driver** setting for right-hand drive (the
   factory's Front was tuned for left-hand drive), a delay for each speaker, balance, fade and louder

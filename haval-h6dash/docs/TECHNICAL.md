@@ -144,7 +144,10 @@ All from our own recon of the head unit, in `CarSound.java`:
   It lists whole car, front, rear and off. The listening mode isn't in it.
 - **Read-back:** delays (from the driver) and the car's own settings. The library's getters for tuning
   commands only repeat what the same app sent, so the page says "sent", not "confirmed".
-- **Reloads:** setting the seat or DTS makes the driver load the factory table. 1.19 did that when the tuning was
-  switched off, and in the car volume 1 then played like volume 30 until a restart (2026-12-23). H6 Dash no longer
-  sends either; `CarSound.allowedOwn` refuses them. Off sends the factory's values as ordinary tuning commands.
-- **The car's own bass, mid and treble:** the driver drops them while DTS is on.
+- **Reloads:** setting the seat or DTS makes the driver load the factory table; with DTS off it then sends the
+  car's own bass, mid and treble again. The car makes that call itself at every start.
+- **Only what changed is sent** (`CarSound.changes`). 1.19 and 1.20 sent the whole tune for every on and off, the
+  unchanged levelling values included, and in the car the volume climbed slowly after each (2026-12-23). The amplifier
+  most likely starts its levelling over for each of those commands. DTS effects aren't sent while DTS is off.
+- **Switching the tuning off** undoes the changes, flattens the equaliser and, with DTS off, sends the car's own tone
+  again. The factory's tone frequencies and widths are unknown; only a head unit restart surely brings those back.

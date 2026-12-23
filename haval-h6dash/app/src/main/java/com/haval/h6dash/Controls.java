@@ -286,46 +286,57 @@ final class Controls {
     }
 
     // ------------------------------------------------------------------ the amplifier's sound (driver, 2026-12-23)
-    private final java.util.concurrent.atomic.AtomicInteger soundGroups = new java.util.concurrent.atomic.AtomicInteger();
     private static final long SOUND_GAP_MS = 15;
+    /** What H6 Dash has sent to the amplifier, on top of the factory table; null: nothing, or the driver loaded its table since. Only on the ex thread. */
+    private float[] inAmp;
+    private final java.util.concurrent.atomic.AtomicBoolean soundWaiting = new java.util.concurrent.atomic.AtomicBoolean();
 
-    /** Send these groups of the kept tune (CarSound.EQ ...). Several quick changes go out as one, with the latest values. */
-    void sound(int groups) { sound(groups, false); }
+    /** Send what changed in the kept tune. Several quick changes go out as one, with the latest values. */
+    void sound() { sound(false); }
     /** The tune again after a start or a new sound source: the tuning switch on the Sound page is the driver's yes. */
-    void autoSound() { sound(CarSound.ALL, true); }
+    void autoSound() { sound(true); }
 
-    private void sound(int groups, final boolean auto) {
+    private void sound(final boolean auto) {
         if (!auto && !enabled()) { report("Controls are off", -1); return; }
         if (car.demo) { report("Sound: demo mode, nothing sent", -1); return; }
-        int was;
-        do was = soundGroups.get(); while (!soundGroups.compareAndSet(was, was | groups));
-        if (was != 0) return;   // one is already waiting to go: it takes these along
+        if (!auto && !soundWaiting.compareAndSet(false, true)) return;   // one is already waiting to go: it takes this along
         ex.execute(new Runnable() { public void run() {
-            int g = soundGroups.getAndSet(0);
-            if (g == 0 || !CarSound.on(car.prefs)) return;
-            String e = sendTune(car.aptiv, CarSound.tune(car.prefs), g);
+            if (!auto) soundWaiting.set(false);
+            if (!CarSound.on(car.prefs)) return;
+            if (auto) inAmp = null;
+            String e = sendTune(car.aptiv, CarSound.tune(car.prefs));
             soundDone(e == null ? (auto ? "Sound: your tuning is back on" : "Sound: sent to the amplifier") : "Sound: not sent (" + e + ")", e == null);
         }});
     }
     private void soundDone(String s, boolean ok) { if (ok) sent++; report(s, ok ? 1 : -1); }
 
-    /** Every command is checked against the allow-list on its own; the delays are read back. Null when all went out. */
-    private static String sendTune(AptivBridge a, float[] v, int groups) {
-        for (CarSound.Cmd k : CarSound.commands(v, groups)) {
+    /** From what the amplifier holds to this tune, only what differs. Every command is checked against the allow-list on its own; the delays are read back. Null when all went out. */
+    private String sendTune(AptivBridge a, float[] v) {
+        if (!a.soundReady()) return "the car's sound service isn't available";
+        Integer dts = a.sound(CarSound.DTS), seat = a.sound(CarSound.SEAT);
+        if (dts == null) return "the car's sound settings can't be read";
+        boolean on = dts == 1;
+        float[] from = inAmp != null ? inAmp : CarSound.factory(seat == null ? CarSound.SEAT_ALL : seat, on);
+        for (CarSound.Cmd k : CarSound.changes(from, v, on)) {
             if (!CarSound.allowed(k.name, k.f)) { L.w("control: refused (not on the list): " + k); return "not allowed: " + k.name; }
             String e = a.sendTuning(k.name, k.f);
             if (e != null) return e;
             sleep(SOUND_GAP_MS);
         }
-        if ((groups & CarSound.DELAY) == 0) return null;
+        boolean delays = false;
         for (int i = 0; i < 6; i++) {
             float ms = v[CarSound.D_FL + i];
+            if (Math.abs(ms - from[CarSound.D_FL + i]) < 0.01) continue;
             if (!CarSound.allowedDelay(i, ms)) return "not allowed: delay " + ms;
             String e = a.sendDelay(i, ms);
             if (e != null) return e;
+            delays = true;
             sleep(SOUND_GAP_MS);
         }
-        for (int i = 0; i < 6; i++) {
+        float[] now = v.clone();
+        for (int i = 0; i < CarSound.N; i++) if (!on && (CarSound.group(i) & CarSound.DTS_ONLY) != 0) now[i] = from[i];   // not sent
+        inAmp = now;
+        for (int i = 0; delays && i < 6; i++) {
             Float r = a.delay(i);
             if (r != null && Math.abs(r - v[CarSound.D_FL + i]) > 0.05) return "the car didn't take the speaker delays";
         }
@@ -333,38 +344,45 @@ final class Controls {
     }
 
     /**
-     * One of the car's own sound settings (balance, fade, speed volume). The car keeps it, and shows it in its own
-     * sound screen. Never seat or DTS: see CarSound.allowedOwn.
+     * One of the car's own sound settings (balance, fade, speed volume, DTS). The car keeps it, and shows it in its own
+     * sound screen. DTS is the one call the car's own switch makes (driver, 2026-12-23: "do the same way the car does").
      */
     void soundOwn(final String name, final int which, final int v) {
         if (!CarSound.allowedOwn(which, v)) { refuse(name); return; }
         send(name, new Op() {
-            public String go(AptivBridge a) { return a.sendSound(which, v); }
+            public String go(AptivBridge a) {
+                String e = a.sendSound(which, v);
+                if (e != null || which != CarSound.DTS) return e;
+                inAmp = null;   // the driver loads the factory table for this: the tune goes on top again
+                if (!CarSound.on(car.prefs)) return null;
+                sleep(300);
+                return sendTune(a, CarSound.tune(car.prefs));
+            }
             public boolean took(AptivBridge a) { Integer r = a.sound(which); CarSound.own[which] = r; return r != null && r == v; }
         });
     }
 
     /**
-     * Back to the car's own sound: every value H6 Dash can change, as the factory file has it. The same commands as a
-     * tune and nothing else: 1.19 also made the driver load the factory table here, and volume 1 then played like
-     * volume 30 (driver, 2026-12-23). The car's own bass, mid and treble only count while DTS is off (the sound driver
-     * drops them otherwise), so only then are they the equaliser's gains. The listening mode isn't in that file: a head
-     * unit restart brings the car's own back.
+     * Back to the car's own sound: only what the tune changed goes back to the factory's value and the equaliser flat;
+     * then, with DTS off, the car's own bass, mid and treble by the car's own tone call, as its sound screen does (with
+     * DTS on the driver drops those). No table load and nothing that wasn't changed: see CarSound.changes. The
+     * listening mode isn't in the table: a head unit restart brings the car's own back.
      */
     void soundStock() {
         if (!enabled()) { report("Controls are off", -1); return; }
         if (car.demo) { report("Sound: demo mode, nothing sent", -1); return; }
         ex.execute(new Runnable() { public void run() {
             AptivBridge a = car.aptiv;
-            Integer s = a.sound(CarSound.SEAT);
-            int seat = s != null && s >= 0 && s <= 2 ? s : CarSound.SEAT_ALL;
-            float[] v = CarSound.stock(seat);
-            Integer dts = a.sound(CarSound.DTS);
-            for (int t = 0; dts != null && dts == 0 && t < 3; t++) {
-                Integer own = a.sound(CarSound.TONE_BASS + t);
-                if (own != null) v[t * 3 + 2] = CarSound.clamp(t * 3 + 2, own);
+            Integer s = a.sound(CarSound.SEAT), dts = a.sound(CarSound.DTS);
+            float[] was = inAmp != null ? inAmp : CarSound.tune(car.prefs), v = CarSound.stock(s == null || (dts != null && dts == 0) ? CarSound.SEAT_ALL : s);
+            inAmp = was.clone();
+            for (int i = 0; i < 9; i++) inAmp[i] = Float.NaN;   // the equaliser always goes flat
+            String e = sendTune(a, v);
+            for (int t = CarSound.TONE_BASS; e == null && dts != null && dts == 0 && t <= CarSound.TONE_TREBLE; t++) {
+                Integer own = a.sound(t);
+                if (own != null && own >= -10 && own <= 10) { sleep(SOUND_GAP_MS); e = a.sendSound(t, own); }   // its own value, unchanged
             }
-            String e = sendTune(a, v, CarSound.ALL);
+            if (e == null) inAmp = null;
             soundDone(e == null ? "Sound: the car's own sound is back" : "Sound: not sent (" + e + ")", e == null);
         }});
     }

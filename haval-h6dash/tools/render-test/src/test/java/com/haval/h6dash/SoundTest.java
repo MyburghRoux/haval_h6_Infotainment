@@ -106,7 +106,7 @@ public class SoundTest {
         done(car, "sent to the amplifier");
         String s = AptivCarAudio.SENT.toString();
         assertTrue(s, s.contains("AUDIO_EQ_PARAMS[0.0, 90.0, 0.8, 3.0]") && s.contains("AUDIO_EQ_PARAMS[2.0, 9000.0, 0.7, -1.5]"));
-        assertTrue(s, s.contains("ALE_LIM_TARGET_LEVEL[-3.0]") && s.contains("delay 5=0.0"));
+        assertEquals("only the equaliser changed, so nothing else: " + s, 3, AptivCarAudio.SENT.size());
         assertFalse("the car's own listening mode is left alone", s.contains("LISTEN_MODE"));
 
         // then only what changed
@@ -143,12 +143,19 @@ public class SoundTest {
         assertArrayEquals(new float[]{1.7f, 0.1f, 1.4f, 0, 0, 0, 0}, AptivCarAudio.DELAY, 0.001f);
         assertEquals(1, CarSound.seatOf(CarSound.tune(car.prefs)));
 
-        // surround: DTS is only shown, a tap there does nothing
+        // surround: the DTS switch loads the factory table, so the tune follows (without the levelling, which wasn't changed)
         p.view = SoundPage.V_SURROUND; shot(a, "sound-surround");
         AptivCarAudio.SENT.clear();
         p.tap(32 + 452 - 24 - 36, 152 + 36);
-        pump(500);
-        assertEquals("[]", AptivCarAudio.SENT.toString());
+        done(car, "car confirmed");
+        assertEquals("dts false", AptivCarAudio.SENT.get(0));
+        assertTrue(AptivCarAudio.SENT.toString().contains("AUDIO_EQ_PARAMS"));
+        levelsLeftAlone();
+        assertFalse("DTS is off: its effects aren't sent", AptivCarAudio.SENT.toString().contains("TRUE_BASS") || AptivCarAudio.SENT.toString().contains("FOCUS"));
+        shot(a, null);   // the switch goes by what the page last drew
+        p.tap(32 + 452 - 24 - 36, 152 + 36);   // and on again
+        done(car, "car confirmed");
+        assertTrue(AptivCarAudio.dts);
         p.tap(32 + 24 + 196 + 12 + 60, 152 + 80 + 28);   // Music
         done(car, "sent to the amplifier");
         assertEquals("DTS_LISTEN_MODE[2.0]", AptivCarAudio.SENT.get(AptivCarAudio.SENT.size() - 1));
@@ -159,34 +166,64 @@ public class SoundTest {
         p.tap(1840, 112);
         done(car, "own sound is back");
         s = AptivCarAudio.SENT.toString();
+        assertTrue(s, s.contains("AUDIO_EQ_PARAMS[0.0, 80.0, 0.7, 0.0]"));
         noLoad();
-        assertTrue("DTS is on, so the car's own tone doesn't count: " + s, s.contains("AUDIO_EQ_PARAMS[0.0, 80.0, 0.7, 0.0]"));
+        levelsLeftAlone();
         assertArrayEquals(new float[7], AptivCarAudio.DELAY, 0);
         assertFalse(CarSound.on(car.prefs));
         p.view = SoundPage.V_APP; shot(a, "sound-app");
         ac.pause().stop().destroy();
     }
 
-    /** The seat and DTS settings load the factory table, which went very loud in the car: nothing may send them. */
-    @Test public void neverLoadsTheFactoryTable() throws Exception {
-        for (int v = -10; v <= 10; v++) for (int k : new int[]{CarSound.SEAT, CarSound.DTS, CarSound.TONE_BASS, CarSound.TONE_MID, CarSound.TONE_TREBLE}) assertFalse(CarSound.allowedOwn(k, v));
+    /**
+     * As in the driver's car (2026-12-23): DTS off, own tone 7/5/6. On, off and changes send only what differs, so the
+     * levelling is never started over ("changing anything makes volume slowly raise").
+     */
+    @Test public void onlyWhatChangedIsSent() throws Exception {
+        for (int v = -10; v <= 10; v++) for (int k : new int[]{CarSound.SEAT, CarSound.TONE_BASS, CarSound.TONE_MID, CarSound.TONE_TREBLE}) assertFalse(CarSound.allowedOwn(k, v));
+        assertFalse(CarSound.allowedOwn(CarSound.DTS, 2));
+        AptivCarAudio.dts = false; AptivCarAudio.TONE[0] = 7; AptivCarAudio.TONE[1] = 5; AptivCarAudio.TONE[2] = 6;
         ActivityController<MainActivity> ac = open(false);
-        MainActivity a = ac.get(); Car car = carOf(a);
+        Car car = carOf(ac.get());
         waitReady(car);
-        for (int k : new int[]{CarSound.SEAT, CarSound.DTS, CarSound.TONE_BASS}) {
-            car.controls.soundOwn("Sound test", k, 1);
-            assertTrue(car.controls.last, car.controls.last.contains("not allowed"));
-            assertNotNull("the bridge refuses it too", car.aptiv.sendSound(k, 1));
+        float[] v = CarSound.preset(CarSound.stock(0), 2);
+        v[CarSound.BOOST_F_AMT] = 0.5f;   // a DTS effect: not while DTS is off
+        for (int round = 0; round < 2; round++) {
+            AptivCarAudio.SENT.clear();
+            CarSound.save(car.prefs, v, 2);
+            car.controls.sound();
+            done(car, "sent to the amplifier");
+            assertEquals("[AUDIO_EQ_PARAMS[0.0, 65.0, 1.0, 5.0], AUDIO_EQ_PARAMS[1.0, 350.0, 1.0, -2.0], AUDIO_EQ_PARAMS[2.0, 7000.0, 0.8, 2.0]]", AptivCarAudio.SENT.toString());
+            AptivCarAudio.SENT.clear();
+            car.controls.sound();
+            done(car, "sent to the amplifier");
+            assertEquals("nothing changed", "[]", AptivCarAudio.SENT.toString());
+            car.prefs.edit().putBoolean(CarSound.K_ON, false).commit();
+            car.controls.soundStock();
+            done(car, "own sound is back");
+            assertEquals("[AUDIO_EQ_PARAMS[0.0, 80.0, 0.7, 0.0], AUDIO_EQ_PARAMS[1.0, 800.0, 0.7, 0.0], AUDIO_EQ_PARAMS[2.0, 8000.0, 0.7, 0.0], tone 0=7, tone 1=5, tone 2=6]", AptivCarAudio.SENT.toString());
         }
-        // off with DTS off: there the car's own bass, mid and treble count, so they come back
-        AptivCarAudio.dts = false;
-        car.controls.soundStock();
-        done(car, "own sound is back");
-        String s = AptivCarAudio.SENT.toString();
-        assertTrue(s, s.contains("AUDIO_EQ_PARAMS[0.0, 80.0, 0.7, 5.0]") && s.contains("AUDIO_EQ_PARAMS[1.0, 800.0, 0.7, 3.0]") && s.contains("AUDIO_EQ_PARAMS[2.0, 8000.0, 0.7, 6.0]"));
-        noLoad();
+        // a level the driver did change goes out alone, and off undoes it
+        float[] w = v.clone(); w[CarSound.LEVELER] = 0;
+        CarSound.save(car.prefs, v, 2); car.controls.sound(); done(car, "sent to the amplifier");
+        AptivCarAudio.SENT.clear();
+        CarSound.save(car.prefs, w, 2); car.controls.sound(); done(car, "sent to the amplifier");
+        assertEquals("[ENABLE_AUTO_LEVELER[0.0]]", AptivCarAudio.SENT.toString());
+        car.prefs.edit().putBoolean(CarSound.K_ON, false).commit();
+        car.controls.soundStock(); done(car, "own sound is back");
+        assertTrue(AptivCarAudio.SENT.toString(), AptivCarAudio.SENT.contains("ENABLE_AUTO_LEVELER[1.0]"));
+        // the DTS switch with the tuning off: the car's one call and nothing else
+        AptivCarAudio.SENT.clear();
+        car.controls.soundOwn("Sound DTS on", CarSound.DTS, 1);
+        done(car, "car confirmed");
+        assertEquals("[dts true]", AptivCarAudio.SENT.toString());
+        // on with DTS on: now the effect goes along
+        CarSound.save(car.prefs, v, 2); car.controls.sound(); done(car, "sent to the amplifier");
+        assertTrue(AptivCarAudio.SENT.toString(), AptivCarAudio.SENT.contains("DTS_TRUE_BASS_GAIN[0.0, 0.5]"));
+        levelsLeftAlone();
         ac.pause().stop().destroy();
     }
+    private static void levelsLeftAlone() { for (String x : AptivCarAudio.SENT) assertFalse(x, x.contains("ALE") || x.contains("LEVELER") || x.contains("INPUT_GAIN")); }
     private static void noLoad() { for (String x : AptivCarAudio.SENT) assertFalse(x, x.startsWith("seat") || x.startsWith("dts ") || x.startsWith("tone")); }
 
     /** A kept tune goes out by itself at the start, twice, and not when Controls refuse nothing else. */
