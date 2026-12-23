@@ -11,10 +11,10 @@ running natively on the car's own 1920 × 720 screen.
 
 [![Buy me a coffee](https://img.shields.io/badge/%E2%98%95%20Buy%20me%20a%20coffee-support%20development-ffdd00?logo=buymeacoffee&logoColor=black)](https://buymeacoffee.com/Myburgh.codes)
 
-![Version](https://img.shields.io/badge/version-1.18-b3122e)
+![Version](https://img.shields.io/badge/version-1.19-b3122e)
 ![Android](https://img.shields.io/badge/Android-9%20(API%2028)-3ddc84)
 ![Head unit](https://img.shields.io/badge/head%20unit-Aptiv%20gwmv3-555)
-![Tests](https://img.shields.io/badge/off--car%20tests-141-2e7d32)
+![Tests](https://img.shields.io/badge/off--car%20tests-147-2e7d32)
 ![Drive](https://img.shields.io/badge/layout-right--hand%20drive-444)
 
 <img src="haval-h6dash/docs/screenshots/home.png" alt="H6 Dash Home page" width="100%">
@@ -165,10 +165,21 @@ still in P; it learns which of the car's two commands opens it, starting from cl
 **Auto climate:** arrive cool, recirculation in tunnels and on dusty roads, and the sunshade; see
 [Automations](#automations).
 
-**Sound:** a 5-band **equaliser** (Flat, Bass, Vocal, Bright, Road presets, or set your own) and
-**loudness** (Low, Medium, High), which lifts quiet songs, podcasts and calls above road noise. Both
-work on everything played through the head unit: CarPlay, Bluetooth and USB. Off means the sound is
-exactly as before.
+**Sound** tunes the car's own amplifier, so it works on every source, the radio included:
+
+- **Equaliser:** bass, mid and treble, each with its own frequency, width and gain; drag the points on
+  the curve or use − / +. Six presets (Flat, Warm, Punch, Voices, Motorway, Night) and three tunes of
+  your own.
+- **Surround:** DTS on or off and its listening modes, stage and voice lift, bass boost, and the
+  volume levelling and peak limit.
+- **Speakers:** the factory's seat settings, plus a **Driver** setting for right-hand drive (the
+  factory's Front was tuned for left-hand drive), a delay for each speaker, balance, fade and louder
+  with speed.
+- **App effects:** Android's own 5-band equaliser and loudness, for CarPlay, Bluetooth and USB.
+
+The head unit forgets amplifier tuning when it restarts, so H6 Dash puts yours back at every start. Every
+value stays inside the limits of the factory's own sound screen, and switching the tuning off sends the
+factory values back.
 
 ### Trips
 
@@ -490,7 +501,7 @@ apksigner sign --key platform.pk8 --cert platform.x509.pem --out H6Dash.apk alig
 Plain Android, no AndroidX. `android.car` and Aptiv's `aptiv.support.car` are reached by reflection,
 so it builds without either SDK.
 
-**141 off-car tests** in `haval-h6dash/tools/render-test` run the real page code on the desktop and
+**147 off-car tests** in `haval-h6dash/tools/render-test` run the real page code on the desktop and
 render every page to PNG (the screenshots here come from them). They cover each page with demo data,
 no car, a simulated live car and garbage values; the trip, fuel, logbook, automation and puncture
 logic; and the write guard.

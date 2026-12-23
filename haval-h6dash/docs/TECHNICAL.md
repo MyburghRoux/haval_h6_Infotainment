@@ -129,3 +129,20 @@ the Android names on All data and reads climate from the Aptiv API first, so thi
 your other tools: 358614274 in haval-monitor's climate row is the current temperature, not the
 set one.
 
+
+## The amplifier's sound (2026-12-23)
+
+All from our own recon of the head unit, in `CarSound.java`:
+
+- **Calls:** `aptiv.support.car.AptivCarAudio`. DTS, bass boost, levels and the equaliser go through
+  `setTuningCommand(TuningCommands, count, 8 floats)`; delays through `setSpeakerDelay`; balance, fade,
+  speed volume, seat and DTS on/off have their own calls, which the car also remembers.
+- **Limits:** GWM's Engineer Mode sound screen (labels as `name#min#max#scale`). The sound driver
+  (`vendor.aptiv.audiocontrol@1.0-service`) passes tuning commands on unchecked, so `CarSound.allowed`
+  checks each one. Equaliser gain is held to ±10 dB, as the car's own tone control.
+- **Stock values:** `vendor/aptiv/audio/B01G_*_Speaker_Calibration.xml` (all four B01 files are the same).
+  It lists whole car, front, rear and off. The listening mode isn't in it.
+- **Read-back:** delays (from the driver) and the car's own settings. The library's getters for tuning
+  commands only repeat what the same app sent, so the page says "sent", not "confirmed".
+- **Reloads:** changing the seat or DTS makes the driver load the factory table, so the tune is sent again
+  after it, and at each start.

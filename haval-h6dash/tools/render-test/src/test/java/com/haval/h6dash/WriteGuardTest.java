@@ -22,7 +22,10 @@ public class WriteGuardTest {
     /** The vendor setters, allowed in AptivBridge only. */
     static final java.util.Set<String> SETTERS = new java.util.HashSet<String>(java.util.Arrays.asList(
         "setHvacFunctionAction", "setHvacFunctionValue", "setVehicleFunctionValue",
-        "setGroupVolume"));   // media volume, driver's yes 2026-12-17 (sent only through Controls.volume)
+        "setGroupVolume",   // media volume, driver's yes 2026-12-17 (sent only through Controls.volume)
+        // the amplifier's sound, driver's ask 2026-12-23 (only through Controls, checked by CarSound's allow-list)
+        "setTuningCommand", "setSpeakerDelay", "setAudioBalance", "setAudioFade", "setSpeedCompensationLevel",
+        "setAudioBestPosition", "setAudioEQ", "enableDTSForInternalAMP"));
 
     static File src() {
         File dir = new File(System.getProperty("src.dir", "src/main-java/com/haval/h6dash"));
@@ -101,6 +104,8 @@ public class WriteGuardTest {
         "getVehicleFunctionValueArray",
         "createInsecureRfcommSocket",   // Bluetooth: the dongle's channel-1 socket
         "createThemeManager", "isConnected", "getLocalThemeList", "getCurrentTheme",
+        "getSpeakerDelay", "getAudioBalance", "getAudioFade", "getSpeedCompensationLevel", "getAudioBestPosition",
+        "isDTSForInternalAMPEnabled", "getAudioEQIndex",               // the car's sound settings
         "getGroupVolume", "getGroupMaxVolume",                         // media volume reads
         "getIPodManager", "getId3Info", "getTitle", "getArtist", "getAlbum", "getPlaybackStatus",
         "getPlaybackDuration", "getPlaybackElapsedTime", "getArtwork"));   // CarPlay now playing   // theme service reads   // Bluetooth: the dongle's channel-1 socket
@@ -142,7 +147,7 @@ public class WriteGuardTest {
     }
 
     /** Only Controls calls the bridge's send methods, so every write passes its allow-list. */
-    static final Pattern SEND = Pattern.compile("\\.(send(HvacAction|HvacValue|Setting|Navigating|Arrow|Tilt)|setMediaVolume)\\(");
+    static final Pattern SEND = Pattern.compile("\\.(send(HvacAction|HvacValue|Setting|Navigating|Arrow|Tilt|Tuning|Delay|Sound)|setMediaVolume)\\(");
 
     @Test public void onlyControlsSends() throws Exception {
         StringBuilder bad = new StringBuilder();

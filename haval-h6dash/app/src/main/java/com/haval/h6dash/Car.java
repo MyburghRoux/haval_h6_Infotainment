@@ -956,6 +956,7 @@ final class Car {
         if (slow) { try { Auto.tick(this); } catch (Throwable t) { L.w("auto: " + t); } }
         // Comfort › Auto climate (2026-12-18): arrive cool, recirculate in tunnels / on dust, sunshade
         if (slow && Auto.owns(this)) { try { ClimateAuto.tick(this); } catch (Throwable t) { L.w("climate auto: " + t); } }
+        if (slow && Auto.owns(this)) { try { CarSound.tick(this); } catch (Throwable t) { L.w("car sound: " + t); } }
         long nowT = System.currentTimeMillis();
         gStep(nowT, speedKmh);
         tiltAlarmStep();

@@ -285,6 +285,93 @@ final class Controls {
         });
     }
 
+    // ------------------------------------------------------------------ the amplifier's sound (driver, 2026-12-23)
+    private final java.util.concurrent.atomic.AtomicInteger soundGroups = new java.util.concurrent.atomic.AtomicInteger();
+    private static final long SOUND_GAP_MS = 15;
+
+    /** Send these groups of the kept tune (CarSound.EQ ...). Several quick changes go out as one, with the latest values. */
+    void sound(int groups) { sound(groups, false); }
+    /** The tune again after a start or a new sound source: the tuning switch on the Sound page is the driver's yes. */
+    void autoSound() { sound(CarSound.ALL, true); }
+
+    private void sound(int groups, final boolean auto) {
+        if (!auto && !enabled()) { report("Controls are off", -1); return; }
+        if (car.demo) { report("Sound: demo mode, nothing sent", -1); return; }
+        int was;
+        do was = soundGroups.get(); while (!soundGroups.compareAndSet(was, was | groups));
+        if (was != 0) return;   // one is already waiting to go: it takes these along
+        ex.execute(new Runnable() { public void run() {
+            int g = soundGroups.getAndSet(0);
+            if (g == 0 || !CarSound.on(car.prefs)) return;
+            String e = sendTune(car.aptiv, CarSound.tune(car.prefs), g);
+            soundDone(e == null ? (auto ? "Sound: your tuning is back on" : "Sound: sent to the amplifier") : "Sound: not sent (" + e + ")", e == null);
+        }});
+    }
+    private void soundDone(String s, boolean ok) { if (ok) sent++; report(s, ok ? 1 : -1); }
+
+    /** Every command is checked against the allow-list on its own; the delays are read back. Null when all went out. */
+    private static String sendTune(AptivBridge a, float[] v, int groups) {
+        for (CarSound.Cmd k : CarSound.commands(v, groups)) {
+            if (!CarSound.allowed(k.name, k.f)) { L.w("control: refused (not on the list): " + k); return "not allowed: " + k.name; }
+            String e = a.sendTuning(k.name, k.f);
+            if (e != null) return e;
+            sleep(SOUND_GAP_MS);
+        }
+        if ((groups & CarSound.DELAY) == 0) return null;
+        for (int i = 0; i < 6; i++) {
+            float ms = v[CarSound.D_FL + i];
+            if (!CarSound.allowedDelay(i, ms)) return "not allowed: delay " + ms;
+            String e = a.sendDelay(i, ms);
+            if (e != null) return e;
+            sleep(SOUND_GAP_MS);
+        }
+        for (int i = 0; i < 6; i++) {
+            Float r = a.delay(i);
+            if (r != null && Math.abs(r - v[CarSound.D_FL + i]) > 0.05) return "the car didn't take the speaker delays";
+        }
+        return null;
+    }
+
+    /**
+     * One of the car's own sound settings (balance, fade, speed volume, seat, DTS). The car keeps it, and shows it in
+     * its own sound screen. Seat and DTS make the sound driver load the factory table, so the tune follows again.
+     */
+    void soundOwn(final String name, final int which, final int v) {
+        if (!CarSound.allowedOwn(which, v)) { refuse(name); return; }
+        send(name, new Op() {
+            public String go(AptivBridge a) {
+                String e = a.sendSound(which, v);
+                if (e != null || (which != CarSound.SEAT && which != CarSound.DTS) || !CarSound.on(car.prefs)) return e;
+                sleep(300);
+                return sendTune(a, CarSound.tune(car.prefs), CarSound.ALL);
+            }
+            public boolean took(AptivBridge a) { Integer r = a.sound(which); CarSound.own[which] = r; return r != null && r == v; }
+        });
+    }
+
+    /**
+     * Back to the car's own sound: the seat sent again as it is (that loads the factory table), then every value H6
+     * Dash can change as the factory file has it, the equaliser flat, and the car's own bass, mid and treble. The
+     * listening mode isn't in that file: a head unit restart brings the car's own back.
+     */
+    void soundStock() {
+        if (!enabled()) { report("Controls are off", -1); return; }
+        if (car.demo) { report("Sound: demo mode, nothing sent", -1); return; }
+        ex.execute(new Runnable() { public void run() {
+            AptivBridge a = car.aptiv;
+            Integer s = a.sound(CarSound.SEAT);
+            int seat = s != null && CarSound.allowedOwn(CarSound.SEAT, s) ? s : CarSound.SEAT_ALL;
+            String e = a.sendSound(CarSound.SEAT, seat);
+            sleep(300);
+            if (e == null) e = sendTune(a, CarSound.stock(seat), CarSound.ALL);
+            for (int t = CarSound.TONE_BASS; e == null && t <= CarSound.TONE_TREBLE; t++) {
+                Integer own = a.sound(t);
+                if (own != null && CarSound.allowedOwn(t, own)) e = a.sendSound(t, own);
+            }
+            soundDone(e == null ? "Sound: the car's own sound is back" : "Sound: not sent (" + e + ")", e == null);
+        }});
+    }
+
     /**
      * The car's volume popup (systemui GwmStatusBarWindow.onGroupVolumeChange) stays away while
      * Settings.System def_audio_focused_hmi is 1, which the car's own audio settings screen sets while

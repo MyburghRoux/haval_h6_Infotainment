@@ -150,6 +150,82 @@ final class AptivBridge {
         try { mSetVol.invoke(audio, vgMedia, v); return null; } catch (Throwable t) { return CarBridge.why(t); }
     }
 
+    // ---- the amplifier's sound (2026-12-23, CarSound): the same class's tuning commands, speaker delays and the
+    // car's own sound settings. The library's "get" for a tuning command only repeats what this app sent, so those
+    // aren't read; the delays come back from the sound driver and the car's settings from the car service.
+    boolean soundReady() { return audioReady(); }
+
+    /** The nth constant of one of the library's lists, or null. */
+    private Object nth(String list, int i) throws ClassNotFoundException {
+        Object[] all = Class.forName("aptiv.support.car.AptivCarAudio$" + list).getEnumConstants();
+        return all != null && i >= 0 && i < all.length ? all[i] : null;
+    }
+
+    /** Null when sent, else why not. Only through Controls, which checks CarSound.allowed first. */
+    @SuppressWarnings({"unchecked", "rawtypes"})
+    String sendTuning(String name, float[] f) {
+        if (!audioReady()) return "the car's sound service isn't available";
+        try {
+            Class cmds = Class.forName("aptiv.support.car.AptivCarAudio$TuningCommands");
+            float[] v = java.util.Arrays.copyOf(f, 8);
+            Class<?> F = float.class;
+            audio.getClass().getMethod("setTuningCommand", cmds, int.class, F, F, F, F, F, F, F, F)
+                    .invoke(audio, Enum.valueOf(cmds, "TUNING_CMD_" + name), f.length, v[0], v[1], v[2], v[3], v[4], v[5], v[6], v[7]);
+            return null;
+        } catch (Throwable t) { return CarBridge.why(t); }
+    }
+    /** Speaker 0 front left, 1 front right, 2 rear left, 3 rear right, 4 centre, 5 subwoofer. Null when sent. */
+    String sendDelay(int speaker, float ms) {
+        if (!audioReady()) return "the car's sound service isn't available";
+        try {
+            Object sp = nth("SpeakerPosition", speaker);
+            audio.getClass().getMethod("setSpeakerDelay", sp.getClass(), float.class).invoke(audio, sp, ms);
+            return null;
+        } catch (Throwable t) { return CarBridge.why(t); }
+    }
+    /** What the sound driver holds for a speaker, or null. */
+    Float delay(int speaker) {
+        if (!audioReady()) return null;
+        try {
+            Object sp = nth("SpeakerPosition", speaker);
+            return (Float) audio.getClass().getMethod("getSpeakerDelay", sp.getClass()).invoke(audio, sp);
+        } catch (Throwable t) { return null; }
+    }
+    /** One of the car's own sound settings (CarSound.BALANCE ...), or null. */
+    Integer sound(int which) {
+        if (!audioReady()) return null;
+        try {
+            Class<?> k = audio.getClass();
+            switch (which) {
+                case CarSound.BALANCE: return (Integer) k.getMethod("getAudioBalance").invoke(audio);
+                case CarSound.FADE: return (Integer) k.getMethod("getAudioFade").invoke(audio);
+                case CarSound.SPEED_VOL: return ((Enum<?>) k.getMethod("getSpeedCompensationLevel").invoke(audio)).ordinal();
+                case CarSound.SEAT: return ((Enum<?>) k.getMethod("getAudioBestPosition").invoke(audio)).ordinal();
+                case CarSound.DTS: return (Boolean) k.getMethod("isDTSForInternalAMPEnabled").invoke(audio) ? 1 : 0;
+                default: {
+                    Object t = nth("AudioEQType", which - CarSound.TONE_BASS);
+                    return (Integer) k.getMethod("getAudioEQIndex", t.getClass()).invoke(audio, t);
+                }
+            }
+        } catch (Throwable t) { return null; }
+    }
+    /** Null when sent, else why not. Only through Controls, which checks CarSound.allowedOwn first. */
+    String sendSound(int which, int v) {
+        if (!audioReady()) return "the car's sound service isn't available";
+        try {
+            Class<?> k = audio.getClass();
+            switch (which) {
+                case CarSound.BALANCE: k.getMethod("setAudioBalance", int.class).invoke(audio, v); break;
+                case CarSound.FADE: k.getMethod("setAudioFade", int.class).invoke(audio, v); break;
+                case CarSound.SPEED_VOL: { Object e = nth("SpeedCompensation", v); k.getMethod("setSpeedCompensationLevel", e.getClass()).invoke(audio, e); break; }
+                case CarSound.SEAT: { Object e = nth("BestPosition", v); k.getMethod("setAudioBestPosition", e.getClass()).invoke(audio, e); break; }
+                case CarSound.DTS: k.getMethod("enableDTSForInternalAMP", boolean.class).invoke(audio, v == 1); break;
+                default: { Object t = nth("AudioEQType", which - CarSound.TONE_BASS); k.getMethod("setAudioEQ", t.getClass(), int.class).invoke(audio, t, v); }
+            }
+            return null;
+        } catch (Throwable t) { return CarBridge.why(t); }
+    }
+
     final Backoff backoff = new Backoff();
     static final long SLOW_MS = 800;
 

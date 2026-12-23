@@ -32,7 +32,7 @@ Launch options: `--ez demo true|false` (demo data), `--ei tab N` (open on a page
 cd tools/render-test && mvn -o test -Dout.dir=/path/to/shots
 ```
 
-141 tests, about 15 minutes; run one suite at a time (they share `target/`). `RenderTest` renders
+147 tests, about 15 minutes; run one suite at a time (they share `target/`). `RenderTest` renders
 every page as `demo-N`, `nocar-N`, `night-N`, `live-*` and `stress-*` PNGs; the screenshots in
 `docs/screenshots/` come from `demo-N` and `night-N`. `WriteGuardTest` fails the build if anything
 outside `Controls.java` writes to the car, a system setting or a shell.
@@ -58,7 +58,7 @@ outside `Controls.java` writes to the car, a system setting or a shell.
 | Writes | `Controls` (the only allow-list), `PopupGuard` |
 | Screen | `MainActivity`, `DashView` (header, rail, sections), `Draw`, `Pal`, `H6Dialog`, `*Page` |
 | Background | `AutoService`, `Auto`, `ClimateAuto`, `ParkState`, `Logbook`, `TyreWatch`, `RoadWatch`, `TrailLog`, `TrackRecorder` |
-| Extras | `Obd` / `Elm` (dongle, read-only), `SoundFx`, `PhoneShare`, `Updater`, `L` (logging gate), `DriveLog`, `SignalRecorder` |
+| Extras | `Obd` / `Elm` (dongle, read-only), `CarSound` (the amplifier's tuning, sent through `Controls`), `SoundFx` (Android's effects), `PhoneShare`, `Updater`, `L` (logging gate), `DriveLog`, `SignalRecorder` |
 
 More: [docs/TECHNICAL.md](docs/TECHNICAL.md) (where every value comes from), `RESEARCH.md`
 (related projects), `concepts/` (the design concepts).
