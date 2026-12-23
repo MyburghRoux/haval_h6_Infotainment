@@ -150,7 +150,7 @@ final class SettingsPage extends Page {
 
     // ------------------------------------------------------------------ cards
     private void theme(Canvas c, Draw d, float x, float y, float w, float h) {
-        d.card(c, x, y, w, h, "CLUSTER THEME", null, 0);
+        d.card(c, x, y, w, h, "THEME · HEAD UNIT AND CLUSTER", null, 0);
         for (RectF r : themeR) r.setEmpty();
         int n = themes.size(), chosen = Controls.clusterTheme(car.prefs);
         float bw = (w - 48 - 8 * (THEMES.length - 1)) / THEMES.length;
@@ -160,7 +160,7 @@ final class SettingsPage extends Page {
         String nt = note(k, "Theme");
         String msg = nt != null ? nt : n == 0 ? (car.demo ? "Themes need the car." : car.themes.status())
                 : !k.enabled() ? "Controls are switched off on Data > Test bench."
-                : "Planet and Orange also change the centre screen, after a restart. Sand, Dials and Blue only change the cluster.";
+                : "For the cluster and the centre screen. Some screens only follow after the head unit restarts.";
         d.wrap(c, x + 24, y + (n == 0 ? 76 : 140), w - 48, msg, 15, nt != null ? Pal.AMB2 : Pal.SILVER, Draw.MED, 20);
     }
 

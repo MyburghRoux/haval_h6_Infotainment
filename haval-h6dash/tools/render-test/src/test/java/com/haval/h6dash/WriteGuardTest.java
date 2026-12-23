@@ -58,7 +58,7 @@ public class WriteGuardTest {
         File[] files = src().listFiles();
         assertTrue("source not found at " + src().getAbsolutePath(), files != null && files.length > 5);
         StringBuilder hits = new StringBuilder();
-        int inBridge = 0, inCamera = 0, inTheme = 0, inExpert = 0, inPopup = 0, inProjection = 0, inVolPopup = 0, inCluster = 0;
+        int inBridge = 0, inCamera = 0, inTheme = 0, inExpert = 0, inPopup = 0, inProjection = 0, inVolPopup = 0, inCluster = 0, inPack = 0;
         for (File f : files) {
             if (!f.getName().endsWith(".java")) continue;
             String[] lines = new String(Files.readAllBytes(f.toPath()), "UTF-8").split("\n");
@@ -79,6 +79,8 @@ public class WriteGuardTest {
                 if (f.getName().equals("Controls.java") && lines[i].contains("Settings.System.putInt(") && lines[i].contains("AUDIO_HMI")) { inVolPopup++; continue; }
                 // ... and while H6 Dash is in front (driver, 2026-12-19: the steering wheel buttons still showed it): set and put back in PopupGuard
                 if (f.getName().equals("PopupGuard.java") && lines[i].contains("Settings.System.putInt(cr, Controls.AUDIO_HMI,")) { inVolPopup++; continue; }
+                // The centre screen's theme pack: one key, one of three packs (driver's yes 2026-12-23)
+                if (f.getName().equals("Controls.java") && lines[i].contains("Settings.System.putString(cr, THEME_PACK, pack)")) { inPack++; continue; }
                 // Send logs (driver, 2026-12-19): reads the system log for the zip, nothing else
                 if (f.getName().equals("PhoneShare.java") && lines[i].contains("new ProcessBuilder(\"logcat\", \"-d\",")) continue;
                 if (f.getName().equals("ThemeBridge.java") && lines[i].contains("\"setTheme\"") && !OTHER_WRITE.matcher(lines[i]).find()) { inTheme++; continue; }
@@ -90,6 +92,7 @@ public class WriteGuardTest {
         assertTrue("the camera commands weren't found, so the scan is broken", inCamera >= 3);
         assertTrue("the cluster messages weren't found, so the scan is broken", inCluster >= 5);
         assertTrue("the theme switch wasn't found, so the scan is broken", inTheme == 1);
+        assertTrue("one theme pack write, in Controls", inPack == 1);
         assertTrue("one Expert preset write, in Controls", inExpert == 1);
         assertTrue("the popup guard sets, holds and restores one key", inPopup == 3);
         assertTrue("the volume popup key is set, held and restored, in Controls and PopupGuard", inVolPopup == 5);

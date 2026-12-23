@@ -66,8 +66,16 @@ public class ClusterTest {
             waitFor(() -> c.themes.current() == 2);
             String own = "54 theme 2,2,com.gwmv3.theme0201", dials = "54 theme 4,4,com.gwmv3.theme0401";
             java.util.List<String> sent = AptivMultiDisplayManager.SENT;
+            android.content.ContentResolver cr = RuntimeEnvironment.getApplication().getContentResolver();
+            android.provider.Settings.System.putString(cr, Controls.THEME_PACK, "com.gwmv3.theme0201");
+            android.content.pm.PackageInfo pi = new android.content.pm.PackageInfo(); pi.packageName = "com.gwmv3.theme0401";
+            org.robolectric.Shadows.shadowOf(RuntimeEnvironment.getApplication().getPackageManager()).installPackage(pi);
             sent.clear(); c.controls.clusterTheme(4);
-            waitFor(() -> c.controls.last.contains("on the cluster"));
+            waitFor(() -> c.controls.last.contains("on the cluster and the centre screen"));
+            assertEquals("com.gwmv3.theme0401", android.provider.Settings.System.getString(cr, Controls.THEME_PACK));
+            // the car's service put its own pack back: ours again, without asking the cluster
+            android.provider.Settings.System.putString(cr, Controls.THEME_PACK, "com.gwmv3.theme0201"); pump(3500);
+            assertEquals("com.gwmv3.theme0401", android.provider.Settings.System.getString(cr, Controls.THEME_PACK));
             assertEquals(4, Controls.clusterTheme(c.prefs));
             pump(4000);
             assertEquals("once is enough", "[" + dials + "]", sent.toString());

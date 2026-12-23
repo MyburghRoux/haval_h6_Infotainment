@@ -471,7 +471,7 @@ final class Controls {
     // ---------------------------------------------------------------- GWM's other cluster designs (driver's yes, 2026-12-23)
     /**
      * The designs this model's theme service leaves out; the driver's cluster has all three ("they all work",
-     * 2026-12-23, each answered 0). Asked for directly, standing still only. The car's own theme setting isn't touched,
+     * 2026-12-23, each answered 0). Asked for directly, standing still only. The car's own theme number isn't touched,
      * so its service sends that one at a start and the choice is put back after it (holdClusterTheme). A cluster that
      * says no, or nothing, gets the car's own theme again and the choice isn't kept.
      */
@@ -486,6 +486,31 @@ final class Controls {
     static boolean moreTheme(int id) { for (int t : MORE_THEMES) if (t == id) return true; return false; }
     /** The cluster design chosen beyond the car's own two, or 0. */
     static int clusterTheme(android.content.SharedPreferences p) { int v = p.getInt(K_CLUSTER, 0); return moreTheme(v) ? v : 0; }
+
+    /**
+     * The centre screen's theme pack, by package name: GWM's apps all follow this one setting (driver's yes,
+     * 2026-12-23). The packs for the three designs are on the head unit already. The car's own theme number next to it
+     * stays, so its Planet and Orange still know the way back: its service writes this setting again when one of those
+     * is chosen. Only one of the three packs, and only when it's installed.
+     */
+    static final String THEME_PACK = "def_aptiv_config_current_theme_package_name";
+    private String centreTheme(int id) {
+        if (!moreTheme(id)) return "not allowed";
+        String pack = ClusterBridge.THEME_PKG[ClusterBridge.themeAt(id)];
+        try {
+            car.context().getPackageManager().getPackageInfo(pack, 0);
+            android.content.ContentResolver cr = car.context().getContentResolver();
+            if (pack.equals(android.provider.Settings.System.getString(cr, THEME_PACK))) return null;
+            boolean ok = android.provider.Settings.System.putString(cr, THEME_PACK, pack);
+            L.i("control: centre screen theme " + pack + (ok ? "" : " not set"));
+            return ok ? null : "the head unit didn't take it";
+        } catch (android.content.pm.PackageManager.NameNotFoundException e) { return "its pack isn't on this head unit"; }
+        catch (Throwable t) { return CarBridge.why(t); }
+    }
+    private boolean centreIs(int id) {
+        try { return ClusterBridge.THEME_PKG[ClusterBridge.themeAt(id)].equals(android.provider.Settings.System.getString(car.context().getContentResolver(), THEME_PACK)); }
+        catch (Throwable t) { return true; }   // unreadable: leave it alone
+    }
 
     void clusterTheme(final int id) {
         final String what = "Theme " + clusterName(id);
@@ -504,7 +529,8 @@ final class Controls {
                 if (e == null) {
                     car.prefs.edit().putInt(K_CLUSTER, id).apply();
                     holdNo = 0;
-                    report(what + ": on the cluster", 1);
+                    String c = centreTheme(id);
+                    report(what + (c == null ? ": on the cluster and the centre screen" : ": on the cluster; centre screen: " + c), 1);
                     return;
                 }
                 car.prefs.edit().remove(K_CLUSTER).apply();
@@ -533,13 +559,17 @@ final class Controls {
     void holdClusterTheme() {
         final int id = clusterTheme(car.prefs);
         if (id == 0 || car.demo || clusterBusy || !parked()) return;
-        if (car.clusterThemeShown() == id) { holdNo = 0; return; }
+        final boolean shown = car.clusterThemeShown() == id, centre = centreIs(id);
+        if (shown && centre) { holdNo = 0; return; }
         long now = android.os.SystemClock.elapsedRealtime();
         if (holdNo >= HOLD_TRIES || (holdAt != 0 && now - holdAt < holdMs)) return;
         holdAt = now; holdNo++;
         clusterBusy = true;
         new Thread(new Runnable() { public void run() {
-            try { String e = askCluster(id); L.i("cluster theme " + id + " put back" + (e == null ? "" : ": " + e)); }
+            try {
+                String e = shown ? null : askCluster(id), c = centre ? null : centreTheme(id);
+                L.i("theme " + id + " put back" + (e == null ? "" : ", cluster: " + e) + (c == null ? "" : ", centre screen: " + c));
+            }
             finally { clusterBusy = false; }
         }}, "h6dash-cluster-theme").start();
     }

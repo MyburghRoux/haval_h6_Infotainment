@@ -11,7 +11,7 @@ running natively on the car's own 1920 × 720 screen.
 
 [![Buy me a coffee](https://img.shields.io/badge/%E2%98%95%20Buy%20me%20a%20coffee-support%20development-ffdd00?logo=buymeacoffee&logoColor=black)](https://buymeacoffee.com/Myburgh.codes)
 
-![Version](https://img.shields.io/badge/version-1.26-b3122e)
+![Version](https://img.shields.io/badge/version-1.27-b3122e)
 ![Android](https://img.shields.io/badge/Android-9%20(API%2028)-3ddc84)
 ![Head unit](https://img.shields.io/badge/head%20unit-Aptiv%20gwmv3-555)
 ![Tests](https://img.shields.io/badge/off--car%20tests-152-2e7d32)
@@ -207,7 +207,7 @@ export**. Drives are recorded even when H6 Dash's screen is closed.
 |---|---|
 | <img src="haval-h6dash/docs/screenshots/settings.png" alt="Settings"> | <img src="haval-h6dash/docs/screenshots/health.png" alt="Health"> |
 
-**Settings:** the **cluster theme**, all five of GWM's designs (the car's own menu offers two), put back after
+**Settings:** the head unit and cluster **theme**, all five of GWM's designs (the car's own menu offers two), put back after
 each restart; Android Auto and wireless CarPlay; the automation
 switches; drive mode, steering, auto stop-start, stability control and Expert mode; **Reset all
 trips** (which also clears the logbook, after keeping a backup); **Send logs**; **Updates**; and
