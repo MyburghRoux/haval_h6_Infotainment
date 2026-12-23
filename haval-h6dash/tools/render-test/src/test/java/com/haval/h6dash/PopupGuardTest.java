@@ -38,4 +38,19 @@ public class PopupGuardTest {
         after.release();
         assertEquals(0, Settings.System.getInt(cr, PopupGuard.KEY, -1));
     }
+
+    /** The car's own sound screen switches the volume popup back on just after H6 Dash came to the front (2026-12-23). */
+    @Test public void holdsAgainstTheCarsSoundScreen() {
+        Context ctx = RuntimeEnvironment.getApplication();
+        ContentResolver cr = ctx.getContentResolver();
+        Settings.System.putInt(cr, Controls.AUDIO_HMI, 1);   // that screen is open
+        PopupGuard g = new PopupGuard(ctx, ctx.getSharedPreferences("popup-test2", Context.MODE_PRIVATE));
+        g.engage();
+        Settings.System.putInt(cr, Controls.AUDIO_HMI, 0);
+        org.robolectric.shadows.ShadowLooper.idleMainLooper(1, java.util.concurrent.TimeUnit.SECONDS);
+        assertEquals("held", 1, Settings.System.getInt(cr, Controls.AUDIO_HMI, -1));
+        g.release();
+        org.robolectric.shadows.ShadowLooper.idleMainLooper(1, java.util.concurrent.TimeUnit.SECONDS);
+        assertEquals("the car's own again", 0, Settings.System.getInt(cr, Controls.AUDIO_HMI, -1));
+    }
 }

@@ -19,7 +19,9 @@ import android.util.Log;
  *
  * The car's volume popup the same way (driver, 2026-12-19: it still popped up with the steering wheel
  * buttons): Settings.System "def_audio_focused_hmi" = 1 while H6 Dash is in front, as the car's own audio
- * settings screen does while it is open; the header's VOL shows the level instead.
+ * settings screen does while it is open; the header's VOL shows the level instead. That screen puts it back to 0 when
+ * it closes, which can be just after H6 Dash came to the front (driver, 2026-12-23: the popup was back), so both
+ * values are watched and set again while H6 Dash is in front.
  */
 final class PopupGuard {
     static final String KEY = "home_widget_hvac_create";
@@ -31,6 +33,29 @@ final class PopupGuard {
 
     PopupGuard(Context ctx, SharedPreferences prefs) { this.cr = ctx.getContentResolver(); this.prefs = prefs; }
 
+    private final android.os.Handler h = new android.os.Handler(android.os.Looper.getMainLooper());
+    private final Runnable again = new Runnable() { public void run() { hold(); } };
+    private android.database.ContentObserver watch;
+    private void hold() {
+        if (watch == null) return;
+        try {
+            if (Settings.System.getInt(cr, KEY, 0) != WIDGET_SHOWING) Settings.System.putInt(cr, KEY, WIDGET_SHOWING);
+            if (Settings.System.getInt(cr, Controls.AUDIO_HMI, 0) != 1) Settings.System.putInt(cr, Controls.AUDIO_HMI, 1);
+        } catch (Throwable t) { L.w("popup guard: " + t); }
+    }
+    private void watch(boolean on) {
+        try {
+            h.removeCallbacks(again);
+            if (watch != null) { cr.unregisterContentObserver(watch); watch = null; }
+            if (!on) return;
+            watch = new android.database.ContentObserver(h) {
+                @Override public void onChange(boolean self) { h.removeCallbacks(again); h.postDelayed(again, 150); }
+            };
+            cr.registerContentObserver(Settings.System.getUriFor(KEY), false, watch);
+            cr.registerContentObserver(Settings.System.getUriFor(Controls.AUDIO_HMI), false, watch);
+        } catch (Throwable t) { L.w("popup guard: " + t); }
+    }
+
     /** H6 Dash came to the front. */
     void engage() {
         try {
@@ -40,14 +65,16 @@ final class PopupGuard {
             L.i("popup guard on (was " + now + ")");
         } catch (Throwable t) { L.w("popup guard: " + t); }
         try {
-            int v = Settings.System.getInt(cr, Controls.AUDIO_HMI, 0);
-            if (!prefs.contains(VOL_SAVED)) prefs.edit().putInt(VOL_SAVED, v).commit();
-            if (v != 1) Settings.System.putInt(cr, Controls.AUDIO_HMI, 1);
+            // goes back to 0, the car's normal: a 1 found here is the car's own sound screen, just closing
+            prefs.edit().putInt(VOL_SAVED, 0).commit();
+            Settings.System.putInt(cr, Controls.AUDIO_HMI, 1);
         } catch (Throwable t) { L.w("volume popup guard: " + t); }
+        watch(true);
     }
 
     /** H6 Dash left the front: the car's own value goes back. */
     void release() {
+        watch(false);
         try {
             if (prefs.contains(VOL_SAVED)) {
                 Settings.System.putInt(cr, Controls.AUDIO_HMI, prefs.getInt(VOL_SAVED, 0));

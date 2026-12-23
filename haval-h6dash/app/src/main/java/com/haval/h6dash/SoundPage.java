@@ -18,7 +18,7 @@ final class SoundPage extends Page {
     private final RectF eqSw = new RectF(), loudSw = new RectF();
     private final RectF[] presetR = rects(SoundFx.PRESETS.length), upR = rects(SoundFx.BANDS), downR = rects(SoundFx.BANDS), loudR = rects(3);
 
-    static final String[] VIEWS = {"Equaliser", "Surround", "Speakers", "App effects"};
+    static final String[] VIEWS = {"Equaliser", "DTS & level", "Speakers", "App effects"};
     static final int V_EQ = 0, V_SURROUND = 1, V_SPEAKERS = 2, V_APP = 3;
     int view;
 
