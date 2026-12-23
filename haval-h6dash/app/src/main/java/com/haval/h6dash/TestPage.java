@@ -120,6 +120,18 @@ final class TestPage extends Page {
         tLast = ui.text("", 16, Pal.TEXT, Draw.MED);   // at the top: it was below everything, off the screen
         tLast.setPadding(0, ui.px(10), 0, 0);
         box.addView(tLast);
+        // does the cluster show one of the head unit's two spare screens? (driver, 2026-12-23)
+        TextView ch = ui.caps("CLUSTER TEST, PARKED");
+        ch.setPadding(0, ui.px(12), 0, ui.px(8));
+        box.addView(ch);
+        LinearLayout cl = ui.row();
+        half(cl, "Screen 1", clusterTest(1, false));
+        half(cl, "Screen 2", clusterTest(2, false));
+        half(cl, "Corners", clusterTest(2, true));
+        box.addView(cl, new LinearLayout.LayoutParams(Ui.MATCH, Ui.WRAP));
+        tCluster = ui.text("A small label for 10 seconds. Look at the cluster. Corners: nine numbers on screen 2.", 15, Pal.DIM, Draw.MED);
+        tCluster.setPadding(0, ui.px(8), 0, 0);
+        box.addView(tCluster);
         box.addView(intro);
         tControls = button(box, new View.OnClickListener() { public void onClick(View v) {
             car.controls.setEnabled(!car.controls.enabled()); sync();
@@ -177,6 +189,15 @@ final class TestPage extends Page {
         tSpeed.setPadding(0, ui.px(14), 0, 0);
         box.addView(tSpeed);
         return box;
+    }
+
+    private TextView tCluster;
+    private View.OnClickListener clusterTest(final int id, final boolean corners) {
+        return new View.OnClickListener() { public void onClick(final View v) {
+            ClusterScreen.show(car, ctx, id, corners);
+            tCluster.setText(ClusterScreen.last);
+            v.postDelayed(new Runnable() { public void run() { tCluster.setText(ClusterScreen.last); } }, ClusterScreen.SHOW_MS + 600);
+        }};
     }
 
     private TextView half(LinearLayout row, String t, View.OnClickListener l) {
