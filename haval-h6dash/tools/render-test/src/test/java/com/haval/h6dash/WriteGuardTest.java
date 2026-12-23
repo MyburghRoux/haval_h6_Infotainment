@@ -22,6 +22,7 @@ public class WriteGuardTest {
     /** The vendor setters, allowed in AptivBridge only. */
     static final java.util.Set<String> SETTERS = new java.util.HashSet<String>(java.util.Arrays.asList(
         "setHvacFunctionAction", "setHvacFunctionValue", "setVehicleFunctionValue",
+        "setPropertyValue",   // one raw drive mode command, from Controls.raceTest only (driver's ask 2026-12-23)
         "setGroupVolume",   // media volume, driver's yes 2026-12-17 (sent only through Controls.volume)
         // the amplifier's sound, driver's ask 2026-12-23 (only through Controls, checked by CarSound's allow-list)
         "setTuningCommand", "setSpeakerDelay", "setAudioBalance", "setAudioFade", "setSpeedCompensationLevel",
@@ -151,7 +152,7 @@ public class WriteGuardTest {
     }
 
     /** Only Controls calls the bridge's send methods, so every write passes its allow-list. */
-    static final Pattern SEND = Pattern.compile("\\.(send(HvacAction|HvacValue|Setting|Navigating|Arrow|Tilt|ClusterTheme|Tuning|Delay|Sound)|setMediaVolume)\\(");
+    static final Pattern SEND = Pattern.compile("\\.(send(HvacAction|HvacValue|Setting|Navigating|Arrow|Tilt|ClusterTheme|DriveCommand|Tuning|Delay|Sound)|setMediaVolume)\\(");
 
     @Test public void onlyControlsSends() throws Exception {
         StringBuilder bad = new StringBuilder();

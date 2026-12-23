@@ -11,10 +11,10 @@ running natively on the car's own 1920 × 720 screen.
 
 [![Buy me a coffee](https://img.shields.io/badge/%E2%98%95%20Buy%20me%20a%20coffee-support%20development-ffdd00?logo=buymeacoffee&logoColor=black)](https://buymeacoffee.com/Myburgh.codes)
 
-![Version](https://img.shields.io/badge/version-1.27-b3122e)
+![Version](https://img.shields.io/badge/version-1.28-b3122e)
 ![Android](https://img.shields.io/badge/Android-9%20(API%2028)-3ddc84)
 ![Head unit](https://img.shields.io/badge/head%20unit-Aptiv%20gwmv3-555)
-![Tests](https://img.shields.io/badge/off--car%20tests-152-2e7d32)
+![Tests](https://img.shields.io/badge/off--car%20tests-154-2e7d32)
 ![Drive](https://img.shields.io/badge/layout-right--hand%20drive-444)
 
 <img src="haval-h6dash/docs/screenshots/home.png" alt="H6 Dash Home page" width="100%">
@@ -238,7 +238,9 @@ dongle; and **Save report**.
 
 **Test:** every car function the head unit's library knows, with its value's name, plus
 **Diagnostic logging** (off by default) and **Record all signals**, which is how new signals are
-decoded.
+decoded. **Look for Race mode** (in P, engine running) sends the six drive mode numbers the car's
+library has no name for, one at a time with Normal after each, and shows which mode the car says it
+went to.
 
 ---
 
@@ -501,7 +503,7 @@ apksigner sign --key platform.pk8 --cert platform.x509.pem --out H6Dash.apk alig
 Plain Android, no AndroidX. `android.car` and Aptiv's `aptiv.support.car` are reached by reflection,
 so it builds without either SDK.
 
-**152 off-car tests** in `haval-h6dash/tools/render-test` run the real page code on the desktop and
+**154 off-car tests** in `haval-h6dash/tools/render-test` run the real page code on the desktop and
 render every page to PNG (the screenshots here come from them). They cover each page with demo data,
 no car, a simulated live car and garbage values; the trip, fuel, logbook, automation and puncture
 logic; and the write guard.

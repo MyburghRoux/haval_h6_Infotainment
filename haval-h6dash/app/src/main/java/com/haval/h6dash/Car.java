@@ -1590,6 +1590,14 @@ final class Car {
         byte[] b = bytes(P_V_CLUSTER_THEME);
         return b == null || b.length < 5 ? -1 : b[4] != 0 ? 0 : (b[2] & 0xFF) | (b[3] & 0xFF) << 8;
     }
+    /**
+     * The drive mode command (one byte, its own numbering) and the car's answer: byte 0 is the mode the car is really in
+     * (numbered as function 57), byte 1 the command. Function 57 itself only repeats the command on this car.
+     */
+    static final int P_V_DRIVE_COMMAND = 0x21703811, P_V_DRIVE_STATE = 0x2170381b;
+    /** The mode the car says it's in, or -1 when it doesn't say. */
+    int driveModeReal() { byte[] b = bytes(P_V_DRIVE_STATE); return b == null || b.length < 2 ? -1 : b[0] & 0xFF; }
+    int warningsNow() { try { return telltaleWord(bytes(P_V_TELLTALE)); } catch (Throwable t) { return -1; } }
     static double intToD(Integer i) { return i == null ? Double.NaN : i; }
     static double clamp(double v, double lo, double hi) { return Math.max(lo, Math.min(hi, v)); }
     /** Cluster outside temperature: raw x 0.5 - 40 (GWM's home screen); 0 (nothing sent yet, it would be -40), 0xFF and out-of-range raw are no value. */

@@ -574,6 +574,91 @@ final class Controls {
         }}, "h6dash-cluster-theme").start();
     }
 
+    // ---------------------------------------------------------------- looking for Race (driver's ask, 2026-12-23)
+    /**
+     * The H6 GT, same engine and gearbox, has a Race mode; this car's library has no command for one. The command goes
+     * up to 14 and these are the numbers in it without a name. Each goes out once, in P with the engine running, and the
+     * car's own answer says whether it changed mode; Normal again after every one. Stops at a new warning light, when
+     * the car is taken out of P, or when Normal doesn't come back.
+     */
+    static final int[] RACE_TRY = {5, 6, 7, 8, 12, 14};
+    static final String K_RACE = "race.result";
+    static boolean raceNumber(int n) { for (int r : RACE_TRY) if (r == n) return true; return false; }
+    long raceWatchMs = 3000, raceBackMs = 6000;
+    volatile boolean raceBusy, raceStop;
+    static String raceName(int m) {
+        String s = Car.builtInModeName(m);
+        if (s != null) return s;
+        switch (m) { case 3: return "MUD"; case 9: return "SPORT PLUS"; case 12: return "EXPERT"; case 33: return "AUTO"; default: return "mode " + m; }
+    }
+    /** Why the test can't run now, or null. */
+    String raceNot() {
+        if (!enabled()) return "Controls are off";
+        if (car.demo) return "demo mode, nothing sent";
+        if (!parked() || !"P".equals(car.gearLabel())) return "only standing still in P";
+        if (!Boolean.TRUE.equals(car.engineStarted)) return "start the engine first";
+        if (car.expertOn) return "switch Expert Mode off first";
+        return null;
+    }
+    void raceTest() {
+        final String what = "Race test";
+        if (raceBusy) { raceStop = true; return; }
+        String no = raceNot();
+        if (no != null) { report(what + ": " + no, -1); return; }
+        raceBusy = true; raceStop = false;
+        report(what + ": starting from Normal", 0);
+        new Thread(new Runnable() { public void run() {
+            StringBuilder out = new StringBuilder();
+            String end = null; boolean found = false;
+            try {
+                if (!raceNormal()) end = "the car didn't confirm Normal, so nothing was tried";
+                for (int i = 0; end == null && i < RACE_TRY.length; i++) {
+                    int n = RACE_TRY[i];
+                    if (raceStop) { end = "stopped by you"; break; }
+                    if ((end = raceNot()) != null) break;
+                    report(what + ": number " + n + " (" + (i + 1) + " of " + RACE_TRY.length + ")", 0);
+                    int lights = car.warningsNow();
+                    String e = car.aptiv.sendDriveCommand(n);
+                    if (e != null) { end = "number " + n + " not sent (" + e + ")"; break; }
+                    sent++;
+                    int got = 0; boolean light = false;
+                    long until = System.currentTimeMillis() + raceWatchMs;
+                    while (System.currentTimeMillis() < until && !raceStop) {
+                        sleep(100);
+                        int m = car.driveModeReal();
+                        if (m > 0 && m != 7) got = m;   // 7: the car doesn't know its mode
+                        int l = car.warningsNow();
+                        if (lights >= 0 && l > 0 && Car.warnings(l & ~lights, 1) > 0) { light = true; break; }
+                        if (raceNot() != null) break;
+                    }
+                    boolean fault = got == 14 || got == 15, isNew = got != 0 && !fault && Car.modeIndex(got) < 0;
+                    found |= isNew;
+                    out.append(n).append(": ").append(got == 0 ? "ignored" : fault ? "the car reported a drive mode fault" : isNew ? "NEW, the car went to " + raceName(got) : "the car went to " + raceName(got)).append('\n');
+                    end = raceStop ? "stopped by you" : raceNot();   // taken out of P meanwhile
+                    boolean back = raceNormal();
+                    if (light) end = "a warning light came on at number " + n + (back ? ", Normal is back" : "");
+                    if (!back) end = (light ? end + "; " : "") + "Normal didn't come back. Switch the car off and on";
+                }
+            } catch (Throwable t) { end = CarBridge.why(t); raceNormal(); }
+            finally {
+                String head = found ? "The car took a mode it doesn't list" : end != null ? "Not finished" : "No Race mode found: the car took no new mode";
+                car.prefs.edit().putString(K_RACE, head + (end == null ? "" : " (" + end + ")") + (out.length() == 0 ? "" : "\n" + out.toString().trim())).apply();
+                raceBusy = false;
+                report(what + ": " + head + (end == null ? "" : " (" + end + ")"), found ? 1 : end != null ? -1 : 0);
+            }
+        }}, "h6dash-race").start();
+    }
+    /** Normal, and the car says it's really in it. */
+    private boolean raceNormal() {
+        for (int t = 0; t < 2; t++) {
+            if (car.aptiv.sendSetting(Car.F_DRIVE_MODE, 0) != null) { sleep(500); continue; }
+            long until = System.currentTimeMillis() + raceBackMs / 2;
+            sleep(400);   // the answer to the last command is still there at first
+            while (System.currentTimeMillis() < until) { if (car.driveModeReal() == 0) return true; sleep(100); }
+        }
+        return false;
+    }
+
     // ---------------------------------------------------------------- tailgate (driver's pick 61, 2026-12-22)
     /**
      * The car's library takes 0 or 1 for the power tailgate and doesn't say which opens it. So the first time, from
@@ -625,6 +710,7 @@ final class Controls {
     /** Set a seat heat/ventilation level or the steering wheel heat. */
     void setting(final String name, final int fn, final int v) {
         if (!allowedSetting(fn, v)) { refuse(name); return; }
+        if (fn == Car.F_DRIVE_MODE && raceBusy) { raceStop = true; return; }   // picking a mode ends the race test, in Normal
         if (!fitted(fn)) { report(name + ": not fitted to this car", -1); return; }
         final boolean turnOn = expertOnly(fn) && !car.expertOn && !car.demo;   // switched on first (driver's yes)
         send(name, new Op() {

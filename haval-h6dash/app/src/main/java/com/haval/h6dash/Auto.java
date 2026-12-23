@@ -347,7 +347,7 @@ final class Auto {
     private static void shadeBackDone(SharedPreferences p) { shadeBackFrom = 0; p.edit().remove(K_HOT_SHADE).apply(); }
 
     private static void mode(Car c, SharedPreferences p, long now) {
-        if (modeDone) return;
+        if (modeDone || c.controls.raceBusy) return;
         int want = startMode(p);
         if (want < 0) { modeDone = true; return; }
         int cur = c.driveMode;

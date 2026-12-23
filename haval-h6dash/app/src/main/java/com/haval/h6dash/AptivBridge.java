@@ -400,6 +400,18 @@ final class AptivBridge {
         } catch (Throwable t) { return CarBridge.why(t); }
     }
 
+    /**
+     * One raw drive mode command, the way the library itself sends the ones it knows (setFunctionValue, function 57).
+     * Only the numbers it has no name for, only from Controls.raceTest (driver's ask, 2026-12-23). Null when sent.
+     */
+    String sendDriveCommand(int n) {
+        if (!Controls.raceNumber(n)) return "not on the list";
+        Object s = setting;
+        if (s == null) return "vendor API not ready";
+        try { s.getClass().getMethod("setPropertyValue", int.class, int.class).invoke(s, Car.P_V_DRIVE_COMMAND, n); return null; }
+        catch (Throwable t) { return CarBridge.why(t); }
+    }
+
     // If the vendor service dies, every call starts failing. Once nothing has worked for 15 s
     // (after something did), the car loop drops these objects and connects again.
     private volatile long lastOk, lastFail;
