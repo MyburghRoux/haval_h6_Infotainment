@@ -120,22 +120,6 @@ final class TestPage extends Page {
         tLast = ui.text("", 16, Pal.TEXT, Draw.MED);   // at the top: it was below everything, off the screen
         tLast.setPadding(0, ui.px(10), 0, 0);
         box.addView(tLast);
-        // GWM's cluster designs this model isn't offered (driver, 2026-12-23)
-        TextView ch = ui.caps("CLUSTER THEMES, PARKED");
-        ch.setPadding(0, ui.px(12), 0, ui.px(8));
-        box.addView(ch);
-        LinearLayout cl = ui.row();
-        for (final int id : Controls.TRY_THEMES) half(cl, Controls.clusterName(id), new View.OnClickListener() { public void onClick(View v) { car.controls.tryClusterTheme(id); clusterTick(); } });
-        box.addView(cl, new LinearLayout.LayoutParams(Ui.MATCH, Ui.WRAP));
-        LinearLayout ck = ui.row();
-        half(ck, "Keep", new View.OnClickListener() { public void onClick(View v) { car.controls.keepClusterTheme(); clusterTick(); } });
-        half(ck, "Back to mine", new View.OnClickListener() { public void onClick(View v) { car.controls.clusterBack(); clusterTick(); } });
-        LinearLayout.LayoutParams kp = new LinearLayout.LayoutParams(Ui.MATCH, Ui.WRAP);
-        kp.topMargin = ui.px(10);
-        box.addView(ck, kp);
-        tCluster = ui.text(CLUSTER_HOW, 15, Pal.DIM, Draw.MED);
-        tCluster.setPadding(0, ui.px(8), 0, 0);
-        box.addView(tCluster);
         box.addView(intro);
         tControls = button(box, new View.OnClickListener() { public void onClick(View v) {
             car.controls.setEnabled(!car.controls.enabled()); sync();
@@ -193,19 +177,6 @@ final class TestPage extends Page {
         tSpeed.setPadding(0, ui.px(14), 0, 0);
         box.addView(tSpeed);
         return box;
-    }
-
-    private static final String CLUSTER_HOW = "Shows on the cluster for 20 seconds, then yours comes back. Check speed, warning lights and indicators before Keep.";
-    private TextView tCluster;
-    private final Runnable clusterTicker = new Runnable() { public void run() { clusterTick(); } };
-    private void clusterTick() {
-        if (tCluster == null) return;
-        Controls k = car.controls;
-        long left = (k.tryUntil - System.currentTimeMillis() + 999) / 1000;
-        boolean mine = k.last.startsWith("Cluster ");
-        tCluster.setText((mine ? k.last + "." : CLUSTER_HOW) + (k.tryId != 0 && !k.tryKept && left > 0 && k.lastOk > 0 && mine ? " Back in " + left + " s." : ""));
-        tCluster.removeCallbacks(clusterTicker);
-        if ((k.tryId != 0 && !k.tryKept) || System.currentTimeMillis() - k.lastAt < 12000) tCluster.postDelayed(clusterTicker, 500);
     }
 
     private TextView half(LinearLayout row, String t, View.OnClickListener l) {

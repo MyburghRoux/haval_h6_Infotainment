@@ -958,6 +958,7 @@ final class Car {
         if (slow) { try { Auto.tick(this); } catch (Throwable t) { L.w("auto: " + t); } }
         // Comfort › Auto climate (2026-12-18): arrive cool, recirculate in tunnels / on dust, sunshade
         if (slow && Auto.owns(this)) { try { ClimateAuto.tick(this); } catch (Throwable t) { L.w("climate auto: " + t); } }
+        if (slow && Auto.owns(this)) { try { controls.holdClusterTheme(); } catch (Throwable t) { L.w("cluster theme: " + t); } }
         if (slow && Auto.owns(this)) { try { CarSound.tick(this); } catch (Throwable t) { L.w("car sound: " + t); } }
         long nowT = System.currentTimeMillis();
         gStep(nowT, speedKmh);
@@ -1583,6 +1584,11 @@ final class Car {
         byte[] b = bytes(P_V_CLUSTER_THEME);
         if (b == null || b.length < 5) return null;
         return ((b[0] & 0xFF) | (b[1] & 0xFF) << 8) == sequence && ((b[2] & 0xFF) | (b[3] & 0xFF) << 8) == id ? Integer.valueOf(b[4]) : null;
+    }
+    /** The design the cluster last said yes to since the head unit started (0: none yet), or -1 when it can't be read. */
+    int clusterThemeShown() {
+        byte[] b = bytes(P_V_CLUSTER_THEME);
+        return b == null || b.length < 5 ? -1 : b[4] != 0 ? 0 : (b[2] & 0xFF) | (b[3] & 0xFF) << 8;
     }
     static double intToD(Integer i) { return i == null ? Double.NaN : i; }
     static double clamp(double v, double lo, double hi) { return Math.max(lo, Math.min(hi, v)); }

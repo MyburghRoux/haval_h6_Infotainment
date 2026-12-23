@@ -21,7 +21,7 @@ final class ClusterBridge {
     static final int MSG_NAVI = 64, MSG_TURN = 65, MSG_THEME = 54;
     /**
      * GWM's cluster designs, as its theme service lists them (local_theme.xml, 2026-12-23): number, layout, theme pack.
-     * The service offers this model only 1 and 2; the other three are a try (Controls.tryClusterTheme).
+     * The service offers this model only 1 and 2; the cluster has the other three too (Controls.clusterTheme).
      */
     static final int[] THEME = {1, 2, 3, 4, 8}, THEME_LAYOUT = {1, 2, 3, 4, 3};
     static final String[] THEME_PKG = {"com.gwmv3.skinsample", "com.gwmv3.theme0201", "com.gwmv3.theme0301", "com.gwmv3.theme0401", "com.gwmv3.theme0302"};

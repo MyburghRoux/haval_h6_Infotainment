@@ -470,45 +470,49 @@ final class Controls {
 
     // ---------------------------------------------------------------- GWM's other cluster designs (driver's yes, 2026-12-23)
     /**
-     * The designs this model's theme service leaves out. Asked for directly, parked only, and the driver's own comes
-     * back after TRY_MS, at once when the car moves, or at the latest with a head unit restart: the car's own theme
-     * setting isn't touched, and its theme service sends that one at every start.
+     * The designs this model's theme service leaves out; the driver's cluster has all three ("they all work",
+     * 2026-12-23, each answered 0). Asked for directly, standing still only. The car's own theme setting isn't touched,
+     * so its service sends that one at a start and the choice is put back after it (holdClusterTheme). A cluster that
+     * says no, or nothing, gets the car's own theme again and the choice isn't kept.
      */
-    static final int[] TRY_THEMES = {3, 4, 8};
-    static long tryMs = 20000, answerMs = 8000;   // shorter in tests
-    /** The design shown as a try (0: none), and when it goes; kept: the driver tapped Keep. */
-    volatile int tryId; volatile long tryUntil; volatile boolean tryKept;
-    private volatile int tryBack = 2, tryNo;
+    static final int[] MORE_THEMES = {3, 4, 8};
+    static final String K_CLUSTER = "cluster.theme";
+    static long answerMs = 8000, holdMs = 15000;   // shorter in tests
+    static final int HOLD_TRIES = 5;
     private int themeSeq = (int) (System.currentTimeMillis() % 9000) + 20000;
+    private volatile boolean clusterBusy;
+    private long holdAt; private int holdNo;
     static String clusterName(int id) { switch (id) { case 1: return "Planet"; case 2: return "Orange"; case 3: return "Sand"; case 4: return "Dials"; case 8: return "Blue"; default: return "theme " + id; } }
+    static boolean moreTheme(int id) { for (int t : MORE_THEMES) if (t == id) return true; return false; }
+    /** The cluster design chosen beyond the car's own two, or 0. */
+    static int clusterTheme(android.content.SharedPreferences p) { int v = p.getInt(K_CLUSTER, 0); return moreTheme(v) ? v : 0; }
 
-    void tryClusterTheme(final int id) {
-        final String what = "Cluster " + clusterName(id);
-        boolean listed = false;
-        for (int t : TRY_THEMES) listed |= t == id;
-        if (!listed) { refuse(what); return; }
-        if (!enabled()) { report(what + ": Controls are off", -1); return; }
+    void clusterTheme(final int id) {
+        final String what = "Theme " + clusterName(id);
+        if (!moreTheme(id)) { refuse(what); return; }
+        if (!enabled()) { report("Controls are off", -1); return; }
         if (car.demo) { report(what + ": demo mode, nothing sent", -1); return; }
-        if (!parked()) { report(what + ": only while parked", -1); return; }
-        final int my = ++tryNo;
+        if (!parked()) { report(what + ": only while standing still", -1); return; }
+        if (clusterBusy) return;
+        clusterBusy = true;
+        report(what + ": asking the cluster", 0);
         new Thread(new Runnable() { public void run() {
-            int own = car.themes.current();
-            if (own != 1 && own != 2) { report(what + ": the car's own theme can't be read, so there's no way back", -1); return; }
-            tryBack = own; tryKept = false;
-            report(what + ": asking the cluster", 0);
-            tryId = id; tryUntil = System.currentTimeMillis() + answerMs + tryMs;
-            String e = askCluster(id);
-            if (tryNo != my) return;
-            if (e != null && !e.equals(NO_ANSWER)) { report(what + ": " + e, -1); clusterBack(); return; }
-            tryUntil = System.currentTimeMillis() + tryMs;
-            report(what + (e == null ? ": the cluster says yes" : ": no answer, look at the cluster"), e == null ? 1 : 0);
-            while (tryNo == my && !tryKept) {
-                if (!parked() || System.currentTimeMillis() >= tryUntil) { clusterBack(); return; }
-                sleep(250);
-            }
+            try {
+                int own = car.themes.current();
+                if (own != 1 && own != 2) { report(what + ": the car's own theme can't be read, so there's no way back", -1); return; }
+                String e = askCluster(id);
+                if (e == null) {
+                    car.prefs.edit().putInt(K_CLUSTER, id).apply();
+                    holdNo = 0;
+                    report(what + ": on the cluster", 1);
+                    return;
+                }
+                car.prefs.edit().remove(K_CLUSTER).apply();
+                String back = askCluster(own);
+                report(what + ": " + e + (back == null ? ", yours is back" : ". If the cluster looks wrong, restart the head unit"), -1);
+            } finally { clusterBusy = false; }
         }}, "h6dash-cluster-theme").start();
     }
-    private static final String NO_ANSWER = "no answer";
     /** Null when the cluster took it. */
     private synchronized String askCluster(int id) {
         int seq = ++themeSeq;
@@ -520,22 +524,23 @@ final class Controls {
             if (r != null && r != 6) { L.i("cluster theme " + id + ": answer " + r); return r == 0 ? null : "the cluster refused it (" + r + ")"; }
             sleep(150);
         }
-        return NO_ANSWER;
+        return "the cluster didn't answer";
     }
-    /** Keep the design that is on now, until the head unit restarts. */
-    void keepClusterTheme() {
-        if (tryId == 0) return;
-        tryKept = true;
-        report("Cluster " + clusterName(tryId) + ": stays until the head unit restarts", 1);
-    }
-    /** The driver's own design again. */
-    void clusterBack() {
-        ++tryNo;
-        final int own = tryBack;
+    /**
+     * From the car loop: the chosen design again after a start, or whenever the car's own service sent its own. Goes
+     * by the design the cluster last answered to; standing still only, and not for ever when there's no answer.
+     */
+    void holdClusterTheme() {
+        final int id = clusterTheme(car.prefs);
+        if (id == 0 || car.demo || clusterBusy || !parked()) return;
+        if (car.clusterThemeShown() == id) { holdNo = 0; return; }
+        long now = android.os.SystemClock.elapsedRealtime();
+        if (holdNo >= HOLD_TRIES || (holdAt != 0 && now - holdAt < holdMs)) return;
+        holdAt = now; holdNo++;
+        clusterBusy = true;
         new Thread(new Runnable() { public void run() {
-            String e = askCluster(own);
-            tryId = 0; tryKept = false;
-            report("Cluster " + clusterName(own) + (e == null ? ": back" : ": " + e + ". If the cluster looks wrong, restart the head unit"), e == null ? 1 : -1);
+            try { String e = askCluster(id); L.i("cluster theme " + id + " put back" + (e == null ? "" : ": " + e)); }
+            finally { clusterBusy = false; }
         }}, "h6dash-cluster-theme").start();
     }
 
@@ -675,7 +680,7 @@ final class Controls {
      * the theme service the car's Settings app uses; the service switches the cluster with it.
      */
     void theme(final ThemeBridge.Theme t) {
-        final String what = "Theme " + ThemeBridge.label(t);
+        final String what = "Theme " + (t.id == 1 || t.id == 2 ? clusterName(t.id) : ThemeBridge.label(t));
         if (!enabled()) { report("Controls are off", -1); return; }
         if (car.demo) { report(what + ": demo mode, nothing sent", -1); return; }
         report(what + ": sending", 0);
@@ -684,6 +689,7 @@ final class Controls {
             boolean installed = false;
             for (ThemeBridge.Theme x : tb.themes()) if (x.id == t.id) installed = true;
             if (!installed) { refuse(what); return; }
+            car.prefs.edit().remove(K_CLUSTER).apply();   // the car's own theme, on the cluster too
             String err = tb.switchTo(t);
             if (err != null) { L.w("control: " + what + " not sent: " + err); report(what + ": not sent (" + err + ")", -1); return; }
             sent++;

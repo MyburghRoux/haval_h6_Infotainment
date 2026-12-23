@@ -23,8 +23,9 @@ final class SettingsPage extends Page {
     private final RectF[] expertOnR = {new RectF(), new RectF()};
     /** Drive mode at start: Off, Normal, Eco (Auto.START_MODES). */
     private final RectF[] startModeR = {new RectF(), new RectF(), new RectF()};
-    private final RectF[] themeR = { new RectF(), new RectF(), new RectF(), new RectF() };
-    private final ThemeBridge.Theme[] themeAt = new ThemeBridge.Theme[4];
+    /** The car's own two (also on the centre screen), then the cluster designs it doesn't offer. */
+    private static final int[] THEMES = {1, 2, 3, 4, 8};
+    private final RectF[] themeR = rects(THEMES.length);
     private final RectF[] modeR = rects(Car.MODES.length), steerR = rects(Car.STEER.length), ssR = rects(2), espR = rects(Car.ESP.length), presetR = rects(3);
     private long espArmed;
     // themes come over the binder: read off the drawing thread, every few seconds
@@ -45,7 +46,11 @@ final class SettingsPage extends Page {
         if (shareBtn.contains(x, y)) { if (PhoneShare.open()) PhoneShare.stop(); else PhoneShare.start(car.context()); return true; }
         if (updBtn.contains(x, y)) { Updater.tap(car); return true; }
         if (tripsBtn.contains(x, y)) { if (resetTrips != null) resetTrips.run(); return true; }
-        for (int i = 0; i < themeAt.length; i++) if (themeAt[i] != null && themeR[i].contains(x, y)) { k.theme(themeAt[i]); return true; }
+        for (int i = 0; i < THEMES.length; i++) if (themeR[i].contains(x, y)) {
+            if (Controls.moreTheme(THEMES[i])) k.clusterTheme(THEMES[i]);
+            else for (ThemeBridge.Theme t : themes) if (t.id == THEMES[i]) { k.theme(t); break; }
+            return true;
+        }
         if (cpSw.contains(x, y)) { Integer cur = car.carplayWireless; k.projection(Car.K_CARPLAY_WIRELESS, cur == null || cur == 0); return true; }
         if (aaSw.contains(x, y)) { Integer cur = car.androidAuto; k.projection(Car.K_ANDROID_AUTO, cur == null || cur == 0); return true; }
         for (int i = 0; i < startModeR.length; i++)
@@ -145,21 +150,17 @@ final class SettingsPage extends Page {
 
     // ------------------------------------------------------------------ cards
     private void theme(Canvas c, Draw d, float x, float y, float w, float h) {
-        d.card(c, x, y, w, h, "THEME · HEAD UNIT AND CLUSTER", null, 0);
-        List<ThemeBridge.Theme> list = themes;
-        for (int i = 0; i < themeAt.length; i++) { themeAt[i] = null; themeR[i].setEmpty(); }
-        int n = Math.min(themeAt.length, list.size());
-        float bw = n == 0 ? 0 : (w - 48 - 12 * (n - 1)) / n;
-        for (int i = 0; i < n; i++) {
-            ThemeBridge.Theme t = list.get(i);
-            pill(c, d, x + 24 + i * (bw + 12), y + 56, bw, 56, ThemeBridge.label(t), t.id == curTheme, themeR[i]);
-            themeAt[i] = t;
-        }
+        d.card(c, x, y, w, h, "CLUSTER THEME", null, 0);
+        for (RectF r : themeR) r.setEmpty();
+        int n = themes.size(), chosen = Controls.clusterTheme(car.prefs);
+        float bw = (w - 48 - 8 * (THEMES.length - 1)) / THEMES.length;
+        for (int i = 0; n > 0 && i < THEMES.length; i++)
+            pill(c, d, x + 24 + i * (bw + 8), y + 56, bw, 56, Controls.clusterName(THEMES[i]), THEMES[i] == (chosen != 0 ? chosen : curTheme), themeR[i]);
         Controls k = car.controls;
         String nt = note(k, "Theme");
         String msg = nt != null ? nt : n == 0 ? (car.demo ? "Themes need the car." : car.themes.status())
                 : !k.enabled() ? "Controls are switched off on Data > Test bench."
-                : "The car's theme takes effect after the head unit restarts. H6 Dash day / night: tap the clock.";
+                : "Planet and Orange also change the centre screen, after a restart. Sand, Dials and Blue only change the cluster.";
         d.wrap(c, x + 24, y + (n == 0 ? 76 : 140), w - 48, msg, 15, nt != null ? Pal.AMB2 : Pal.SILVER, Draw.MED, 20);
     }
 

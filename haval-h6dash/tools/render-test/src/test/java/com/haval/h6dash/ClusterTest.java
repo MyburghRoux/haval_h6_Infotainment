@@ -57,6 +57,50 @@ public class ClusterTest {
         waitFor(() -> !Double.isNaN(c.speedKmh) && "P".equals(c.gearLabel()));
         return c;
     }
+    /** GWM's other designs: chosen, put back after a restart, and the car's own when the cluster says no (2026-12-23). */
+    @Test public void clusterDesigns() throws Exception {
+        aptiv.thememanager.AptivThemeManager.current = 2;
+        Controls.answerMs = 1500; Controls.holdMs = 1500;
+        try {
+            Car c = start();
+            waitFor(() -> c.themes.current() == 2);
+            String own = "54 theme 2,2,com.gwmv3.theme0201", dials = "54 theme 4,4,com.gwmv3.theme0401";
+            java.util.List<String> sent = AptivMultiDisplayManager.SENT;
+            sent.clear(); c.controls.clusterTheme(4);
+            waitFor(() -> c.controls.last.contains("on the cluster"));
+            assertEquals(4, Controls.clusterTheme(c.prefs));
+            pump(4000);
+            assertEquals("once is enough", "[" + dials + "]", sent.toString());
+            // the head unit restarted: the cluster's answer is empty again, the choice goes out once more
+            sent.clear(); CarPropertyManager.put(Car.P_V_CLUSTER_THEME, 0, new byte[5]);
+            waitFor(() -> sent.size() == 1); pump(3000);
+            assertEquals("[" + dials + "]", sent.toString());
+            // moving: not then, but at the next standstill
+            CarPropertyManager.put(Car.P_SPEED, 0, 1000f); pump(2500);
+            sent.clear(); CarPropertyManager.put(Car.P_V_CLUSTER_THEME, 0, new byte[5]);
+            c.controls.clusterTheme(3); pump(4000);
+            assertEquals("[]", sent.toString());
+            CarPropertyManager.put(Car.P_SPEED, 0, 0f);
+            waitFor(() -> sent.size() == 1); assertEquals(dials, sent.get(0));
+            waitFor(() -> c.clusterThemeShown() == 4);
+            // refused, and no answer: the car's own again, and the choice isn't kept
+            for (Integer a : new Integer[]{1, null}) {
+                AptivMultiDisplayManager.answer = a; sent.clear();
+                c.controls.last = ""; pump(300); c.controls.clusterTheme(8);
+                waitFor(() -> sent.size() == 2);
+                assertEquals(own, sent.get(1));
+                assertEquals(0, Controls.clusterTheme(c.prefs));
+                pump(2500);
+            }
+            // no answer to a kept one: a few tries, then left alone
+            sent.clear(); c.prefs.edit().putInt(Controls.K_CLUSTER, 4).commit();
+            pump(16000);
+            assertTrue("" + sent.size(), sent.size() >= 1 && sent.size() <= Controls.HOLD_TRIES);
+            sent.clear(); c.controls.clusterTheme(11); pump(300);
+            assertEquals("[]", sent.toString());
+        } finally { aptiv.thememanager.AptivThemeManager.current = 0; Controls.answerMs = 8000; Controls.holdMs = 15000; AptivMultiDisplayManager.answer = 0; }
+    }
+
     private static void pump(long ms) throws Exception {
         long end = System.currentTimeMillis() + ms;
         while (System.currentTimeMillis() < end) { ShadowLooper.idleMainLooper(20, java.util.concurrent.TimeUnit.MILLISECONDS); Thread.sleep(20); }   // delayed tasks need the clock moved on
