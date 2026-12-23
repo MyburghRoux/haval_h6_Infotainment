@@ -18,8 +18,8 @@ final class SoundPage extends Page {
     private final RectF eqSw = new RectF(), loudSw = new RectF();
     private final RectF[] presetR = rects(SoundFx.PRESETS.length), upR = rects(SoundFx.BANDS), downR = rects(SoundFx.BANDS), loudR = rects(3);
 
-    static final String[] VIEWS = {"Equaliser", "DTS & level", "Speakers", "App effects"};
-    static final int V_EQ = 0, V_SURROUND = 1, V_SPEAKERS = 2, V_APP = 3;
+    static final String[] VIEWS = {"Equaliser", "Surround", "Position", "App effects"};
+    static final int V_EQ = 0, V_SURROUND = 1, V_POSITION = 2, V_APP = 3;
     int view;
 
     /** What can be tapped now, as last drawn. */
@@ -50,17 +50,13 @@ final class SoundPage extends Page {
         car.prefs.edit().putBoolean(CarSound.K_ON, on).apply();
         if (on) car.controls.sound(); else car.controls.soundStock();
     }
-    /** The factory's values for a seat, or the driver's, as part of the tune: the car's own seat setting stays as it is (CarSound.allowedOwn). */
-    private void seat(int s, boolean driver) {
-        float[] v = CarSound.tune(car.prefs);
-        put(driver ? CarSound.driver(v) : CarSound.seated(v, s), CarSound.presetNo(car.prefs));
-    }
-    private void own(String name, int which, int by) {
-        Integer v = CarSound.own[which];
-        if (v == null) return;     // not read yet: no guessing where it stands
-        int n = Math.max(-10, Math.min(10, v + by));
-        CarSound.own[which] = n;   // shown at once; the car's answer replaces it
-        car.controls.soundOwn(name + " " + n, which, n);
+    /** Balance and fade together, from the cabin picture: what the car's own sound screen sets. */
+    private void place(int balance, int fade) {
+        Integer b = CarSound.own[CarSound.BALANCE], f = CarSound.own[CarSound.FADE];
+        if (b == null || f == null) return;     // not read yet: no guessing where it stands
+        CarSound.own[CarSound.BALANCE] = balance; CarSound.own[CarSound.FADE] = fade;   // shown at once; the car's answer replaces it
+        if (b != balance) car.controls.soundOwn("Sound balance " + balance, CarSound.BALANCE, balance);
+        if (f != fade) car.controls.soundOwn("Sound fade " + fade, CarSound.FADE, fade);
     }
 
     // ---------------------------------------------------------------- touch
@@ -71,6 +67,7 @@ final class SoundPage extends Page {
 
     @Override boolean tap(float x, float y) {
         for (Hit h : hits) if (h.r.contains(x, y)) { h.go.run(); return true; }
+        if (view == V_POSITION && cabin.contains(x, y)) { place(balanceAt(x), fadeAt(y)); return true; }
         if (view != V_APP) {
             if (view == V_EQ && graph.contains(x, y)) { band = nearest(x); return true; }
             return false;
@@ -99,7 +96,16 @@ final class SoundPage extends Page {
         return b;
     }
 
+    // the cabin picture: left to right is balance, front (top) to rear is fade
+    private final RectF cabin = new RectF();
+    private boolean placing;
+    private Integer dragB, dragF;
+    private int balanceAt(float x) { return Math.max(-10, Math.min(10, Math.round((x - cabin.centerX()) / (cabin.width() / 2) * 10))); }
+    private int fadeAt(float y) { return Math.max(-10, Math.min(10, Math.round((cabin.centerY() - y) / (cabin.height() / 2) * 10))); }
+
     @Override boolean dragStart(float x, float y) {
+        placing = false;
+        if (view == V_POSITION && cabin.contains(x, y) && CarSound.own[CarSound.BALANCE] != null) { placing = true; dragB = balanceAt(x); dragF = fadeAt(y); return true; }
         if (view != V_EQ || !graph.contains(x, y)) return false;
         band = nearest(x);
         dragged = false;
@@ -107,6 +113,7 @@ final class SoundPage extends Page {
     }
     @Override void dragMove(float x, float y) {
         if (Float.isNaN(x)) return;
+        if (placing) { dragB = balanceAt(x); dragF = fadeAt(y); return; }   // sent when the finger lifts
         float[] v = CarSound.tune(car.prefs);
         double hz = Math.exp(LO + (x - graph.left) / graph.width() * (HI - LO)), db = (graph.centerY() - y) / (graph.height() / 2) * 12;
         float hs = band == 0 ? 5 : band == 1 ? 50 : 500;
@@ -118,19 +125,22 @@ final class SoundPage extends Page {
         long now = android.os.SystemClock.uptimeMillis();
         if (!was || now - sentAt > 200) { sentAt = now; car.controls.sound(); }   // heard while the finger moves
     }
-    @Override void dragEnd(float x, float y) { dragMove(x, y); if (dragged) car.controls.sound(); dragged = false; }
+    @Override void dragEnd(float x, float y) {
+        if (placing) { if (!Float.isNaN(x)) dragMove(x, y); placing = false; place(dragB, dragF); return; }
+        dragMove(x, y); if (dragged) car.controls.sound(); dragged = false;
+    }
 
     // ---------------------------------------------------------------- drawing
     private static final float TOP = 152, HT = 460;
 
     @Override void draw(Canvas c, Draw d, Car car) {
         drawing = new ArrayList<Hit>();
-        graph.setEmpty();
+        graph.setEmpty(); cabin.setEmpty();
         float[] v = CarSound.tune(car.prefs);
         bar(c, d);
         if (view == V_EQ) { eq(c, d, v, 32, TOP, 1200, HT); presets(c, d, 1248, TOP, 640, HT); }
         else if (view == V_SURROUND) surround(c, d, v);
-        else if (view == V_SPEAKERS) speakers(c, d, v);
+        else if (view == V_POSITION) position(c, d);
         else { appEqualiser(c, d, 32, TOP, 1200, HT); appLoudness(c, d, 1248, TOP, 640, HT); }
         hits = drawing;
     }
@@ -147,7 +157,7 @@ final class SoundPage extends Page {
         d.text(c, 1780, 119, "Amplifier tuning", 20, Pal.TEXT, Draw.MED, Draw.R);
         Controls k = car.controls;
         boolean fresh = k.last.startsWith("Sound") && System.currentTimeMillis() - k.lastAt < 8000;
-        String s = fresh ? k.last : !on ? "Off: the car's own sound" : SoundFx.eqOn(car.prefs) ? "On. The app equaliser is on too" : "On, put back at every start";
+        String s = fresh ? k.last : !on ? "Off: the car's own sound" : SoundFx.eqOn(car.prefs) ? "On. The app equaliser is on too" : SoundAuto.motorway ? "On, Motorway at speed" : "On, put back at every start";
         d.textFit(c, 1610, 119, s, 18, 770, fresh && k.lastOk < 0 ? Pal.WARN2 : Pal.DIM, Draw.MED, Draw.R);
     }
 
@@ -209,7 +219,7 @@ final class SoundPage extends Page {
                     hit(new Runnable() { public void run() { put(CarSound.preset(CarSound.tune(car.prefs), n), n); } }));
         }
         d.text(c, x + 24, y + 290, "MY TUNES", 18, Pal.DIM, Draw.MED, Draw.L, 0.08f);
-        d.text(c, x + w - 24, y + 290, "Everything but the seat, balance and fade", 17, Pal.DIM, Draw.MED, Draw.R);
+        d.text(c, x + w - 24, y + 290, "Everything but balance and fade", 17, Pal.DIM, Draw.MED, Draw.R);
         float sw = (w - 48 - 24) / 3;
         String now = CarSound.text(CarSound.tune(p));
         for (int i = 0; i < 3; i++) {
@@ -232,7 +242,7 @@ final class SoundPage extends Page {
     private static final int[] MODE_NO = {-1, 2, 0, 1, 3, 4};   // the library's order: cinema, pro, music, mono, LCRS
 
     private void surround(Canvas c, Draw d, float[] v) {
-        float w = 452, g = 16, y = TOP;
+        float w = 608, g = 16, y = TOP;
         float x = 32;
         d.card(c, x, y, w, HT, "DTS", null, 0);
         final Integer dts = car.demo ? Integer.valueOf(1) : CarSound.own[CarSound.DTS];
@@ -265,15 +275,6 @@ final class SoundPage extends Page {
         amount(c, d, x, y + 284, w, "Rear", CarSound.BOOST_R_AMT, v);
         onOff(c, d, x, y + 348, w, "Subwoofer", CarSound.BOOST_S, v);
         d.wrap(c, x + 24, y + 408, w - 48, dts != null && dts == 0 ? "Only while DTS is on." : "If the doors rattle or crackle, turn the amount down.", 17, Pal.DIM, Draw.MED, 23);
-
-        x += w + g;
-        d.card(c, x, y, w, HT, "LEVEL", null, 0);
-        onOff(c, d, x, y + 92, w, "Even out songs", CarSound.LEVELER, v);
-        onOff(c, d, x, y + 156, w, "Level control", CarSound.ALE, v);
-        amount(c, d, x, y + 220, w, "Peak limit", CarSound.LIMIT, v);
-        amount(c, d, x, y + 284, w, "Reference", CarSound.REF, v);
-        amount(c, d, x, y + 348, w, "Smoothing", CarSound.SMOOTH, v);
-        amount(c, d, x, y + 412, w, "Input", CarSound.INPUT, v);
     }
 
     private void onOff(Canvas c, Draw d, float x, float cy, float w, String name, final int i, float[] v) {
@@ -286,56 +287,67 @@ final class SoundPage extends Page {
         step(c, d, x + w - 24, cy, null, i, v);
     }
 
-    // ---------------------------------------------------------------- speakers
-    private static final String[] SEATS = {"Whole car", "Driver", "Front", "Rear"};
+    // ---------------------------------------------------------------- where the sound is, and sound that follows the drive
     private static final String[] SPEEDS = {"Off", "Low", "Medium", "High"};
-    /** By place on the card: left speakers on the left, as you sit. */
-    private static final int[] SPEAKER = {CarSound.D_FL, CarSound.D_FR, CarSound.D_RL, CarSound.D_RR, CarSound.D_C, CarSound.D_SUB};
-    private static final String[] SPEAKER_NAME = {"FRONT LEFT", "FRONT RIGHT", "REAR LEFT", "REAR RIGHT", "CENTRE, IF FITTED", "SUBWOOFER, IF FITTED"};
+    private static final String[] PLACES = {"Middle", "Driver", "Front", "Rear"};
+    /** Balance (right is +) and fade (front is +); the driver sits on the right. */
+    private static final int[][] PLACE = {{0, 0}, {4, 3}, {0, 5}, {0, -5}};
 
-    private void speakers(Canvas c, Draw d, float[] v) {
-        float y = TOP, x = 32, w = 560;
-        boolean on = CarSound.on(car.prefs);
-        d.card(c, x, y, w, HT, "TUNED FOR", null, 0);
-        Integer seat = car.demo ? Integer.valueOf(0) : CarSound.own[CarSound.SEAT];
-        int of = !on ? (seat == null ? -1 : seat) : CarSound.isDriver(v) ? 3 : CarSound.seatOf(v);
-        int now = of < 0 ? -1 : of == 3 ? 1 : of == 0 ? 0 : of + 1;
-        float bw = (w - 60) / 2;
+    private void position(Canvas c, Draw d) {
+        float y = TOP, x = 32, w = 900;
+        d.card(c, x, y, w, HT, "WHERE THE SOUND IS", null, 0);
+        Integer b = car.demo ? Integer.valueOf(0) : CarSound.own[CarSound.BALANCE], f = car.demo ? Integer.valueOf(0) : CarSound.own[CarSound.FADE];
+        if (placing) { b = dragB; f = dragF; }
+        // the cabin from above, front at the top
+        cabin.set(x + 24, y + 56, x + 24 + 520, y + HT - 24);
+        d.rect(c, cabin.left, cabin.top, cabin.width(), cabin.height(), 28, Pal.TRACK);
+        d.line(c, cabin.centerX(), cabin.top + 16, cabin.centerX(), cabin.bottom - 16, Pal.EDGE, 2);
+        d.line(c, cabin.left + 16, cabin.centerY(), cabin.right - 16, cabin.centerY(), Pal.EDGE, 2);
         for (int i = 0; i < 4; i++) {
-            final int n = i;
-            TrailPage.flatButton(c, d, x + 24 + (i % 2) * (bw + 12), y + 60 + (i / 2) * 76, bw, 64, SEATS[i], now == i,
-                    hit(new Runnable() { public void run() { seat(n < 2 ? 0 : n - 1, n == 1); } }));
+            float sx = cabin.left + cabin.width() * (i % 2 == 0 ? 0.27f : 0.73f), sy = cabin.top + cabin.height() * (i < 2 ? 0.3f : 0.72f);
+            d.rect(c, sx - 52, sy - 44, 104, 88, 20, Pal.CARD2);
+            d.text(c, sx, sy + 7, i == 1 ? "You" : "", 19, Pal.DIM, Draw.MED, Draw.C);
         }
-        d.wrap(c, x + 24, y + 244, w - 48, "Whole car, Front and Rear use the factory's values. Its Front was made for left-hand drive: it waits for the left "
-                + "speakers. Driver is the same thing mirrored for this car, so the music sits in front of you instead of at the right door.", 18, Pal.TEXT, Draw.MED, 26);
+        d.text(c, cabin.left + 20, cabin.top + 30, "FRONT", 16, Pal.DIM, Draw.MED, Draw.L, 0.08f);
+        d.text(c, cabin.left + 20, cabin.bottom - 16, "REAR", 16, Pal.DIM, Draw.MED, Draw.L, 0.08f);
+        if (b != null && f != null) {
+            float px = cabin.centerX() + b / 10f * cabin.width() / 2, py = cabin.centerY() - f / 10f * cabin.height() / 2;
+            px = Math.max(cabin.left + 24, Math.min(cabin.right - 24, px)); py = Math.max(cabin.top + 24, Math.min(cabin.bottom - 24, py));
+            d.circle(c, px, py, 24, Pal.AMB); d.circle(c, px, py, 9, Pal.CARD);
+        }
+        float rx = cabin.right + 24, rw = x + w - 24 - rx, bw = (rw - 12) / 2;
+        for (int i = 0; i < PLACES.length; i++) {
+            final int[] at = PLACE[i];
+            TrailPage.flatButton(c, d, rx + (i % 2) * (bw + 12), y + 56 + (i / 2) * 76, bw, 64, PLACES[i], b != null && f != null && b == at[0] && f == at[1],
+                    hit(new Runnable() { public void run() { place(at[0], at[1]); } }));
+        }
+        d.text(c, rx, y + 240, "Left / right", 20, Pal.DIM, Draw.MED, Draw.L);
+        d.text(c, rx + rw, y + 240, b == null ? Draw.DASH : b == 0 ? "middle" : Math.abs(b) + (b < 0 ? " left" : " right"), 21, Pal.TEXT, Draw.MED, Draw.R);
+        d.text(c, rx, y + 276, "Front / rear", 20, Pal.DIM, Draw.MED, Draw.L);
+        d.text(c, rx + rw, y + 276, f == null ? Draw.DASH : f == 0 ? "middle" : Math.abs(f) + (f < 0 ? " rear" : " front"), 21, Pal.TEXT, Draw.MED, Draw.R);
+        d.wrap(c, rx, y + 324, rw, "Drag the dot, or tap a place. It turns the speakers on the other side down. The car remembers it.", 18, Pal.DIM, Draw.MED, 25);
 
-        x = 608; w = 680;
-        d.card(c, x, y, w, HT, "SPEAKER DELAY", null, 0);
-        for (int i = 0; i < 6; i++) step(c, d, x + (i % 2 == 0 ? w / 2 - 34 : w - 34), y + 122 + (i / 2) * 112, SPEAKER_NAME[i], SPEAKER[i], v);
-        d.wrap(c, x + 24, y + 418, w - 48, "Hold back the speakers closest to you. 1 ms is about 34 cm.", 17, Pal.DIM, Draw.MED, 23);
-
-        x = 1304; w = 584;
-        d.card(c, x, y, w, HT, "THE CAR'S OWN SETTINGS", null, 0);
-        ownStep(c, d, x, y + 100, w, "Balance", CarSound.BALANCE, "left", "right");
-        ownStep(c, d, x, y + 180, w, "Fade", CarSound.FADE, "rear", "front");
-        d.text(c, x + 24, y + 254, "Louder with speed", 21, Pal.TEXT, Draw.MED, Draw.L);
+        x = 948; w = 940;
+        d.card(c, x, y, w, HT, "SOUND THAT FOLLOWS THE DRIVE", null, 0);
+        auto(c, d, x, y + 92, w, "Quieter in reverse", "The music drops while you're in R, then comes back.", SoundAuto.K_REVERSE);
+        auto(c, d, x, y + 172, w, "Louder with a window open", "Three steps up with a window or the sunroof open, never above " + SoundAuto.MAX + ".", SoundAuto.K_WINDOW);
+        auto(c, d, x, y + 252, w, "Motorway sound at speed", CarSound.on(car.prefs) ? "The Motorway preset from 90 km/h, your own again below 75." : "Needs Amplifier tuning on.", SoundAuto.K_ROAD);
+        d.text(c, x + 24, y + 334, "Louder with speed", 21, Pal.TEXT, Draw.MED, Draw.L);
+        d.text(c, x + w - 24, y + 334, "the car's own setting", 17, Pal.DIM, Draw.MED, Draw.R);
         final Integer sp = car.demo ? Integer.valueOf(0) : CarSound.own[CarSound.SPEED_VOL];
         float sw = (w - 48 - 36) / 4;
         for (int i = 0; i < 4; i++) {
             final int n = i;
-            TrailPage.flatButton(c, d, x + 24 + i * (sw + 12), y + 276, sw, 56, SPEEDS[i], sp != null && sp == i,
+            TrailPage.flatButton(c, d, x + 24 + i * (sw + 12), y + 356, sw, 60, SPEEDS[i], sp != null && sp == i,
                     hit(new Runnable() { public void run() { CarSound.own[CarSound.SPEED_VOL] = n; car.controls.soundOwn("Sound with speed " + SPEEDS[n].toLowerCase(java.util.Locale.US), CarSound.SPEED_VOL, n); } }));
         }
-        d.wrap(c, x + 24, y + 372, w - 48, "The car remembers these itself, and they stay as they are when the amplifier tuning is off.", 18, Pal.DIM, Draw.MED, 25);
     }
 
-    private void ownStep(Canvas c, Draw d, float x, float cy, float w, final String name, final int which, String neg, String pos) {
-        Integer v = car.demo ? Integer.valueOf(0) : CarSound.own[which];
-        d.text(c, x + 24, cy + 7, name, 21, Pal.TEXT, Draw.MED, Draw.L);
-        d.text(c, x + w - 24 - 268, cy + 7, v == null ? "" : v == 0 ? "middle" : v < 0 ? neg : pos, 18, Pal.DIM, Draw.MED, Draw.R);
-        RectF minus = hit(new Runnable() { public void run() { own("Sound " + name.toLowerCase(java.util.Locale.US), which, -1); } });
-        RectF plus = hit(new Runnable() { public void run() { own("Sound " + name.toLowerCase(java.util.Locale.US), which, 1); } });
-        SettingsPage.stepper(c, d, x + w - 24, cy, v == null ? Draw.DASH : String.valueOf(Math.abs(v)), minus, plus);
+    private void auto(Canvas c, Draw d, float x, float cy, float w, String name, String what, final String key) {
+        final boolean on = SoundAuto.on(car.prefs, key);
+        d.text(c, x + 24, cy - 3, name, 21, Pal.TEXT, Draw.MED, Draw.L);
+        d.textFit(c, x + 24, cy + 23, what, 17, w - 48 - 96, Pal.DIM, Draw.MED, Draw.L);
+        SettingsPage.toggle(c, d, x + w - 24, cy, on, hit(new Runnable() { public void run() { car.prefs.edit().putBoolean(key, !on).apply(); } }));
     }
 
     // ---------------------------------------------------------------- App effects (Android's own, 2026-12-19)

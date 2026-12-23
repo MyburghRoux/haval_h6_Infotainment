@@ -90,8 +90,8 @@ public class WriteGuardTest {
         assertTrue("the cluster messages weren't found, so the scan is broken", inCluster >= 5);
         assertTrue("the theme switch wasn't found, so the scan is broken", inTheme == 1);
         assertTrue("one Expert preset write, in Controls", inExpert == 1);
-        assertTrue("the popup guard sets and restores one key", inPopup == 2);
-        assertTrue("the volume popup key is set and restored, in Controls and PopupGuard", inVolPopup == 4);
+        assertTrue("the popup guard sets, holds and restores one key", inPopup == 3);
+        assertTrue("the volume popup key is set, held and restored, in Controls and PopupGuard", inVolPopup == 5);
         assertTrue("one head-unit switch write, in Controls (projection keys and the Test tab's listed keys)", inProjection == 1);
     }
 

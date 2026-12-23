@@ -134,20 +134,22 @@ set one.
 
 All from our own recon of the head unit, in `CarSound.java`:
 
-- **Calls:** `aptiv.support.car.AptivCarAudio`. DTS, bass boost, levels and the equaliser go through
-  `setTuningCommand(TuningCommands, count, 8 floats)`; delays through `setSpeakerDelay`; balance, fade,
+- **Calls:** `aptiv.support.car.AptivCarAudio`. DTS, bass boost and the equaliser go through
+  `setTuningCommand(TuningCommands, count, 8 floats)`; balance, fade,
   speed volume, seat and DTS on/off have their own calls, which the car also remembers.
 - **Limits:** GWM's Engineer Mode sound screen (labels as `name#min#max#scale`). The sound driver
   (`vendor.aptiv.audiocontrol@1.0-service`) passes tuning commands on unchecked, so `CarSound.allowed`
   checks each one. Equaliser gain is held to ±10 dB, as the car's own tone control.
 - **Stock values:** `vendor/aptiv/audio/B01G_*_Speaker_Calibration.xml` (all four B01 files are the same).
   It lists whole car, front, rear and off. The listening mode isn't in it.
-- **Read-back:** delays (from the driver) and the car's own settings. The library's getters for tuning
+- **Read-back:** the car's own settings only. The library's getters for tuning
   commands only repeat what the same app sent, so the page says "sent", not "confirmed".
 - **Reloads:** setting the seat or DTS makes the driver load the factory table; with DTS off it then sends the
   car's own bass, mid and treble again. The car makes that call itself at every start.
-- **Only what changed is sent** (`CarSound.changes`). 1.19 and 1.20 sent the whole tune for every on and off, the
-  unchanged levelling values included, and in the car the volume climbed slowly after each (2026-12-23). The amplifier
-  most likely starts its levelling over for each of those commands. DTS effects aren't sent while DTS is off.
+- **Levelling is off limits.** In the car (2026-12-23) switching ALE and the auto leveler off and on drove the volume
+  to its maximum, and it stayed so until a head unit restart; 1.19 and 1.20 re-sent those values with every change and
+  the volume climbed. Since 1.23 H6 Dash has no such command (`CarSound.allowed` refuses them, SoundTest checks it).
+- **Only what changed is sent** (`CarSound.changes`), and DTS effects not while DTS is off.
+- **Seat and speaker delays** were taken by the driver but made no difference to be heard, so they were removed in 1.23.
 - **Switching the tuning off** undoes the changes, flattens the equaliser and, with DTS off, sends the car's own tone
   again. The factory's tone frequencies and widths are unknown; only a head unit restart surely brings those back.

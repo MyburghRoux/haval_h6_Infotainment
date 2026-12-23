@@ -150,9 +150,9 @@ final class AptivBridge {
         try { mSetVol.invoke(audio, vgMedia, v); return null; } catch (Throwable t) { return CarBridge.why(t); }
     }
 
-    // ---- the amplifier's sound (2026-12-23, CarSound): the same class's tuning commands, speaker delays and the
+    // ---- the amplifier's sound (2026-12-23, CarSound): the same class's tuning commands and the
     // car's own sound settings. The library's "get" for a tuning command only repeats what this app sent, so those
-    // aren't read; the delays come back from the sound driver and the car's settings from the car service.
+    // aren't read; the car's settings come from the car service.
     boolean soundReady() { return audioReady(); }
 
     /** The nth constant of one of the library's lists, or null. */
@@ -173,23 +173,6 @@ final class AptivBridge {
                     .invoke(audio, Enum.valueOf(cmds, "TUNING_CMD_" + name), f.length, v[0], v[1], v[2], v[3], v[4], v[5], v[6], v[7]);
             return null;
         } catch (Throwable t) { return CarBridge.why(t); }
-    }
-    /** Speaker 0 front left, 1 front right, 2 rear left, 3 rear right, 4 centre, 5 subwoofer. Null when sent. */
-    String sendDelay(int speaker, float ms) {
-        if (!audioReady()) return "the car's sound service isn't available";
-        try {
-            Object sp = nth("SpeakerPosition", speaker);
-            audio.getClass().getMethod("setSpeakerDelay", sp.getClass(), float.class).invoke(audio, sp, ms);
-            return null;
-        } catch (Throwable t) { return CarBridge.why(t); }
-    }
-    /** What the sound driver holds for a speaker, or null. */
-    Float delay(int speaker) {
-        if (!audioReady()) return null;
-        try {
-            Object sp = nth("SpeakerPosition", speaker);
-            return (Float) audio.getClass().getMethod("getSpeakerDelay", sp.getClass()).invoke(audio, sp);
-        } catch (Throwable t) { return null; }
     }
     /** One of the car's own sound settings (CarSound.BALANCE ...), or null. */
     Integer sound(int which) {

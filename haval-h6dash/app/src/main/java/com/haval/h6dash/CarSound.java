@@ -7,29 +7,30 @@ import java.util.List;
 import java.util.Locale;
 
 /**
- * The amplifier's own sound tuning (driver, 2026-12-23): the equaliser, DTS, bass boost, levels and speaker delays
+ * The amplifier's own sound tuning (driver, 2026-12-23): the equaliser, DTS and bass boost
  * inside the car's sound chip, so it works on every source, the radio included. All of it from our own recon:
- *  - the calls: aptiv.support.car.AptivCarAudio (setTuningCommand, setSpeakerDelay, ...)
+ *  - the calls: aptiv.support.car.AptivCarAudio (setTuningCommand, ...)
  *  - the limits: GWM's Engineer Mode sound screen, whose labels carry name#min#max. The sound driver checks nothing
  *    itself, so nothing outside them may leave here (allowed(), and Controls asks it for every single command)
  *  - the stock values: vendor/aptiv/audio/B01G_*_Speaker_Calibration.xml, the same in all four B01 files, for DTS on.
  *    The equaliser's frequencies and widths aren't in it: 80, 800, 8000 Hz and 0.7 are ours, the factory's are unknown.
- * The car keeps its own bass/mid/treble, balance, fade, speed volume, seat and DTS switch; the tuning commands and
- * delays it forgets when the head unit restarts, so H6 Dash sends them again at each start (tick).
+ * The car keeps its own bass/mid/treble, balance, fade, speed volume, seat and DTS switch; the tuning commands it
+ * forgets when the head unit restarts, so H6 Dash sends them again at each start (tick).
+ * Not here, on purpose: the levelling commands (ALE, auto leveler, limit, reference, input gain) drove the volume to
+ * its maximum in the car, and the seat and speaker delays made no difference anyone could hear (driver, 2026-12-23).
  */
 final class CarSound {
     private CarSound() {}
     static final String K_ON = "csnd.on", K_TUNE = "csnd.tune", K_PRESET = "csnd.preset", K_SLOT = "csnd.slot";
 
     // What a value belongs to, so a change sends only its own group.
-    static final int EQ = 1, MODE = 2, STAGE = 4, BASS = 8, LEVEL = 16, DELAY = 32, ALL = 63;
+    static final int EQ = 1, MODE = 2, STAGE = 4, BASS = 8, ALL = 15;
 
     // The values of a tune, by index. The equaliser's come in threes: frequency, width (Q), gain.
     static final int BASS_HZ = 0, BASS_Q = 1, BASS_DB = 2, MID_HZ = 3, MID_Q = 4, MID_DB = 5, TREB_HZ = 6, TREB_Q = 7, TREB_DB = 8,
             LISTEN = 9, FOCUS_F = 10, FOCUS_R = 11, FOCUS_C = 12, CENTRE = 13, PHANTOM = 14,
             BOOST_F = 15, BOOST_R = 16, BOOST_S = 17, BOOST_F_AMT = 18, BOOST_R_AMT = 19,
-            LEVELER = 20, ALE = 21, LIMIT = 22, REF = 23, SMOOTH = 24, INPUT = 25,
-            D_FL = 26, D_FR = 27, D_RL = 28, D_RR = 29, D_C = 30, D_SUB = 31, N = 32;
+            N = 20;
     /** min, max, step, stock, group. */
     private static final float[][] T = {
             {20, 300, 5, 80, EQ}, {0.3f, 5, 0.1f, 0.7f, EQ}, {-10, 10, 0.5f, 0, EQ},
@@ -38,8 +39,6 @@ final class CarSound {
             {-1, 4, 1, -1, MODE},                              // -1: leave the car's own mode alone
             {0, 1, 1, 1, STAGE}, {0, 1, 1, 1, STAGE}, {0, 1, 1, 1, STAGE}, {0, 1, 0.05f, 0.5f, STAGE}, {0, 1, 1, 1, STAGE},
             {0, 1, 1, 1, BASS}, {0, 1, 1, 1, BASS}, {0, 1, 1, 0, BASS}, {0, 1, 0.05f, 0.42f, BASS}, {0, 1, 0.05f, 0.33f, BASS},
-            {0, 1, 1, 1, LEVEL}, {0, 1, 1, 1, LEVEL}, {-6, 0, 0.5f, -3, LEVEL}, {-24, 0, 1, -3, LEVEL}, {0, 2, 0.1f, 0.3f, LEVEL}, {0.2f, 1, 0.05f, 1, LEVEL},
-            {0, 10, 0.1f, 0, DELAY}, {0, 10, 0.1f, 0, DELAY}, {0, 10, 0.1f, 0, DELAY}, {0, 10, 0.1f, 0, DELAY}, {0, 10, 0.1f, 0, DELAY}, {0, 10, 0.1f, 0, DELAY},
     };
 
     static float clamp(int i, float v) { return Float.isNaN(v) ? T[i][3] : Math.max(T[i][0], Math.min(T[i][1], v)); }
@@ -52,46 +51,17 @@ final class CarSound {
         return clamp(i, Math.round(n * s * 1000) / 1000f);
     }
 
-    // ---------------------------------------------------------------- stock, by seat
-    static final int SEAT_ALL = 0, SEAT_FRONT = 1, SEAT_REAR = 2;
-    /** The factory table's delays (ms) FL, FR, RL, RR, and its centre, front boost and rear boost amounts. */
-    private static final float[][] SEAT_DELAY = {{0, 0, 0, 0}, {1.7f, 0.1f, 1.4f, 0}, {0, 0, 0.1f, 0.6f}};
+    // ---------------------------------------------------------------- stock, by the car's own seat setting
+    static final int SEAT_ALL = 0;
+    /** The factory table's centre, front boost and rear boost amounts for whole car, front and rear. */
     private static final float[][] SEAT_AMT = {{0.5f, 0.42f, 0.33f}, {0.47f, 0.38f, 0.33f}, {0.5f, 0.24f, 0.48f}};
-    /**
-     * The driver's seat of a right-hand drive car. The factory's "front" setting holds the left speakers back 1.7 and
-     * 1.4 ms: a left-hand drive driver sits next to those. Mirrored, the right ones wait.
-     */
-    static final float[] DRIVER_DELAY = {0.1f, 1.7f, 0, 1.4f};
 
     static float[] stock(int seat) {
         float[] v = new float[N];
         for (int i = 0; i < N; i++) v[i] = T[i][3];
-        return seated(v, seat);
-    }
-    /** The tune with the factory's stage, bass and delays for a seat; the rest as it was. */
-    static float[] seated(float[] from, int seat) {
-        float[] v = from.clone();
-        for (int i = 0; i < N; i++) if ((group(i) & (STAGE | BASS | DELAY)) != 0) v[i] = T[i][3];
         int s = seat < 0 || seat > 2 ? 0 : seat;
-        System.arraycopy(SEAT_DELAY[s], 0, v, D_FL, 4);
         v[CENTRE] = SEAT_AMT[s][0]; v[BOOST_F_AMT] = SEAT_AMT[s][1]; v[BOOST_R_AMT] = SEAT_AMT[s][2];
         return v;
-    }
-    static float[] driver(float[] from) {
-        float[] v = seated(from, SEAT_ALL);
-        System.arraycopy(DRIVER_DELAY, 0, v, D_FL, 4);
-        return v;
-    }
-    static boolean isDriver(float[] v) { for (int i = 0; i < 4; i++) if (Math.abs(v[D_FL + i] - DRIVER_DELAY[i]) > 0.01) return false; return true; }
-
-    /** Which of the factory's seats a tune's delays are, or -1. */
-    static int seatOf(float[] v) {
-        for (int s = 0; s < 3; s++) {
-            boolean same = true;
-            for (int i = 0; i < 4; i++) same &= Math.abs(v[D_FL + i] - SEAT_DELAY[s][i]) <= 0.01;
-            if (same) return s;
-        }
-        return -1;
     }
 
     // ---------------------------------------------------------------- presets (the equaliser only)
@@ -110,6 +80,8 @@ final class CarSound {
     static boolean on(SharedPreferences p) { return p.getBoolean(K_ON, false); }
     static int presetNo(SharedPreferences p) { return p.getInt(K_PRESET, 0); }   // -1: set by hand
     static float[] tune(SharedPreferences p) { float[] v = parse(p.getString(K_TUNE, null)); if (v != null) return v; Integer s = own[SEAT]; return stock(s == null ? SEAT_ALL : s); }
+    /** What the amplifier should play now: the kept tune, at speed with the Motorway equaliser (SoundAuto). */
+    static float[] playing(SharedPreferences p) { float[] v = tune(p); return SoundAuto.motorway ? preset(v, 4) : v; }
     static float[] slot(SharedPreferences p, int s) { return parse(p.getString(K_SLOT + s, null)); }
     static void save(SharedPreferences p, float[] v, int preset) { p.edit().putString(K_TUNE, text(v)).putInt(K_PRESET, preset).putBoolean(K_ON, true).apply(); }
     static void saveSlot(SharedPreferences p, int s, float[] v) { p.edit().putString(K_SLOT + s, text(v)).apply(); }
@@ -119,11 +91,11 @@ final class CarSound {
         for (float f : v) b.append(',').append(f);
         return b.toString();
     }
-    /** Null when it isn't a tune; anything out of range is pulled back in. */
+    /** Null when it isn't a tune; anything out of range is pulled back in. Up to 1.22 a tune had 12 more values (levels, delays): left out. */
     static float[] parse(String s) {
         if (s == null) return null;
         String[] a = s.split(",");
-        if (a.length != N + 1 || !"1".equals(a[0])) return null;
+        if ((a.length != N + 1 && a.length != N + 13) || !"1".equals(a[0])) return null;
         float[] v = new float[N];
         try { for (int i = 0; i < N; i++) v[i] = clamp(i, Float.parseFloat(a[i + 1])); } catch (NumberFormatException e) { return null; }
         return v;
@@ -135,17 +107,9 @@ final class CarSound {
         Cmd(String name, float... f) { this.name = name; this.f = f; }
         @Override public String toString() { return name + java.util.Arrays.toString(f); }
     }
-    /** The tuning commands for the groups asked for (delays go their own way, see Controls). Names as the car's library has them. */
+    /** The tuning commands for the groups asked for. Names as the car's library has them. */
     static List<Cmd> commands(float[] v, int groups) {
         List<Cmd> l = new ArrayList<Cmd>();
-        if ((groups & LEVEL) != 0) {
-            l.add(new Cmd("DTS_INPUT_GAIN", v[INPUT]));
-            l.add(new Cmd("ENABLE_ALE_CONTROL", v[ALE]));
-            l.add(new Cmd("ENABLE_AUTO_LEVELER", v[LEVELER]));
-            l.add(new Cmd("ALE_LIM_TARGET_LEVEL", v[LIMIT]));
-            l.add(new Cmd("ALE_REF_LEVEL", v[REF]));
-            l.add(new Cmd("ALE_CONTOL_SMOOTH_TIME", v[SMOOTH]));   // the library's own spelling
-        }
         if ((groups & MODE) != 0 && v[LISTEN] >= 0) l.add(new Cmd("DTS_LISTEN_MODE", v[LISTEN]));
         if ((groups & STAGE) != 0) {
             l.add(new Cmd("ENABLE_DTS_FOCUS_POS", 0, v[FOCUS_F]));
@@ -169,7 +133,7 @@ final class CarSound {
     static final int DTS_ONLY = MODE | STAGE | BASS;
     /**
      * What the amplifier holds when H6 Dash has sent nothing: the factory table. The equaliser's NaN: its factory
-     * frequencies are unknown, so it differs from every tune. With DTS off the table has no delays.
+     * frequencies are unknown, so it differs from every tune.
      */
     static float[] factory(int seat, boolean dts) {
         float[] v = stock(dts ? seat : SEAT_ALL);
@@ -178,8 +142,7 @@ final class CarSound {
     }
     /**
      * Only the commands that change something from one state to the other. Sending all of it each time made the volume
-     * climb slowly after every change (driver, 2026-12-23): the levelling values went along unchanged, and the
-     * amplifier most likely starts its levelling over for each of them.
+     * climb after every change (driver, 2026-12-23), then because of the levelling values, which are gone now.
      */
     static List<Cmd> changes(float[] from, float[] to, boolean dts) {
         int groups = dts ? ALL : ALL & ~DTS_ONLY;
@@ -197,11 +160,7 @@ final class CarSound {
         if (f == null) return false;
         if (f.length == 1) {
             if ("DTS_LISTEN_MODE".equals(n)) return in(f[0], 0, 4) && f[0] == (int) f[0];
-            if ("ENABLE_DTS_PHANTOM_SPEAKER".equals(n) || "ENABLE_ALE_CONTROL".equals(n) || "ENABLE_AUTO_LEVELER".equals(n)) return sw(f[0]);
-            if ("ALE_LIM_TARGET_LEVEL".equals(n)) return in(f[0], -6, 0);
-            if ("ALE_REF_LEVEL".equals(n)) return in(f[0], -50, 0);
-            if ("ALE_CONTOL_SMOOTH_TIME".equals(n)) return in(f[0], 0, 2);
-            return "DTS_INPUT_GAIN".equals(n) && in(f[0], 0, 1);
+            return "ENABLE_DTS_PHANTOM_SPEAKER".equals(n) && sw(f[0]);
         }
         if (f.length == 2 && (f[0] == 0 || f[0] == 1 || f[0] == 2)) {
             if ("ENABLE_DTS_FOCUS_POS".equals(n) || "ENABLE_DTS_TRUE_BASS_POS".equals(n)) return sw(f[1]);
@@ -213,11 +172,10 @@ final class CarSound {
         }
         return false;
     }
-    static boolean allowedDelay(int speaker, float ms) { return speaker >= 0 && speaker <= 5 && in(ms, 0, 10); }
 
     // ---------------------------------------------------------------- the car's own sound settings (it keeps and reports these)
     static final int BALANCE = 0, FADE = 1, SPEED_VOL = 2, SEAT = 3, DTS = 4, TONE_BASS = 5, TONE_MID = 6, TONE_TREBLE = 7, OWN = 8;
-    /** What H6 Dash may set of these. The seat goes through the tune instead (seated, driver); bass, mid and treble are only read. */
+    /** What H6 Dash may set of these. The seat, bass, mid and treble are only read. */
     static boolean allowedOwn(int which, int v) {
         switch (which) {
             case BALANCE: case FADE: return v >= -10 && v <= 10;
@@ -260,6 +218,7 @@ final class CarSound {
     static void tick(Car c) {
         AptivBridge a = c.aptiv;
         if (c.demo || a == null) return;
+        SoundAuto.tick(c);
         if (pageShown && a.soundReady()) readOwn(a);
         boolean run = Auto.running(c), send = false;
         if (!on(c.prefs)) {   // switched on later, the page sends it; nothing to put back
@@ -297,10 +256,8 @@ final class CarSound {
             case BASS_HZ: case MID_HZ: case TREB_HZ: return v >= 1000 ? trim(v / 1000, 2) + " kHz" : Math.round(v) + " Hz";
             case BASS_Q: case MID_Q: case TREB_Q: return String.format(Locale.US, "%.1f", v);
             case BASS_DB: case MID_DB: case TREB_DB: return (v > 0 ? "+" : "") + trim(v, 1) + " dB";
-            case LIMIT: case REF: return trim(v, 1) + " dB";
-            case SMOOTH: return String.format(Locale.US, "%.1f s", v);
-            case CENTRE: case BOOST_F_AMT: case BOOST_R_AMT: case INPUT: return Math.round(v * 100) + "%";
-            default: return i >= D_FL ? String.format(Locale.US, "%.1f ms", v) : String.valueOf(Math.round(v));
+            case CENTRE: case BOOST_F_AMT: case BOOST_R_AMT: return Math.round(v * 100) + "%";
+            default: return String.valueOf(Math.round(v));
         }
     }
     private static String trim(float v, int places) {

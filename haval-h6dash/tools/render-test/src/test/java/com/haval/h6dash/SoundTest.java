@@ -54,7 +54,6 @@ public class SoundTest {
             check(v);
         }
         for (int s = 0; s < 3; s++) check(CarSound.stock(s));
-        check(CarSound.driver(CarSound.stock(0)));
         for (int p = 0; p < CarSound.PRESETS.length; p++) {
             float[] v = CarSound.preset(CarSound.stock(0), p);
             check(v);
@@ -67,24 +66,24 @@ public class SoundTest {
         assertFalse(CarSound.allowed("DTS_FOCUS_GAIN", new float[]{3, 0.5f}));
         assertFalse("not one of ours", CarSound.allowed("VOLUME_TABLE_RANGE", new float[]{0}));
         assertFalse("not one of ours", CarSound.allowed("BEEP_CONTROL", new float[]{0, 0}));
-        assertFalse(CarSound.allowedDelay(0, 10.5f)); assertFalse(CarSound.allowedDelay(6, 1)); assertFalse(CarSound.allowedDelay(0, Float.NaN));
+        // the levelling drove the volume to its maximum in the car (2026-12-23): none of it may leave
+        for (String n : new String[]{"ENABLE_ALE_CONTROL", "ENABLE_AUTO_LEVELER", "ALE_LIM_TARGET_LEVEL", "ALE_REF_LEVEL", "ALE_CONTOL_SMOOTH_TIME", "DTS_INPUT_GAIN", "ALE_PASSTHROUGH_LEVEL"})
+            for (float x : new float[]{-3, 0, 0.3f, 1}) assertFalse(n, CarSound.allowed(n, new float[]{x}));
         assertFalse(CarSound.allowedOwn(CarSound.BALANCE, 11)); assertFalse(CarSound.allowedOwn(CarSound.SPEED_VOL, 4)); assertFalse(CarSound.allowedOwn(CarSound.OWN, 0));
     }
     private static void check(float[] v) {
         for (CarSound.Cmd k : CarSound.commands(v, CarSound.ALL)) assertTrue(k.toString(), CarSound.allowed(k.name, k.f));
-        for (int i = 0; i < 6; i++) assertTrue(CarSound.allowedDelay(i, v[CarSound.D_FL + i]));
     }
 
     @Test public void tunesSurviveBeingKept() {
-        float[] v = CarSound.driver(CarSound.preset(CarSound.stock(0), 2));
+        float[] v = CarSound.preset(CarSound.stock(0), 2);
+        assertArrayEquals("a tune kept by 1.22, with its levels and delays", v, CarSound.parse(CarSound.text(v) + ",0,0,-6,-24,2,0.2,1.7,0,1.4,0,0,0"), 0);
         assertArrayEquals(v, CarSound.parse(CarSound.text(v)), 0);
         assertNull(CarSound.parse(null)); assertNull(CarSound.parse("1,2,3")); assertNull(CarSound.parse("nonsense"));
         float[] odd = v.clone(); odd[CarSound.BASS_DB] = 40;
         assertEquals("pulled back in", 10, CarSound.parse(CarSound.text(odd))[CarSound.BASS_DB], 0);
         assertEquals(0.45f, CarSound.step(CarSound.BOOST_F_AMT, 0.42f, 1), 1e-4);
         assertEquals(0.4f, CarSound.step(CarSound.BOOST_F_AMT, 0.42f, -1), 1e-4);
-        assertEquals(1.8f, CarSound.step(CarSound.D_FR, 1.7f, 1), 1e-4);
-        assertEquals(1.6f, CarSound.step(CarSound.D_FR, 1.7f, -1), 1e-4);
         assertEquals(10f, CarSound.step(CarSound.BASS_DB, 10, 1), 0);
         // the curve: the gain at the band's own frequency, nothing far away
         float[] e = CarSound.stock(0); e[CarSound.MID_DB] = 6; e[CarSound.MID_Q] = 2;
@@ -118,45 +117,36 @@ public class SoundTest {
         assertEquals(-1, CarSound.presetNo(car.prefs));
         assertTrue(CarSound.tune(car.prefs)[CarSound.BASS_DB] > 0);
 
-        // the driver's seat: the right speakers wait; the car's own seat setting is left alone
-        p.view = SoundPage.V_SPEAKERS; shot(a, "sound-speakers");
-        AptivCarAudio.SENT.clear();
-        p.tap(32 + 24 + 250 + 12 + 100, 152 + 60 + 32);
-        done(car, "sent to the amplifier");
-        noLoad();
-        assertArrayEquals(new float[]{0.1f, 1.7f, 0, 1.4f, 0, 0, 0}, AptivCarAudio.DELAY, 0.001f);
-        shot(a, "sound-driver");
-
-        // the car's own balance, confirmed; one step at a time, from where the car says it is
+        // where the sound is: a place, then the cabin picture; only what changes is sent, once the finger lifts
+        p.view = SoundPage.V_POSITION; shot(a, "sound-position");
         AptivCarAudio.SENT.clear();
         car.controls.soundOwn("Sound balance", CarSound.BALANCE, 12);
         assertTrue(car.controls.last, car.controls.last.contains("not allowed"));
-        p.tap(1304 + 584 - 24 - 28, 152 + 100);
-        done(car, "car confirmed");
-        assertEquals("[balance 1]", AptivCarAudio.SENT.toString());
-
-        // the front seat: the factory's values for it, as part of the tune
+        p.tap(576 + 24 + 152 + 40, 152 + 56 + 32);   // Driver
+        done(car, "fade 3: car confirmed");
+        assertEquals("[balance 4, fade 3]", AptivCarAudio.SENT.toString());
+        shot(a, "sound-position-driver");
         AptivCarAudio.SENT.clear();
-        p.tap(32 + 24 + 100, 152 + 60 + 76 + 32);
-        done(car, "sent to the amplifier");
-        noLoad();
-        assertArrayEquals(new float[]{1.7f, 0.1f, 1.4f, 0, 0, 0, 0}, AptivCarAudio.DELAY, 0.001f);
-        assertEquals(1, CarSound.seatOf(CarSound.tune(car.prefs)));
+        assertTrue(p.dragStart(316, 398)); p.dragMove(200, 398); p.dragMove(186, 398);
+        assertEquals("[]", AptivCarAudio.SENT.toString());
+        p.dragEnd(186, 398);
+        done(car, "fade 0: car confirmed");
+        assertEquals("[balance -5, fade 0]", AptivCarAudio.SENT.toString());
 
         // surround: the DTS switch loads the factory table, so the tune follows (without the levelling, which wasn't changed)
         p.view = SoundPage.V_SURROUND; shot(a, "sound-surround");
         AptivCarAudio.SENT.clear();
-        p.tap(32 + 452 - 24 - 36, 152 + 36);
+        p.tap(32 + 608 - 24 - 36, 152 + 36);
         done(car, "car confirmed");
         assertEquals("dts false", AptivCarAudio.SENT.get(0));
         assertTrue(AptivCarAudio.SENT.toString().contains("AUDIO_EQ_PARAMS"));
         levelsLeftAlone();
         assertFalse("DTS is off: its effects aren't sent", AptivCarAudio.SENT.toString().contains("TRUE_BASS") || AptivCarAudio.SENT.toString().contains("FOCUS"));
         shot(a, null);   // the switch goes by what the page last drew
-        p.tap(32 + 452 - 24 - 36, 152 + 36);   // and on again
+        p.tap(32 + 608 - 24 - 36, 152 + 36);   // and on again
         done(car, "car confirmed");
         assertTrue(AptivCarAudio.dts);
-        p.tap(32 + 24 + 196 + 12 + 60, 152 + 80 + 28);   // Music
+        p.tap(32 + 24 + 274 + 12 + 60, 152 + 80 + 28);   // Music
         done(car, "sent to the amplifier");
         assertEquals("DTS_LISTEN_MODE[2.0]", AptivCarAudio.SENT.get(AptivCarAudio.SENT.size() - 1));
 
@@ -169,7 +159,6 @@ public class SoundTest {
         assertTrue(s, s.contains("AUDIO_EQ_PARAMS[0.0, 80.0, 0.7, 0.0]"));
         noLoad();
         levelsLeftAlone();
-        assertArrayEquals(new float[7], AptivCarAudio.DELAY, 0);
         assertFalse(CarSound.on(car.prefs));
         p.view = SoundPage.V_APP; shot(a, "sound-app");
         ac.pause().stop().destroy();
@@ -203,15 +192,6 @@ public class SoundTest {
             done(car, "own sound is back");
             assertEquals("[AUDIO_EQ_PARAMS[0.0, 80.0, 0.7, 0.0], AUDIO_EQ_PARAMS[1.0, 800.0, 0.7, 0.0], AUDIO_EQ_PARAMS[2.0, 8000.0, 0.7, 0.0], tone 0=7, tone 1=5, tone 2=6]", AptivCarAudio.SENT.toString());
         }
-        // a level the driver did change goes out alone, and off undoes it
-        float[] w = v.clone(); w[CarSound.LEVELER] = 0;
-        CarSound.save(car.prefs, v, 2); car.controls.sound(); done(car, "sent to the amplifier");
-        AptivCarAudio.SENT.clear();
-        CarSound.save(car.prefs, w, 2); car.controls.sound(); done(car, "sent to the amplifier");
-        assertEquals("[ENABLE_AUTO_LEVELER[0.0]]", AptivCarAudio.SENT.toString());
-        car.prefs.edit().putBoolean(CarSound.K_ON, false).commit();
-        car.controls.soundStock(); done(car, "own sound is back");
-        assertTrue(AptivCarAudio.SENT.toString(), AptivCarAudio.SENT.contains("ENABLE_AUTO_LEVELER[1.0]"));
         // the DTS switch with the tuning off: the car's one call and nothing else
         AptivCarAudio.SENT.clear();
         car.controls.soundOwn("Sound DTS on", CarSound.DTS, 1);
@@ -225,6 +205,46 @@ public class SoundTest {
     }
     private static void levelsLeftAlone() { for (String x : AptivCarAudio.SENT) assertFalse(x, x.contains("ALE") || x.contains("LEVELER") || x.contains("INPUT_GAIN")); }
     private static void noLoad() { for (String x : AptivCarAudio.SENT) assertFalse(x, x.startsWith("seat") || x.startsWith("dts ") || x.startsWith("tone")); }
+
+    /** Reverse, an open window and the motorway: off by default, and a volume changed by hand stays. */
+    @Test public void soundFollowsTheDrive() throws Exception {
+        CarPropertyManager.put(Car.P_IGN, 0, 4);
+        AptivCarSettingFunction.VALUES.put(Car.F_WIN_POS[1], Car.POS_UP);
+        ActivityController<MainActivity> ac = open(false);
+        Car car = carOf(ac.get());
+        waitReady(car); pump(3000);
+        SoundAuto.forget();
+        car.stop();   // this test turns the clock itself
+        car.mediaVol = 10; AptivCarAudio.volume = 10; car.gearSel = 2; car.speedKmh = 0;
+        SoundAuto.tick(car); pump(500);
+        assertEquals("off: nothing", 10, AptivCarAudio.volume);
+        car.prefs.edit().putBoolean(SoundAuto.K_REVERSE, true).putBoolean(SoundAuto.K_WINDOW, true).putBoolean(SoundAuto.K_ROAD, true).commit();
+        step(car); assertEquals("down in R", 4, AptivCarAudio.volume);
+        step(car); assertEquals(4, AptivCarAudio.volume);
+        car.gearSel = 8; step(car); assertEquals("back", 10, AptivCarAudio.volume);
+        car.gearSel = 2; step(car); AptivCarAudio.volume = 6; car.gearSel = 8; step(car);
+        assertEquals("the driver's own change stays", 6, AptivCarAudio.volume);
+        step(car); step(car);
+        car.winPos[1] = Car.POS_DOWN; step(car); step(car); step(car);
+        assertEquals("window open", 9, AptivCarAudio.volume);
+        car.winPos[1] = Car.POS_UP; step(car); step(car); step(car);
+        assertEquals("closed", 6, AptivCarAudio.volume);
+        AptivCarAudio.volume = 19; step(car); car.winPos[1] = Car.POS_DOWN; step(car); step(car); step(car);
+        assertEquals("never above", SoundAuto.MAX, AptivCarAudio.volume);
+        // the Motorway equaliser at speed, the driver's own again below
+        CarSound.save(car.prefs, CarSound.preset(CarSound.stock(0), 2), 2);
+        AptivCarAudio.SENT.clear();
+        car.speedKmh = 95; step(car);
+        assertTrue(AptivCarAudio.SENT.toString(), AptivCarAudio.SENT.contains("AUDIO_EQ_PARAMS[0.0, 120.0, 0.6, 4.0]"));
+        AptivCarAudio.SENT.clear();
+        car.speedKmh = 80; step(car); assertEquals("[]", AptivCarAudio.SENT.toString());
+        car.speedKmh = 70; step(car);
+        assertTrue(AptivCarAudio.SENT.toString(), AptivCarAudio.SENT.contains("AUDIO_EQ_PARAMS[0.0, 65.0, 1.0, 5.0]"));
+        levelsLeftAlone();
+        ac.pause().stop().destroy();
+        SoundAuto.forget();
+    }
+    private static void step(Car car) throws Exception { car.mediaVol = AptivCarAudio.volume; SoundAuto.tick(car); pump(500); }
 
     /** A kept tune goes out by itself at the start, twice, and not when Controls refuse nothing else. */
     @Test public void comesBackAfterAStart() throws Exception {
@@ -249,8 +269,8 @@ public class SoundTest {
         MainActivity a = ac.get(); Car car = carOf(a); SoundPage p = (SoundPage) pagesOf(a).get(19);
         pump(4000);
         for (int v = 0; v < 4; v++) { p.view = v; shot(a, null); }
-        p.view = SoundPage.V_SPEAKERS; shot(a, null);
-        p.tap(1304 + 584 - 24 - 28, 152 + 100);   // balance unread: no guess
+        p.view = SoundPage.V_POSITION; shot(a, null);
+        p.tap(200, 300); p.tap(576 + 24 + 152 + 40, 152 + 56 + 32);   // balance unread: no guess
         p.view = SoundPage.V_EQ; shot(a, null);
         p.tap(1400, 152 + 56 + 28);
         done(car, "isn't available");
@@ -261,7 +281,7 @@ public class SoundTest {
     @Test public void dayAndNightLooks() throws Exception { looks(Car.THEME_DAY, "day"); looks(Car.THEME_NIGHT, "night"); }
     private void looks(int theme, String name) throws Exception {
         SharedPreferences sp = org.robolectric.RuntimeEnvironment.getApplication().getSharedPreferences("h6dash", 0);
-        CarSound.save(sp, CarSound.driver(CarSound.preset(CarSound.stock(0), 4)), 4);
+        CarSound.save(sp, CarSound.preset(CarSound.stock(0), 4), 4);
         CarSound.saveSlot(sp, 0, CarSound.tune(sp));
         sp.edit().putInt("theme", theme).commit();
         try {
