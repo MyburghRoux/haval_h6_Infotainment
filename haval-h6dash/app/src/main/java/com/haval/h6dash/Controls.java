@@ -468,6 +468,77 @@ final class Controls {
     private String testArrow(int i) { return car.cluster.sendArrow(TEST_ARROWS[i], TEST_WORDS[i], 200); }
     private String clearTest() { return car.cluster.sendNavigating(false); }
 
+    // ---------------------------------------------------------------- GWM's other cluster designs (driver's yes, 2026-12-23)
+    /**
+     * The designs this model's theme service leaves out. Asked for directly, parked only, and the driver's own comes
+     * back after TRY_MS, at once when the car moves, or at the latest with a head unit restart: the car's own theme
+     * setting isn't touched, and its theme service sends that one at every start.
+     */
+    static final int[] TRY_THEMES = {3, 4, 8};
+    static long tryMs = 20000, answerMs = 8000;   // shorter in tests
+    /** The design shown as a try (0: none), and when it goes; kept: the driver tapped Keep. */
+    volatile int tryId; volatile long tryUntil; volatile boolean tryKept;
+    private volatile int tryBack = 2, tryNo;
+    private int themeSeq = (int) (System.currentTimeMillis() % 9000) + 20000;
+    static String clusterName(int id) { switch (id) { case 1: return "Planet"; case 2: return "Orange"; case 3: return "Sand"; case 4: return "Dials"; case 8: return "Blue"; default: return "theme " + id; } }
+
+    void tryClusterTheme(final int id) {
+        final String what = "Cluster " + clusterName(id);
+        boolean listed = false;
+        for (int t : TRY_THEMES) listed |= t == id;
+        if (!listed) { refuse(what); return; }
+        if (!enabled()) { report(what + ": Controls are off", -1); return; }
+        if (car.demo) { report(what + ": demo mode, nothing sent", -1); return; }
+        if (!parked()) { report(what + ": only while parked", -1); return; }
+        final int my = ++tryNo;
+        new Thread(new Runnable() { public void run() {
+            int own = car.themes.current();
+            if (own != 1 && own != 2) { report(what + ": the car's own theme can't be read, so there's no way back", -1); return; }
+            tryBack = own; tryKept = false;
+            report(what + ": asking the cluster", 0);
+            tryId = id; tryUntil = System.currentTimeMillis() + answerMs + tryMs;
+            String e = askCluster(id);
+            if (tryNo != my) return;
+            if (e != null && !e.equals(NO_ANSWER)) { report(what + ": " + e, -1); clusterBack(); return; }
+            tryUntil = System.currentTimeMillis() + tryMs;
+            report(what + (e == null ? ": the cluster says yes" : ": no answer, look at the cluster"), e == null ? 1 : 0);
+            while (tryNo == my && !tryKept) {
+                if (!parked() || System.currentTimeMillis() >= tryUntil) { clusterBack(); return; }
+                sleep(250);
+            }
+        }}, "h6dash-cluster-theme").start();
+    }
+    private static final String NO_ANSWER = "no answer";
+    /** Null when the cluster took it. */
+    private synchronized String askCluster(int id) {
+        int seq = ++themeSeq;
+        String e = car.cluster.sendClusterTheme(seq, id);
+        if (e != null) return "not sent (" + e + ")";
+        long end = System.currentTimeMillis() + answerMs;
+        while (System.currentTimeMillis() < end) {
+            Integer r = car.clusterThemeAnswer(seq, id);
+            if (r != null && r != 6) { L.i("cluster theme " + id + ": answer " + r); return r == 0 ? null : "the cluster refused it (" + r + ")"; }
+            sleep(150);
+        }
+        return NO_ANSWER;
+    }
+    /** Keep the design that is on now, until the head unit restarts. */
+    void keepClusterTheme() {
+        if (tryId == 0) return;
+        tryKept = true;
+        report("Cluster " + clusterName(tryId) + ": stays until the head unit restarts", 1);
+    }
+    /** The driver's own design again. */
+    void clusterBack() {
+        ++tryNo;
+        final int own = tryBack;
+        new Thread(new Runnable() { public void run() {
+            String e = askCluster(own);
+            tryId = 0; tryKept = false;
+            report("Cluster " + clusterName(own) + (e == null ? ": back" : ": " + e + ". If the cluster looks wrong, restart the head unit"), e == null ? 1 : -1);
+        }}, "h6dash-cluster-theme").start();
+    }
+
     // ---------------------------------------------------------------- tailgate (driver's pick 61, 2026-12-22)
     /**
      * The car's library takes 0 or 1 for the power tailgate and doesn't say which opens it. So the first time, from

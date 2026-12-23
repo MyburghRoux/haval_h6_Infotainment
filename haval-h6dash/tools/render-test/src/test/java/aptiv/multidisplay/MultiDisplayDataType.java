@@ -13,4 +13,10 @@ public class MultiDisplayDataType {
         public void setDistanceToNextArrow(String s) { dist = s; } public void setDistanceToNextArrowUnit(int u) { unit = u; }
         @Override public String toString() { return "arrow " + app + "," + arrow + "," + road + "," + (dist.isEmpty() ? "" + metres : dist + " unit " + unit); }
     }
+    public static class ThemeClusterSettingRequest {
+        public int seq, id = 127, layout, version; public String pkg = "";
+        public void setSequenceNO(int v) { seq = v; } public void setThemeID(int v) { id = v; } public void setLayoutType(int v) { layout = v; }
+        public void setThemePackageName(String v) { pkg = v; } public void setThemeVersion(int v) { version = v; }
+        @Override public String toString() { return "theme " + id + "," + layout + "," + pkg; }
+    }
 }

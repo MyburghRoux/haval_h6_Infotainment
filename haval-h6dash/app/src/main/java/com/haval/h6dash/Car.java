@@ -152,6 +152,8 @@ final class Car {
     static final int P_V_POWER_MODE = 0x21403013;
     /** Bytes: power mode, the one before, engine state (0 off, 1 cranking, 2 running), start state (car logs, 2026-12-16..19). */
     static final int P_V_ENGINE_STATE = 0x2170385e;
+    /** The cluster's answer to a theme request: sequence and theme (two bytes each, low first), then the result. */
+    static final int P_V_CLUSTER_THEME = 0x21709c37;
     /**
      * Whether the engine has been started since the car was switched on (start state 1); null when unreadable. Stays
      * true while auto stop-start has it stopped. Power mode alone can't tell: it goes back to "on" about 2 s after
@@ -1575,6 +1577,12 @@ final class Car {
         double w = outsideC;
         for (double t : new double[]{outsideCar, outsideEcu, outsideStd}) if (!Double.isNaN(t) && !(t <= w)) w = t;
         return w;
+    }
+    /** The result the cluster gave for this theme request (0: done, 6: busy), or null while it hasn't answered it. */
+    Integer clusterThemeAnswer(int sequence, int id) {
+        byte[] b = bytes(P_V_CLUSTER_THEME);
+        if (b == null || b.length < 5) return null;
+        return ((b[0] & 0xFF) | (b[1] & 0xFF) << 8) == sequence && ((b[2] & 0xFF) | (b[3] & 0xFF) << 8) == id ? Integer.valueOf(b[4]) : null;
     }
     static double intToD(Integer i) { return i == null ? Double.NaN : i; }
     static double clamp(double v, double lo, double hi) { return Math.max(lo, Math.min(hi, v)); }

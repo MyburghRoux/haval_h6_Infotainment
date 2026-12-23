@@ -39,7 +39,8 @@ public class WriteGuardTest {
     /** Filling in a cluster message (a picture on the cluster or HUD), in ClusterBridge only (driver's picks 2026-12-22). */
     static final java.util.Set<String> CLUSTER = new java.util.HashSet<String>(java.util.Arrays.asList(
         "setNaviApp", "setNaviStatus", "setNextRoadName", "setNextArrowIcon",
-        "setDistanceToNextArrow", "setDistanceToNextArrowUnit"));
+        "setDistanceToNextArrow", "setDistanceToNextArrowUnit",
+        "setSequenceNO", "setThemeID", "setLayoutType", "setThemePackageName", "setThemeVersion"));   // which of GWM's cluster designs to show (driver's yes 2026-12-23)
     static final Pattern SET_NAME = Pattern.compile("\"(set[A-Z]\\w*)\"");
     static final Pattern OTHER_WRITE = Pattern.compile(
         "setProperty|setVehicleFunction|setHvacFunction|setFunctionValue|Settings\\.(System|Global|Secure)\\.put|Runtime\\.getRuntime|ProcessBuilder|SystemProperties");
@@ -147,7 +148,7 @@ public class WriteGuardTest {
     }
 
     /** Only Controls calls the bridge's send methods, so every write passes its allow-list. */
-    static final Pattern SEND = Pattern.compile("\\.(send(HvacAction|HvacValue|Setting|Navigating|Arrow|Tilt|Tuning|Delay|Sound)|setMediaVolume)\\(");
+    static final Pattern SEND = Pattern.compile("\\.(send(HvacAction|HvacValue|Setting|Navigating|Arrow|Tilt|ClusterTheme|Tuning|Delay|Sound)|setMediaVolume)\\(");
 
     @Test public void onlyControlsSends() throws Exception {
         StringBuilder bad = new StringBuilder();

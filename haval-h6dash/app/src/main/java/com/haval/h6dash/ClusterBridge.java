@@ -18,7 +18,14 @@ import java.util.Locale;
  * Only Controls calls the send methods (WriteGuardTest).
  */
 final class ClusterBridge {
-    static final int MSG_NAVI = 64, MSG_TURN = 65;
+    static final int MSG_NAVI = 64, MSG_TURN = 65, MSG_THEME = 54;
+    /**
+     * GWM's cluster designs, as its theme service lists them (local_theme.xml, 2026-12-23): number, layout, theme pack.
+     * The service offers this model only 1 and 2; the other three are a try (Controls.tryClusterTheme).
+     */
+    static final int[] THEME = {1, 2, 3, 4, 8}, THEME_LAYOUT = {1, 2, 3, 4, 3};
+    static final String[] THEME_PKG = {"com.gwmv3.skinsample", "com.gwmv3.theme0201", "com.gwmv3.theme0301", "com.gwmv3.theme0401", "com.gwmv3.theme0302"};
+    static int themeAt(int id) { for (int i = 0; i < THEME.length; i++) if (THEME[i] == id) return i; return -1; }
     /** CarPlay's number in the car's list of navigation apps. */
     static final int APP = 1;
     /** Arrow numbers as the phone gives them to CarPlay. */
@@ -90,6 +97,24 @@ final class ClusterBridge {
             put(t, "setDistanceToNextArrow", String.class, km ? String.format(Locale.US, "%.1f", metres / 1000.0) : String.valueOf(metres));
             put(t, "setDistanceToNextArrowUnit", int.class, km ? UNIT_KM : UNIT_METRE);
             send(m, MSG_TURN, t);
+            return null;
+        } catch (Throwable t) { return CarBridge.why(t); }
+    }
+
+    /** Show one of the built-in designs, as GWM's theme service asks for it. The answer comes on Car.P_V_CLUSTER_THEME. */
+    String sendClusterTheme(int sequence, int id) {
+        int k = themeAt(id);
+        if (k < 0) return "not a cluster theme";
+        try {
+            Object m = manager();
+            if (m == null) return note.equals("connected") ? "cluster service not ready" : note;
+            Object t = message("ThemeClusterSettingRequest");
+            put(t, "setSequenceNO", int.class, sequence);
+            put(t, "setThemeID", int.class, id);
+            put(t, "setLayoutType", int.class, THEME_LAYOUT[k]);
+            put(t, "setThemePackageName", String.class, THEME_PKG[k]);
+            put(t, "setThemeVersion", int.class, 2);   // the installed theme service's version
+            send(m, MSG_THEME, t);
             return null;
         } catch (Throwable t) { return CarBridge.why(t); }
     }
