@@ -65,7 +65,7 @@ final class CarSound {
     }
 
     // ---------------------------------------------------------------- presets (the equaliser only)
-    static final String[] PRESETS = {"Flat", "Warm", "Punch", "Voices", "Motorway", "Night"};
+    static final String[] PRESETS = {"My tone", "Warm", "Punch", "Voices", "Motorway", "Night"};
     private static final float[][] PRESET = {
             {80, 0.7f, 0, 800, 0.7f, 0, 8000, 0.7f, 0},
             {90, 0.8f, 3, 500, 0.7f, 1, 9000, 0.7f, -1.5f},
@@ -74,12 +74,37 @@ final class CarSound {
             {120, 0.6f, 4, 700, 0.7f, 0, 5000, 0.6f, 3},       // road noise covers the lows and the detail first
             {80, 0.7f, -5, 1200, 0.7f, 1, 8000, 0.7f, -2},     // little bass for a sleeping back seat
     };
-    static float[] preset(float[] from, int i) { float[] v = from.clone(); System.arraycopy(PRESET[i], 0, v, 0, 9); return v; }
+    /**
+     * The driver's own bass, mid and treble in dB: the car's tone steps are whole decibels (BassDetentGain in the factory
+     * file). Nothing while DTS is on, the driver drops the tone then, or while it hasn't been read.
+     */
+    private static float ownTone(int band) {
+        Integer dts = own[DTS], t = own[TONE_BASS + band];
+        return dts == null || dts != 0 || t == null ? 0 : Math.max(-10, Math.min(10, t));
+    }
+    /**
+     * A preset on top of the driver's own tone. Up to 1.29 it took the tone's place, so with a tone of 7/5/6 every preset
+     * sounded thin (driver, 2026-12-26). Past +10 dB all three come down together: the preset keeps its shape.
+     */
+    static float[] preset(float[] from, int i) {
+        float[] v = from.clone();
+        System.arraycopy(PRESET[i], 0, v, 0, 9);
+        float over = 0;
+        for (int b = 0; b < 3; b++) { v[b * 3 + 2] += ownTone(b); over = Math.max(over, v[b * 3 + 2] - 10); }
+        for (int b = 0; b < 3; b++) v[b * 3 + 2] = clamp(b * 3 + 2, v[b * 3 + 2] - over);
+        return v;
+    }
 
     // ---------------------------------------------------------------- kept settings
     static boolean on(SharedPreferences p) { return p.getBoolean(K_ON, false); }
     static int presetNo(SharedPreferences p) { return p.getInt(K_PRESET, 0); }   // -1: set by hand
-    static float[] tune(SharedPreferences p) { float[] v = parse(p.getString(K_TUNE, null)); if (v != null) return v; Integer s = own[SEAT]; return stock(s == null ? SEAT_ALL : s); }
+    /** The kept tune. With a preset chosen its equaliser is worked out afresh, so it follows the car's tone. */
+    static float[] tune(SharedPreferences p) {
+        float[] v = parse(p.getString(K_TUNE, null));
+        if (v == null) { Integer s = own[SEAT]; v = stock(s == null ? SEAT_ALL : s); }
+        int n = presetNo(p);
+        return n >= 0 && n < PRESET.length ? preset(v, n) : v;
+    }
     /** What the amplifier should play now: the kept tune, at speed with the Motorway equaliser (SoundAuto). */
     static float[] playing(SharedPreferences p) { float[] v = tune(p); return SoundAuto.motorway ? preset(v, 4) : v; }
     static float[] slot(SharedPreferences p, int s) { return parse(p.getString(K_SLOT + s, null)); }

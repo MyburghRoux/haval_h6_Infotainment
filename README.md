@@ -11,7 +11,7 @@ running natively on the car's own 1920 × 720 screen.
 
 [![Buy me a coffee](https://img.shields.io/badge/%E2%98%95%20Buy%20me%20a%20coffee-support%20development-ffdd00?logo=buymeacoffee&logoColor=black)](https://buymeacoffee.com/Myburgh.codes)
 
-![Version](https://img.shields.io/badge/version-1.29-b3122e)
+![Version](https://img.shields.io/badge/version-1.30-b3122e)
 ![Android](https://img.shields.io/badge/Android-9%20(API%2028)-3ddc84)
 ![Head unit](https://img.shields.io/badge/head%20unit-Aptiv%20gwmv3-555)
 ![Tests](https://img.shields.io/badge/off--car%20tests-153-2e7d32)
@@ -168,7 +168,7 @@ still in P; it learns which of the car's two commands opens it, starting from cl
 **Sound** tunes the car's own amplifier, so it works on every source, the radio included:
 
 - **Equaliser:** bass, mid and treble, each with its own frequency, width and gain; drag the points on
-  the curve or use − / +. Six presets (Flat, Warm, Punch, Voices, Motorway, Night) and three tunes of
+  the curve or use − / +. Six presets on top of the car's own tone (My tone, Warm, Punch, Voices, Motorway, Night) and three tunes of
   your own.
 - **Surround:** DTS on or off and its listening modes, stage and voice lift, and bass boost.
 - **Position:** drag the sound around a picture of the cabin (balance and fade), and sound that follows

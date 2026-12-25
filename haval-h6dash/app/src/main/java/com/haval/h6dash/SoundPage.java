@@ -212,6 +212,7 @@ final class SoundPage extends Page {
         SharedPreferences p = car.prefs;
         boolean on = CarSound.on(p);
         d.card(c, x, y, w, h, "PRESETS", null, 0);
+        d.text(c, x + w - 24, y + 36, "On top of the car's own tone", 17, Pal.DIM, Draw.MED, Draw.R);
         float bw = (w - 48 - 12) / 2;
         for (int i = 0; i < CarSound.PRESETS.length; i++) {
             final int n = i;

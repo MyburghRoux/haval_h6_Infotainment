@@ -314,6 +314,7 @@ final class Controls {
         ex.execute(new Runnable() { public void run() {
             if (!auto) soundWaiting.set(false);
             if (!CarSound.on(car.prefs)) return;
+            if (car.aptiv.soundReady()) CarSound.readOwn(car.aptiv);   // the presets build on the car's own tone
             String e = sendTune(car.aptiv, CarSound.playing(car.prefs));
             soundDone(e == null ? done : "Sound: not sent (" + e + ")", e == null);
         }});
@@ -352,6 +353,7 @@ final class Controls {
                 inAmp = null;   // the driver loads the factory table for this: the tune goes on top again
                 if (!CarSound.on(car.prefs)) return null;
                 sleep(300);
+                CarSound.readOwn(a);
                 return sendTune(a, CarSound.playing(car.prefs));
             }
             public boolean took(AptivBridge a) { Integer r = a.sound(which); CarSound.own[which] = r; return r != null && r == v; }

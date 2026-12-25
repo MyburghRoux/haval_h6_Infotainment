@@ -182,7 +182,7 @@ public class SoundTest {
             CarSound.save(car.prefs, v, 2);
             car.controls.sound();
             done(car, "sent to the amplifier");
-            assertEquals("[AUDIO_EQ_PARAMS[0.0, 65.0, 1.0, 5.0], AUDIO_EQ_PARAMS[1.0, 350.0, 1.0, -2.0], AUDIO_EQ_PARAMS[2.0, 7000.0, 0.8, 2.0]]", AptivCarAudio.SENT.toString());
+            assertEquals("on top of 7/5/6, all 2 dB down to stay at 10", "[AUDIO_EQ_PARAMS[0.0, 65.0, 1.0, 10.0], AUDIO_EQ_PARAMS[1.0, 350.0, 1.0, 1.0], AUDIO_EQ_PARAMS[2.0, 7000.0, 0.8, 6.0]]", AptivCarAudio.SENT.toString());
             AptivCarAudio.SENT.clear();
             car.controls.sound();
             done(car, "sent to the amplifier");
