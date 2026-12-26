@@ -5,8 +5,8 @@ import android.graphics.RectF;
 
 /**
  * Home (driver, 2026-12-19: "a home page with all the most important day-to-day stuff"). One look:
- * speed, fuel and range, windows and sunroof (with Close all), this drive, now playing (driver, 2026-12-20, in
- * place of this drive; the header leaves out the climate and the song here), and climate:
+ * speed, fuel and range, windows and sunroof (with Close all), alerts (Alerts; driver, 2026-12-26, in place of this drive),
+ * now playing (driver, 2026-12-20; the header leaves out the climate and the song here), and climate:
  * sliders for the temperature (both sides at once) and the fan, and four buttons (driver, 2026-12-20:
  * tyres off Home; no A/C or Power, the car has its own buttons for those).
  * Tapping a card opens its full page.
@@ -15,7 +15,7 @@ final class HomePage extends Page {
     interface Go { void to(int page); }
     /** Not a tab: CarPlay's navigation screen. */
     static final int TO_CARPLAY_MAPS = -3;
-    static final int TO_DRIVE = 0, TO_TRIP = 1, TO_CLIMATE = 3, TO_FUEL = 13, TO_SOUND = 19;
+    static final int TO_DRIVE = 0, TO_CLIMATE = 3, TO_FUEL = 13, TO_SOUND = 19;
     /** The quick climate buttons, in the Climate page's names and actions. */
     // the driver's pick (2026-12-20): air to the head and to head and feet in place of the defrosts
     static final String[] AC_NAMES = {"Auto", "Recirculate", "Head", "Head & feet"};
@@ -25,7 +25,7 @@ final class HomePage extends Page {
 
     private final Car car;
     private final Go go;
-    private final RectF speedR = new RectF(), fuelR = new RectF(), openR = new RectF(), climR = new RectF(), musicR = new RectF(), tripR = new RectF();
+    private final RectF speedR = new RectF(), fuelR = new RectF(), openR = new RectF(), climR = new RectF(), musicR = new RectF();
     /** Now playing: previous, play / pause, next. */
     private final RectF prevBtn = new RectF(), playBtn = new RectF(), nextBtn = new RectF();
     private final android.graphics.Paint bmp = new android.graphics.Paint(android.graphics.Paint.FILTER_BITMAP_FLAG);
@@ -43,8 +43,9 @@ final class HomePage extends Page {
 
     @Override void draw(Canvas c, Draw d, Car car) {
         // only what's drawn this time can be tapped
-        for (RectF r : new RectF[]{speedR, fuelR, openR, climR, musicR, tripR, prevBtn, playBtn, nextBtn, closeAllBtn, tempZone, fanZone}) r.setEmpty();
+        for (RectF r : new RectF[]{speedR, fuelR, openR, climR, musicR, yesB, noB, prevBtn, playBtn, nextBtn, closeAllBtn, tempZone, fanZone}) r.setEmpty();
         for (RectF r : acBtn) r.setEmpty();
+        alertR.clear(); alertGo.clear(); alertsOn = false;
         holeOn = false;
         boolean m = mapOn();
         if (m && mapFull) { map(c, d, 32, 80, 1856, 532); return; }   // the expand button: the map fills the page
@@ -55,7 +56,7 @@ final class HomePage extends Page {
             fuel(c, d, 32, 350, 560, 262);
         }
         openings(c, d, 612, 80, 640, 250);
-        drive(c, d, 612, 350, 640, 262);   // this drive where the climate summary was (driver, 2026-12-20)
+        alerts(c, d, 612, 350, 640, 262);
         music(c, d, 1272, 80, 616, 250);
         quickAc(c, d, 1272, 350, 616, 262);
     }
@@ -68,6 +69,7 @@ final class HomePage extends Page {
             else closeArmed = now;
             return true;
         }
+        if (alertTap(x, y)) return true;
         if (mapTap(x, y)) return true;
         if (slide(x, y)) return true;
         for (int i = 0; i < acBtn.length; i++) {
@@ -87,7 +89,6 @@ final class HomePage extends Page {
             if (nextBtn.contains(x, y)) { m.next(); return true; }
         }
         if (musicR.contains(x, y)) { go.to(TO_SOUND); return true; }
-        if (tripR.contains(x, y)) { go.to(TO_TRIP); return true; }
         return false;
     }
 
@@ -135,7 +136,7 @@ final class HomePage extends Page {
         }
     }
 
-    @Override boolean animating() { return panning || holeOn || closeArmed > 0 && System.currentTimeMillis() - closeArmed <= 5000; }
+    @Override boolean animating() { return panning || holeOn || alertsOn || closeArmed > 0 && System.currentTimeMillis() - closeArmed <= 5000; }
 
     // ------------------------------------------------------------------ cards
     private void speed(Canvas c, Draw d, float x, float y, float w, float h) {
@@ -488,18 +489,65 @@ final class HomePage extends Page {
         return n[(int) Math.round(((deg % 360) + 360) % 360 / 45) % 8];
     }
 
-    private void drive(Canvas c, Draw d, float x, float y, float w, float h) {
-        d.card(c, x, y, w, h, "THIS DRIVE", null, 0);
-        tripR.set(x, y, x + w, y + h);
-        Trip t = car.trips[Car.TRIP_DRIVE];
-        double km = t.km(), per = t.perHundred(car.tankL), avg = t.avgKmh();
-        float nw = d.text(c, x + 24, y + 150, Draw.f1(km), 96, Double.isNaN(km) ? Pal.FAINT : Pal.TEXT, Draw.COND, Draw.L);
-        d.text(c, x + 32 + nw, y + 150, "km", 22, Pal.SILVER, Draw.MED, Draw.L);
-        long min = Math.round(t.driveSec / 60);
-        String time = min < 60 ? min + " min" : (min / 60) + " h " + (min % 60) + " min";
-        d.textFit(c, x + 24, y + 196, time + "  ·  " + (Double.isNaN(avg) ? Draw.DASH : Math.round(avg) + " km/h avg") + "  ·  "
-                + (Double.isNaN(per) ? Draw.DASH : Draw.f1(per) + " L/100"), 22, w - 48, Pal.TEXT, Draw.MED, Draw.L);
-        d.textFit(c, x + 24, y + h - 22, Auto.last.isEmpty() ? "Trips, fuel and the logbook: Trips." : "Last automation: " + Auto.last, 19, w - 48, Pal.SILVER, Draw.MED, Draw.L);
+    // ------------------------------------------------------------------ alerts (driver, 2026-12-26, in place of this drive)
+    private final java.util.List<RectF> alertR = new java.util.ArrayList<RectF>();
+    private final java.util.List<Runnable> alertGo = new java.util.ArrayList<Runnable>();
+    private final RectF yesB = new RectF(), noB = new RectF();
+    private RoadWatch.Pothole asked;
+    private boolean alertsOn, demoAnswered;
+
+    @Override boolean showsAlerts() { return !(mapOn() && mapFull); }
+
+    /** Up to three rows, the most important first; a felt jolt takes the bottom with "Was that a pothole?". */
+    private void alerts(Canvas c, Draw d, float x, float y, float w, float h) {
+        long now = System.currentTimeMillis();
+        java.util.List<Alerts.Item> l = Alerts.now(car, now);
+        asked = car.demo ? null : RoadWatch.get(car.context()).asking(now);
+        boolean ask = asked != null || (car.demo && !demoAnswered);
+        int fit = ask ? 1 : 3, more = l.size() - fit;
+        alertsOn = ask || !l.isEmpty();
+        d.card(c, x, y, w, h, "ALERTS", null, 0);
+        if (more > 0) DrivePage.caps(c, d, x + w - 24, y + 38, "+" + more + " MORE", Pal.DIM);
+        if (!alertsOn) {
+            d.text(c, x + 24, y + 116, "All quiet", 34, Pal.FAINT, Draw.COND, Draw.L);
+            d.textWrap(c, x + 24, y + 156, w - 48, "Potholes, warnings and automations show here.", 19, Pal.SILVER, Draw.MED);
+            if (!Auto.last.isEmpty()) d.textFit(c, x + 24, y + h - 22, "Last: " + Auto.last, 18, w - 48, Pal.DIM, Draw.MED, Draw.L);
+            return;
+        }
+        for (int i = 0; i < l.size() && i < fit; i++) alertRow(c, d, x + 16, y + 54 + i * 68, w - 32, 62, l.get(i), now);
+        if (!ask) return;
+        float qy = y + h - 134;
+        d.rect(c, x + 16, qy, w - 32, 122, 14, Pal.WARN_ROW);
+        d.text(c, x + 32, qy + 36, "Was that a pothole?", 26, Pal.TEXT, Draw.BOLD, Draw.L);
+        d.text(c, x + w - 32, qy + 34, Alerts.left(asked == null ? 4000 : now - asked.at) + " ago", 18, Pal.SILVER, Draw.MED, Draw.R);
+        float bw = (w - 64 - 12) / 2;
+        TrailPage.flatButton(c, d, x + 32, qy + 50, bw, 62, "Yes, save it", true, yesB);
+        TrailPage.flatButton(c, d, x + 44 + bw, qy + 50, bw, 62, "No", false, noB);
+    }
+
+    private void alertRow(Canvas c, Draw d, float x, float y, float w, float h, Alerts.Item i, long now) {
+        int col = i.kind == Alerts.RED ? Pal.RED : i.kind == Alerts.WARN ? Pal.WARN2 : i.kind == Alerts.GOOD ? Pal.GREEN : Pal.TEXT;
+        d.rect(c, x, y, w, h, 14, i.kind == Alerts.RED ? Pal.HOT_ROW : i.kind == Alerts.WARN ? Pal.WARN_ROW : i.kind == Alerts.GOOD ? Pal.OK_FILL : Pal.CARD2);
+        float tw = w - 32;
+        String r = i.until > 0 ? Alerts.left(i.until - now) : i.right;
+        if (r != null) { d.text(c, x + w - 16, y + 41, r, 32, col, Draw.COND, Draw.R); tw -= d.width(r, 32, Draw.COND) + 16; }
+        d.textFit(c, x + 16, y + 27, i.text, 21, tw, col, Draw.BOLD, Draw.L);
+        d.textFit(c, x + 16, y + 49, i.sub, 16, tw, Pal.SILVER, Draw.MED, Draw.L);
+        if (i.until > 0 && i.total > 0) {
+            float f = Math.max(0, Math.min(1, (i.until - now) / (float) i.total));
+            d.rect(c, x + 16, y + h - 7, (w - 32) * f, 3, 1.5f, col);
+        }
+        if (i.tap != null) { alertR.add(new RectF(x, y, x + w, y + h)); alertGo.add(i.tap); }
+    }
+
+    private boolean alertTap(float x, float y) {
+        boolean yes = yesB.contains(x, y);
+        if (yes || noB.contains(x, y)) {
+            if (car.demo) demoAnswered = true; else if (asked != null) RoadWatch.get(car.context()).answer(asked, yes);
+            return true;
+        }
+        for (int i = 0; i < alertR.size(); i++) if (alertR.get(i).contains(x, y)) { alertGo.get(i).run(); return true; }
+        return false;
     }
 
     /**

@@ -23,6 +23,8 @@ abstract class Page {
     boolean animating() { return false; }
     /** The part of the page the map shows through (page units), or null. */
     android.graphics.RectF mapHole() { return null; }
+    /** The page shows the road alerts itself, so the header leaves out all but the urgent ones. */
+    boolean showsAlerts() { return false; }
     String headerButton() { return null; }
     boolean headerLit() { return false; }
     void headerTap() {}

@@ -949,10 +949,11 @@ final class Controls {
         }, bodyMs, true, true);
     }
 
-    private void send(final String what, final Op op, final long verify, boolean auto, final boolean body) {
+    private void send(final String what, final Op op, final long verify, final boolean auto, final boolean body) {
         if (!auto && !enabled()) { report("Controls are off", -1); return; }
         if (car.demo) { report(what + ": demo mode, nothing sent", -1); return; }
         report(what + ": sending", 0);
+        if (auto) autoNote(what, "On its way to the car", 0);
         if (body) bodyWaiting.incrementAndGet();
         (body ? bodyEx : ex).execute(new Runnable() { public void run() {
             if (body) bodyWaiting.decrementAndGet();
@@ -962,6 +963,7 @@ final class Controls {
             if (err != null) {
                 L.w("control: " + what + " not sent: " + err);
                 report(what + ": not sent (" + err + ")", -1);
+                if (auto) autoNote(what, "Not sent: " + err, -1);
                 return;
             }
             sent++;
@@ -975,9 +977,16 @@ final class Controls {
             }
             L.i("control: " + what + (ok ? " confirmed by the car" : " sent, car did not confirm in " + verify / 1000 + " s"));
             report(what + (ok ? ": car confirmed" : ": sent, car didn't confirm"), ok ? 1 : 0);
+            if (auto) autoNote(what, ok ? "Done, the car confirmed it" : "Sent, but the car didn't confirm it", ok ? 1 : -1);
             car.climateNow();
         }});
     }
+
+    /** The last thing an automation sent, and how it went (the alerts card on Home). */
+    volatile String autoWhat = "", autoState = "";
+    volatile long autoAt;
+    volatile int autoOk;
+    private synchronized void autoNote(String what, String state, int ok) { autoWhat = what; autoState = state; autoOk = ok; autoAt = System.currentTimeMillis(); }
 
     private synchronized void report(String s, int ok) {
         if (s.contains(": close all: ")) { lastClose = s; lastCloseAt = System.currentTimeMillis(); }

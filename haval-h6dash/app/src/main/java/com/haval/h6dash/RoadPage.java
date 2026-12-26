@@ -50,7 +50,7 @@ final class RoadPage extends Page {
         d.text(c, x + 24, y + 280, "Beep", 22, Pal.TEXT, Draw.MED, Draw.L);
         SettingsPage.toggle(c, d, x + w - 24, y + 272, rw.soundOn(), soundSw);
         // one line of explanation (docs/UX.md)
-        d.textFit(c, x + 24, y + 330, "Warns " + Math.round(RoadWatch.WARN_AHEAD_M) + " m before a jolt you hit before.", 18, w - 48, Pal.SILVER, Draw.MED, Draw.L);
+        d.textFit(c, x + 24, y + 330, "Warns " + Math.round(RoadWatch.WARN_AHEAD_M) + " m before a pothole you said yes to on Home.", 18, w - 48, Pal.SILVER, Draw.MED, Draw.L);
         boolean armed = System.currentTimeMillis() - clearArmed < 4000;
         TrailPage.flatButton(c, d, x + 24, y + h - 78, w - 48, 62, armed ? "Tap again to forget them all" : "Forget all potholes", armed, clearBtn);
     }

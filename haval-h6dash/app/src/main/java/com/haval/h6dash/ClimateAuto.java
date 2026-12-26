@@ -35,7 +35,7 @@ final class ClimateAuto {
     static final double CABIN_HOT_C = 30;
     static final long COOL_MIN_MS = 60000, COOL_MAX_MS = 300000;
     static final String K_COOL_MS = "clim.coolMs";
-    private static long coolMs = COOL_MS;
+    private static volatile long coolMs = COOL_MS;
     // Tunnels and saved spots
     static final double TUNNEL_KMH = 30;
     static final long TUNNEL_LOST_MS = 4000, TUNNEL_BACK_MS = 5000, TUNNEL_MAX_MS = 10 * 60000, FIX_RECENT_MS = 30000;
@@ -51,14 +51,14 @@ final class ClimateAuto {
     static final int R_TUNNEL = 1, R_SPOT = 2, R_DUST = 4;
 
     private static boolean cycleOn, coolDone, shadeDone;
-    private static long onAt, coolAt;
+    private static long onAt; private static volatile long coolAt;
     private static int coolWasTenths = -1, coolWasFan = -1;
     /** The passenger's own temperature with dual zone on (-1: follows the driver's), and whether AUTO was on (2026-12-22). */
     private static int coolWasPass = -1;
     private static boolean coolWasAuto;
-    private static int reasons;
-    private static boolean ownRecirc, overridden;
-    private static long recircAt, lostAt, backAt, tunnelAt, smoothAt;
+    private static volatile int reasons;
+    private static volatile boolean ownRecirc; private static boolean overridden;
+    private static long recircAt, lostAt, backAt, tunnelAt; private static volatile long smoothAt;
     /** What each did last, for the page. */
     static volatile String lastCool = "", lastRecirc = "", lastShade = "";
 
@@ -398,6 +398,17 @@ final class ClimateAuto {
     }
 
     static void forgetSpots(SharedPreferences p) { p.edit().remove(K_SPOTS).apply(); }
+
+    /** What is going on now, for the alerts card on Home (no lock, as Auto.atWork). */
+    static void atWork(List<Alerts.Item> l, long now) {
+        long at = coolAt, ms = coolMs; int r = reasons;
+        if (at > 0) l.add(new Alerts.Item(Alerts.INFO, "Arrive cool: 16 °C, fan " + COOL_FAN, "Then your own settings come back").timer(at + ms, ms));
+        if (r != 0 && ownRecirc) {
+            long s = smoothAt;
+            Alerts.Item i = new Alerts.Item(Alerts.INFO, why(r) + ": recirculating", "Fresh air comes back after it");
+            l.add(r == R_DUST && s > 0 ? i.timer(s + DUST_CLEAR_MS, DUST_CLEAR_MS) : i);
+        }
+    }
 
     /** For tests. */
     static synchronized void reset() {

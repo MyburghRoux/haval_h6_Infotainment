@@ -11,7 +11,7 @@ running natively on the car's own 1920 × 720 screen.
 
 [![Buy me a coffee](https://img.shields.io/badge/%E2%98%95%20Buy%20me%20a%20coffee-support%20development-ffdd00?logo=buymeacoffee&logoColor=black)](https://buymeacoffee.com/Myburgh.codes)
 
-![Version](https://img.shields.io/badge/version-1.31-b3122e)
+![Version](https://img.shields.io/badge/version-1.32-b3122e)
 ![Android](https://img.shields.io/badge/Android-9%20(API%2028)-3ddc84)
 ![Head unit](https://img.shields.io/badge/head%20unit-Aptiv%20gwmv3-555)
 ![Tests](https://img.shields.io/badge/off--car%20tests-153-2e7d32)
@@ -89,7 +89,8 @@ All screenshots are rendered by the off-car tests with demo data, at the screen'
 <img src="haval-h6dash/docs/screenshots/home.png" alt="Home" width="100%">
 
 Day-to-day at a glance: speed and gear, fuel and range, windows and sunroof (with **Close all**,
-which needs a second tap within 5 seconds), climate, this drive, and **quick climate**: a
+which needs a second tap within 5 seconds), now playing, an **alerts** card (potholes ahead, warnings,
+windows closing by themselves, and each automation at work with its time left), and **quick climate**: a
 temperature slider that sets both sides at once, a fan slider, and Auto, Recirculate, and air to the
 head or to head and feet. Tap a card to open its page. The driver's side is on the right, as in the car.
 
@@ -112,9 +113,9 @@ fuel economy; a G-meter; peaks since the last reset; and **acceleration timers**
 
 **Seat belts:** the header says so when you drive off with one not fastened.
 
-**Road watch:** a **pothole memory**. A sharp jolt on an otherwise smooth road is saved with its
-place and direction, and the next time you drive towards it the header warns "Pothole ahead",
-about 250 m before. Hard brakes and big jolts are kept as snapshots: 30 seconds before and 10 after.
+**Road watch:** a **pothole memory**. A sharp jolt on an otherwise smooth road makes Home ask
+"Was that a pothole?". Yes saves its place and direction, and the next time you drive towards it H6 Dash warns
+"Pothole ahead", about 250 m before. No, and that spot isn't asked about again. Hard brakes and big jolts are kept as snapshots: 30 seconds before and 10 after.
 
 ### Off-road
 

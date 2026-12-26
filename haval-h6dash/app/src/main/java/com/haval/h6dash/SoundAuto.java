@@ -22,11 +22,18 @@ final class SoundAuto {
 
     /** The Motorway equaliser is playing instead of the driver's own. */
     static volatile boolean motorway;
-    private static int dipFrom = -1, dipTo = -1;     // reverse: the volume before, and the one set
-    private static int boostTo = -1, boostBy;        // window: the volume set, and by how much
+    private static volatile int dipFrom = -1; private static int dipTo = -1;     // reverse: the volume before, and the one set
+    private static volatile int boostTo = -1; private static int boostBy;        // window: the volume set, and by how much
     private static int openFor, shutFor;             // seconds in a row
 
     static synchronized void forget() { motorway = false; dipFrom = dipTo = boostTo = -1; boostBy = openFor = shutFor = 0; }   // tests
+
+    /** What is going on now, for the alerts card on Home. */
+    static void atWork(java.util.List<Alerts.Item> l) {
+        if (dipFrom >= 0) l.add(new Alerts.Item(Alerts.INFO, "In reverse: music turned down", "Comes back after it"));
+        if (boostTo >= 0) l.add(new Alerts.Item(Alerts.INFO, "Window open: music turned up", "Back down once everything is closed"));
+        if (motorway) l.add(new Alerts.Item(Alerts.INFO, "Motorway sound", "Your own again below " + Math.round(SLOW_KMH) + " km/h"));
+    }
 
     static boolean on(SharedPreferences p, String k) { return p.getBoolean(k, false); }
 

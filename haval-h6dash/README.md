@@ -32,7 +32,7 @@ Launch options: `--ez demo true|false` (demo data), `--ei tab N` (open on a page
 cd tools/render-test && mvn -o test -Dout.dir=/path/to/shots
 ```
 
-154 tests, about 15 minutes; run one suite at a time (they share `target/`). `RenderTest` renders
+155 tests, about 15 minutes; run one suite at a time (they share `target/`). `RenderTest` renders
 every page as `demo-N`, `nocar-N`, `night-N`, `live-*` and `stress-*` PNGs; the screenshots in
 `docs/screenshots/` come from `demo-N` and `night-N`. `WriteGuardTest` fails the build if anything
 outside `Controls.java` writes to the car, a system setting or a shell.

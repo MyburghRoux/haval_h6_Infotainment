@@ -145,7 +145,7 @@ final class Auto {
     static final double HOT_CLOSE_KMH = 30;
     static boolean hotOn(SharedPreferences p) { return p.getBoolean(K_HOT, false); }
     private static boolean hotDone;
-    private static long hotOpenedAt;
+    private static volatile long hotOpenedAt;
     /**
      * The sunshade goes back too (driver, 2026-12-21: "if sunshade was closed, close it again after the auto
      * climate when getting in"): tilting the sunroof opens the sunshade with it. If the shade was closed before
@@ -153,15 +153,15 @@ final class Auto {
      */
     static final String K_HOT_SHADE = "auto.hotShade";
     static final long SHADE_BACK_MS = 30000;
-    private static long shadeBackFrom;
+    private static volatile long shadeBackFrom;
     static final String K_HEAT = "auto.heat", K_HEAT_BELOW = "auto.heat.below", K_HEAT_STEP = "auto.heat.step";
     static final int HEAT_BELOW_DEF = 10, HEAT_START = 3, HEAT_STEP_DEF = 5, HEAT_STEP_MAX = 15, BELOW_MIN = -10, BELOW_MAX = 25;
     /** How long after the start to wait for the drive mode / outside temperature before giving up on this drive. */
     static final long WAIT_MS = 90000;
     /** Shorter in tests. */
 
-    private static boolean cycleOn, modeDone, heatDone;
-    private static long onAt, engineAt, modeHeldAt, modeSentAt;
+    private static volatile boolean cycleOn, modeDone, heatDone;
+    private static volatile long onAt, engineAt, modeHeldAt, modeSentAt;
     private static int modeTries;
     /** After the engine starts: a moment for the car to settle, and how long a car driven off at once is waited for. */
     static final long ENGINE_SETTLE_MS = 2000, MODE_STANDSTILL_MS = 300000;
@@ -425,8 +425,8 @@ final class Auto {
     static final long SEAT_RETRY_MS = 15000;
     static final int SEAT_TRIES = 3;
     static long heatStepMs = 60000;   // a minute; shorter in tests
-    private static int seatLvl = -1, seatTries;   // -1: no steps running
-    private static long seatAt, seatSentAt;
+    private static volatile int seatLvl = -1; private static int seatTries;   // -1: no steps running
+    private static volatile long seatAt; private static long seatSentAt;
     private static boolean seatSeen;
 
     private static void seatSet(SharedPreferences p, int lvl, long now) {
@@ -461,6 +461,23 @@ final class Auto {
             c.controls.autoSeatLower(next == 0 ? "Seat heat off" : "Seat heat down to " + next, next);
             seatSet(p, next, now);
             if (next > 0) last = "Cold start: seat heat down to " + next;
+        }
+    }
+
+    /** What is going on now, for the alerts card on Home. No lock: the car loop can hold it while it reads the car. */
+    static void atWork(java.util.List<Alerts.Item> l, Car c, long now) {
+        long hot = hotOpenedAt; int seat = seatLvl;
+        if (hot > 0) l.add(new Alerts.Item(Alerts.INFO, "Hot day: sunroof tilted", "Closes by itself").timer(hot + HOT_OPEN_MS, HOT_OPEN_MS));
+        else if (shadeBackFrom > 0) l.add(new Alerts.Item(Alerts.INFO, "Hot day: sunshade closes next", "Once the sunroof is closed"));
+        if (seat > 0) {
+            long step = heatStep(c.prefs) * heatStepMs;
+            l.add(new Alerts.Item(Alerts.INFO, "Cold start: seat heat " + seat, seat == 1 ? "Then off" : "Then down to " + (seat - 1)).timer(seatAt + step, step));
+        }
+        int want = startMode(c.prefs);
+        if (cycleOn && !modeDone && modeSentAt > 0 && want >= 0) {
+            long held = modeHeldAt;
+            Alerts.Item i = new Alerts.Item(Alerts.INFO, "Drive mode at start: " + c.modeName(want), held > 0 ? "Checking that the car keeps it" : "Asking the car");
+            l.add(held > 0 ? i.timer(held + modeHoldMs, modeHoldMs) : i);
         }
     }
 

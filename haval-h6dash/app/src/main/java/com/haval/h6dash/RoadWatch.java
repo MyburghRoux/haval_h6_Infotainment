@@ -23,8 +23,9 @@ import java.util.Locale;
 
 /**
  * The road under the car (driver's asks, 2026-12-18), from the head unit's motion sensor read fast:
- *  - pothole memory: a sharp vertical jolt on an otherwise smooth road is saved with its GPS spot and
- *    direction; driving towards a saved one warns "Pothole ahead". A pothole passed three times without a
+ *  - pothole memory: a sharp vertical jolt on an otherwise smooth road asks "Was that a pothole?" on Home
+ *    (driver, 2026-12-26: no longer added by themselves). Yes saves its GPS spot and direction, No remembers the spot
+ *    so it isn't asked about again; driving towards a saved one warns "Pothole ahead". A pothole passed three times without a
  *    jolt (fixed) is forgotten.
  *  - surface: smooth (tar) or rough (gravel) from how much the body shakes; the last smooth spot before a
  *    rough stretch is the way back to tar.
@@ -320,9 +321,14 @@ final class RoadWatch {
         synchronized (potholes) {
             for (Pothole q : potholes) if (TrackRecorder.metres(c.lat, c.lon, q.lat, q.lon) < MERGE_M && (Double.isNaN(c.headingDeg) || Math.abs(wrap(q.heading - c.headingDeg)) < 50)) { hit = q; break; }
             if (hit == null) {
+                // not a saved one: ask, unless this spot was asked about or answered No
+                if (near(asks, c) || near(nots, c)) return;
                 hit = new Pothole(); hit.lat = c.lat; hit.lon = c.lon; hit.heading = Double.isNaN(c.headingDeg) ? 0 : c.headingDeg;
-                if (potholes.size() >= MAX_POTHOLES) potholes.remove(0);
-                potholes.add(hit);
+                hit.hits = 1; hit.at = now;
+                asks.add(hit);
+                while (asks.size() > MAX_ASKS) asks.remove(0);
+                L.i(String.format(Locale.US, "road: jolt (%.1f m/s²), asking if it was a pothole", p));
+                return;
             }
             hit.hits++; hit.at = now;
         }
@@ -330,32 +336,68 @@ final class RoadWatch {
         savePotholes();
     }
 
-    void clearPotholes() { synchronized (potholes) { potholes.clear(); } savePotholes(); }
+    // Jolts waiting for the driver's yes or no, and the spots that got a no (speed bumps, joints). Both under potholes' lock.
+    static final int MAX_ASKS = 3, MAX_NOTS = 1000;
+    static final long ASK_MS = 120000;
+    private final List<Pothole> asks = new ArrayList<Pothole>(), nots = new ArrayList<Pothole>();
+    private static boolean near(List<Pothole> l, Car c) {
+        for (Pothole q : l) if (TrackRecorder.metres(c.lat, c.lon, q.lat, q.lon) < MERGE_M && (Double.isNaN(c.headingDeg) || Math.abs(wrap(q.heading - c.headingDeg)) < 50)) return true;
+        return false;
+    }
+    /** The newest jolt to ask about, or null. Not answered in two minutes: dropped, nothing saved. */
+    Pothole asking(long now) {
+        synchronized (potholes) {
+            while (!asks.isEmpty() && now - asks.get(0).at > ASK_MS) asks.remove(0);
+            return asks.isEmpty() ? null : asks.get(asks.size() - 1);
+        }
+    }
+    void answer(Pothole q, boolean yes) {
+        synchronized (potholes) {
+            if (!asks.remove(q)) return;
+            List<Pothole> to = yes ? potholes : nots;
+            if (to.size() >= (yes ? MAX_POTHOLES : MAX_NOTS)) to.remove(0);
+            to.add(q);
+        }
+        L.i("road: " + (yes ? "a pothole, saved" : "not a pothole, that spot isn't asked about again"));
+        if (yes) savePotholes(); else write("notpotholes.txt", nots);
+    }
+
+    void clearPotholes() { synchronized (potholes) { potholes.clear(); asks.clear(); nots.clear(); } savePotholes(); write("notpotholes.txt", nots); }
 
     private File file(String name) { return new File(ctx.getFilesDir(), name); }
 
     private void savePotholes() {
         changes++;
+        write("potholes.txt", potholes);
+    }
+    private void write(String name, List<Pothole> l) {
         StringBuilder b = new StringBuilder();
-        synchronized (potholes) { for (Pothole q : potholes) b.append(q.line()).append('\n'); }
-        try (Writer w = new OutputStreamWriter(new FileOutputStream(file("potholes.txt")), "UTF-8")) { w.write(b.toString()); }
+        synchronized (potholes) { for (Pothole q : l) b.append(q.line()).append('\n'); }
+        try (Writer w = new OutputStreamWriter(new FileOutputStream(file(name)), "UTF-8")) { w.write(b.toString()); }
         catch (Throwable t) { L.w("road: save " + t); }
     }
 
     private void load() {
+        read("potholes.txt", potholes);
+        read("notpotholes.txt", nots);
+        SharedPreferences p = prefs();
+        tarLat = p.getFloat("road.tar.lat", Float.NaN); tarLon = p.getFloat("road.tar.lon", Float.NaN);
+        loadEvents(p);
+    }
+    private void read(String name, List<Pothole> to) {
         try {
-            File f = file("potholes.txt");
+            File f = file(name);
             if (f.exists()) for (String s : new String(java.nio.file.Files.readAllBytes(f.toPath()), "UTF-8").split("\n")) {
                 String[] a = s.split(",");
                 if (a.length < 6) continue;
                 Pothole q = new Pothole();
                 q.lat = Double.parseDouble(a[0]); q.lon = Double.parseDouble(a[1]); q.heading = Double.parseDouble(a[2]);
                 q.hits = Integer.parseInt(a[3]); q.misses = Integer.parseInt(a[4]); q.at = Long.parseLong(a[5]);
-                potholes.add(q);
+                to.add(q);
             }
         } catch (Throwable t) { L.w("road: load " + t); }
-        SharedPreferences p = prefs();
-        tarLat = p.getFloat("road.tar.lat", Float.NaN); tarLon = p.getFloat("road.tar.lon", Float.NaN);
+    }
+    private void loadEvents(SharedPreferences p) {
         try {
             JSONArray a = new JSONArray(p.getString("road.events", "[]"));
             for (int i = 0; i < a.length(); i++) {
