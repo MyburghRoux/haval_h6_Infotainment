@@ -286,6 +286,39 @@ public class FeaturesTest {
         try (FileOutputStream fo = new FileOutputStream(new File(OUT, name))) { bm.compress(Bitmap.CompressFormat.PNG, 100, fo); }
     }
 
+    /** The gauge asks about a fill-up only when the driver hasn't put it in already (driver, 2026-12-26). */
+    @Test public void fillUpAskedOnlyOnce() throws Exception {
+        MainActivity a = start(0);
+        Car car = carOf(a);
+        car.stop(); pump(500);
+        Logbook b = Logbook.get(a);
+        long t = System.currentTimeMillis();
+        car.bornAt = t - 600000;
+        gauge(b, car, t += 2000, 10); gauge(b, car, t += 2000, 25);
+        assertNotNull("nothing put in: ask", b.seen);
+        b.addRefuel(t, 15, 23.5);
+        assertNull("put in after the gauge saw it: nothing to ask", b.seen);
+        // the other way round: put in at the pump first, the gauge follows
+        b = Logbook.fresh(RuntimeEnvironment.getApplication(), Files.createTempDirectory("lb").toFile());
+        gauge(b, car, t += 2000, 10);
+        b.addRefuel(t, 15, 23.5);
+        gauge(b, car, t += 5 * 60000L, 25);
+        assertNull("put in before the gauge saw it", b.seen);
+        // another one hours later still asks
+        gauge(b, car, t += 3 * 3600000L, 12); gauge(b, car, t += 2000, 30);
+        assertNotNull("a new fill-up", b.seen);
+        // and the flashing stops when it's put in by hand meanwhile
+        DashView dash = (DashView) get(a, "dash");
+        Field f = MainActivity.class.getDeclaredField("pendingRefuel"); f.setAccessible(true);
+        f.set(a, b.seen); dash.flashSection = DashView.sectionIndex("Trips");
+        b.addRefuel(b.seen.at, 18, 23.5);
+        java.lang.reflect.Method m = MainActivity.class.getDeclaredMethod("checkNewRefuel"); m.setAccessible(true);
+        car.speedKmh = 0; m.invoke(a);
+        assertEquals(-1, dash.flashSection); assertNull(f.get(a));
+    }
+    private static void gauge(Logbook b, Car car, long now, double litres) { car.speedKmh = 0; car.fuelL = car.fuelLSmooth = litres; b.step(car, now); }
+    private static Object get(Object o, String n) throws Exception { Field f = o.getClass().getDeclaredField(n); f.setAccessible(true); return f.get(o); }
+
     private static Car carOf(MainActivity a) throws Exception {
         Field f = MainActivity.class.getDeclaredField("car"); f.setAccessible(true); return (Car) f.get(a);
     }
