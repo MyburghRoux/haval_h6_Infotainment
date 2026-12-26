@@ -23,9 +23,9 @@ import java.util.Locale;
 
 /**
  * The road under the car (driver's asks, 2026-12-18), from the head unit's motion sensor read fast:
- *  - pothole memory: a sharp vertical jolt on an otherwise smooth road asks "Was that a pothole?" on Home
- *    (driver, 2026-12-26: no longer added by themselves). Yes saves its GPS spot and direction, No remembers the spot
- *    so it isn't asked about again; driving towards a saved one warns "Pothole ahead". A pothole passed three times without a
+ *  - pothole memory: a sharp vertical jolt on an otherwise smooth road asks on Home whether it was a speed
+ *    bump or a pothole (driver, 2026-12-26: no longer added by themselves). The answer saves its GPS spot and
+ *    direction, no answer in 20 s saves nothing; a speed bump warns only above 30 km/h; driving towards a saved one warns "Pothole ahead". A pothole passed three times without a
  *    jolt (fixed) is forgotten.
  *  - surface: smooth (tar) or rough (gravel) from how much the body shakes; the last smooth spot before a
  *    rough stretch is the way back to tar.
@@ -40,12 +40,17 @@ final class RoadWatch {
     static final double ROUGH_RMS = 0.9, SMOOTH_RMS = 0.6, POTHOLE = 4.0, BIG_JOLT = 9.0;
     static final double HARD_BRAKE_G = 0.55;
     static final double WARN_AHEAD_M = 250, WARN_SIDE_M = 10, MERGE_M = 25;
+    /** Speed bumps warn only above this (driver, 2026-12-26). */
+    static final double BUMP_KMH = 30;
     static final int MAX_POTHOLES = 3000, KEEP_EVENTS = 20;
     static final String K_WARN = "road.warn", K_SOUND = "road.sound";
 
     static final class Pothole {
         double lat, lon, heading; int hits, misses; long at;
-        String line() { return String.format(Locale.US, "%.6f,%.6f,%.0f,%d,%d,%d", lat, lon, heading, hits, misses, at); }
+        /** A speed bump: only warned about above BUMP_KMH, and never forgotten by itself (taken slowly it gives no jolt). */
+        boolean bump;
+        String name() { return bump ? "Speed bump" : "Pothole"; }
+        String line() { return String.format(Locale.US, "%.6f,%.6f,%.0f,%d,%d,%d,%d", lat, lon, heading, hits, misses, at, bump ? 1 : 0); }
     }
     static final class Event { long t; String kind, file; double kmh, peak, lat = Double.NaN, lon = Double.NaN; }
 
@@ -250,6 +255,7 @@ final class RoadWatch {
         if (warnOn() && fix && !Double.isNaN(v) && v > 20 && !Double.isNaN(hd)) {
             synchronized (potholes) {
                 for (Pothole q : potholes) {
+                    if (q.bump && v <= BUMP_KMH) continue;
                     double dist = TrackRecorder.metres(c.lat, c.lon, q.lat, q.lon);
                     if (dist > WARN_AHEAD_M || dist < 5) continue;
                     double off = wrap(TrackRecorder.bearing(c.lat, c.lon, q.lat, q.lon) - hd);
@@ -269,7 +275,7 @@ final class RoadWatch {
                 if (warnedNear && !Double.isNaN(lastPeak)) warnedPeak = Math.max(warnedPeak, lastPeak);
                 boolean behind = !Double.isNaN(hd) && Math.abs(wrap(TrackRecorder.bearing(c.lat, c.lon, warned.lat, warned.lon) - hd)) > 100;
                 if (warnedNear && behind && wd > PASSED_M) {
-                    if (!(warnedPeak > POTHOLE / 2)) {
+                    if (!warned.bump && !(warnedPeak > POTHOLE / 2)) {
                         warned.misses++;
                         if (warned.misses >= 3 && warned.misses > warned.hits) { synchronized (potholes) { potholes.remove(warned); } L.i("road: pothole forgotten (passed without a jolt)"); }
                         savePotholes();
@@ -282,7 +288,7 @@ final class RoadWatch {
         ahead = best;
         if (best != null) {
             if (best != warned) { warned = best; warnedAt = now; warnedNear = false; warnedPeak = 0; if (soundOn()) beep(); }
-            alert = "Pothole ahead · " + (Math.round(bestD / 10) * 10) + " m" + (best.hits > 1 ? " (hit " + best.hits + " times)" : "");
+            alert = best.name() + " ahead · " + (Math.round(bestD / 10) * 10) + " m" + (!best.bump && best.hits > 1 ? " (hit " + best.hits + " times)" : "");
             alertTapSwitches = false;
             return;
         }
@@ -321,45 +327,44 @@ final class RoadWatch {
         synchronized (potholes) {
             for (Pothole q : potholes) if (TrackRecorder.metres(c.lat, c.lon, q.lat, q.lon) < MERGE_M && (Double.isNaN(c.headingDeg) || Math.abs(wrap(q.heading - c.headingDeg)) < 50)) { hit = q; break; }
             if (hit == null) {
-                // not a saved one: ask, unless this spot was asked about or answered No
-                if (near(asks, c) || near(nots, c)) return;
+                // not a saved one: ask, unless it's being asked about now
+                dropOld(now);
+                if (near(asks, c)) return;
                 hit = new Pothole(); hit.lat = c.lat; hit.lon = c.lon; hit.heading = Double.isNaN(c.headingDeg) ? 0 : c.headingDeg;
                 hit.hits = 1; hit.at = now;
                 asks.add(hit);
                 while (asks.size() > MAX_ASKS) asks.remove(0);
-                L.i(String.format(Locale.US, "road: jolt (%.1f m/s²), asking if it was a pothole", p));
+                L.i(String.format(Locale.US, "road: jolt (%.1f m/s²), asking what it was", p));
                 return;
             }
             hit.hits++; hit.at = now;
         }
-        L.i(String.format(Locale.US, "road: pothole (%.1f m/s², %d hits)", p, hit.hits));
+        L.i(String.format(Locale.US, "road: %s (%.1f m/s², %d hits)", hit.name(), p, hit.hits));
         savePotholes();
     }
 
-    // Jolts waiting for the driver's yes or no, and the spots that got a no (speed bumps, joints). Both under potholes' lock.
-    static final int MAX_ASKS = 3, MAX_NOTS = 1000;
-    static final long ASK_MS = 120000;
-    private final List<Pothole> asks = new ArrayList<Pothole>(), nots = new ArrayList<Pothole>();
+    // Jolts waiting for the driver to say what they were. Under potholes' lock.
+    static final int MAX_ASKS = 3;
+    static final long ASK_MS = 20000;
+    private final List<Pothole> asks = new ArrayList<Pothole>();
+    private void dropOld(long now) { while (!asks.isEmpty() && now - asks.get(0).at >= ASK_MS) asks.remove(0); }
     private static boolean near(List<Pothole> l, Car c) {
         for (Pothole q : l) if (TrackRecorder.metres(c.lat, c.lon, q.lat, q.lon) < MERGE_M && (Double.isNaN(c.headingDeg) || Math.abs(wrap(q.heading - c.headingDeg)) < 50)) return true;
         return false;
     }
-    /** The newest jolt to ask about, or null. Not answered in two minutes: dropped, nothing saved. */
+    /** The newest jolt to ask about, or null. Not answered in 20 s: dropped, nothing saved (driver, 2026-12-26). */
     Pothole asking(long now) {
-        synchronized (potholes) {
-            while (!asks.isEmpty() && now - asks.get(0).at > ASK_MS) asks.remove(0);
-            return asks.isEmpty() ? null : asks.get(asks.size() - 1);
-        }
+        synchronized (potholes) { dropOld(now); return asks.isEmpty() ? null : asks.get(asks.size() - 1); }
     }
-    void answer(Pothole q, boolean yes) {
+    void answer(Pothole q, boolean bump) {
         synchronized (potholes) {
             if (!asks.remove(q)) return;
-            List<Pothole> to = yes ? potholes : nots;
-            if (to.size() >= (yes ? MAX_POTHOLES : MAX_NOTS)) to.remove(0);
-            to.add(q);
+            q.bump = bump;
+            if (potholes.size() >= MAX_POTHOLES) potholes.remove(0);
+            potholes.add(q);
         }
-        L.i("road: " + (yes ? "a pothole, saved" : "not a pothole, that spot isn't asked about again"));
-        if (yes) savePotholes(); else write("notpotholes.txt", nots);
+        L.i("road: " + (bump ? "a speed bump" : "a pothole") + ", saved");
+        savePotholes();
     }
 
     /** One pothole off the list (Road page, or tapped on the map), and back again (Undo). */
@@ -374,38 +379,36 @@ final class RoadWatch {
         savePotholes();
     }
 
-    void clearPotholes() { synchronized (potholes) { potholes.clear(); asks.clear(); nots.clear(); } savePotholes(); write("notpotholes.txt", nots); }
+    void clearPotholes() { synchronized (potholes) { potholes.clear(); asks.clear(); } savePotholes(); }
 
     private File file(String name) { return new File(ctx.getFilesDir(), name); }
 
     private void savePotholes() {
         changes++;
-        write("potholes.txt", potholes);
-    }
-    private void write(String name, List<Pothole> l) {
         StringBuilder b = new StringBuilder();
-        synchronized (potholes) { for (Pothole q : l) b.append(q.line()).append('\n'); }
-        try (Writer w = new OutputStreamWriter(new FileOutputStream(file(name)), "UTF-8")) { w.write(b.toString()); }
+        synchronized (potholes) { for (Pothole q : potholes) b.append(q.line()).append('\n'); }
+        try (Writer w = new OutputStreamWriter(new FileOutputStream(file("potholes.txt")), "UTF-8")) { w.write(b.toString()); }
         catch (Throwable t) { L.w("road: save " + t); }
     }
 
     private void load() {
-        read("potholes.txt", potholes);
-        read("notpotholes.txt", nots);
+        read();
+        file("notpotholes.txt").delete();   // the spots answered No in 1.32 and 1.33: asked again, they may be speed bumps
         SharedPreferences p = prefs();
         tarLat = p.getFloat("road.tar.lat", Float.NaN); tarLon = p.getFloat("road.tar.lon", Float.NaN);
         loadEvents(p);
     }
-    private void read(String name, List<Pothole> to) {
+    private void read() {
         try {
-            File f = file(name);
+            File f = file("potholes.txt");
             if (f.exists()) for (String s : new String(java.nio.file.Files.readAllBytes(f.toPath()), "UTF-8").split("\n")) {
                 String[] a = s.split(",");
                 if (a.length < 6) continue;
                 Pothole q = new Pothole();
                 q.lat = Double.parseDouble(a[0]); q.lon = Double.parseDouble(a[1]); q.heading = Double.parseDouble(a[2]);
                 q.hits = Integer.parseInt(a[3]); q.misses = Integer.parseInt(a[4]); q.at = Long.parseLong(a[5]);
-                to.add(q);
+                q.bump = a.length > 6 && a[6].trim().equals("1");   // saved before 1.34: potholes
+                potholes.add(q);
             }
         } catch (Throwable t) { L.w("road: load " + t); }
     }

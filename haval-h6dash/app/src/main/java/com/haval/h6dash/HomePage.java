@@ -43,7 +43,7 @@ final class HomePage extends Page {
 
     @Override void draw(Canvas c, Draw d, Car car) {
         // only what's drawn this time can be tapped
-        for (RectF r : new RectF[]{speedR, fuelR, openR, climR, musicR, yesB, noB, prevBtn, playBtn, nextBtn, closeAllBtn, tempZone, fanZone}) r.setEmpty();
+        for (RectF r : new RectF[]{speedR, fuelR, openR, climR, musicR, bumpB, holeB, prevBtn, playBtn, nextBtn, closeAllBtn, tempZone, fanZone}) r.setEmpty();
         for (RectF r : acBtn) r.setEmpty();
         alertR.clear(); alertGo.clear(); alertsOn = false;
         holeOn = false;
@@ -321,7 +321,7 @@ final class HomePage extends Page {
             float px = mx + 88, py = my + mH - 84 - 84, pw = Math.min(520, mw - 100);
             d.rect(c, px, py, pw, 74, 14, Pal.CARD);
             d.rectS(c, px, py, pw, 74, 14, 0, Pal.RED, 2);
-            d.text(c, px + 16, py + 33, "Pothole", 20, Pal.TEXT, Draw.BOLD, Draw.L);
+            d.text(c, px + 16, py + 33, picked.name(), 20, Pal.TEXT, Draw.BOLD, Draw.L);
             d.text(c, px + 16, py + 57, picked.hits > 1 ? "Hit " + picked.hits + " times" : "Hit once", 16, Pal.SILVER, Draw.MED, Draw.L);
             TrailPage.flatButton(c, d, px + pw - 8 - 110 - 12 - 140, py + 7, 140, 60, "Remove", true, dropB);
             TrailPage.flatButton(c, d, px + pw - 8 - 110, py + 7, 110, 60, "Keep", false, keepB);
@@ -387,9 +387,9 @@ final class HomePage extends Page {
     /** "⚠ 120 m  Pothole / hit 3 times", in the danger red, on the map. */
     private void potholeChip(Canvas c, Draw d, float x, float y, float maxW, RoadWatch.Pothole q, double m) {
         String n = String.valueOf(Math.round(m / 10) * 10);
-        String sub = q.hits > 1 ? "hit " + q.hits + " times" : "ahead";
+        String sub = !q.bump && q.hits > 1 ? "hit " + q.hits + " times" : "ahead";
         float nw = d.width(n, 44, Draw.COND), uw = d.width("m", 18, Draw.MED);
-        float tw = Math.max(d.width("Pothole", 18, Draw.MED), d.width(sub, 15, Draw.MED));
+        float tw = Math.max(d.width(q.name(), 18, Draw.MED), d.width(sub, 15, Draw.MED));
         float w = Math.min(maxW, 16 + 40 + 12 + nw + 4 + uw + 12 + tw + 20);
         if (w < 140) return;
         d.rect(c, x, y, w, 84, 14, Pal.CARD);
@@ -407,7 +407,7 @@ final class HomePage extends Page {
         d.text(c, ax, y + 62, n, 44, Pal.RED, Draw.COND, Draw.L);
         d.text(c, ax + nw + 4, y + 62, "m", 18, Pal.SILVER, Draw.MED, Draw.L);
         float lx = ax + nw + 4 + uw + 12;
-        d.textFit(c, lx, y + 44, "Pothole", 18, x + w - 16 - lx, Pal.TEXT, Draw.MED, Draw.L);
+        d.textFit(c, lx, y + 44, q.name(), 18, x + w - 16 - lx, Pal.TEXT, Draw.MED, Draw.L);
         d.textFit(c, lx, y + 64, sub, 15, x + w - 16 - lx, Pal.SILVER, Draw.MED, Draw.L);
     }
 
@@ -534,13 +534,13 @@ final class HomePage extends Page {
     // ------------------------------------------------------------------ alerts (driver, 2026-12-26, in place of this drive)
     private final java.util.List<RectF> alertR = new java.util.ArrayList<RectF>();
     private final java.util.List<Runnable> alertGo = new java.util.ArrayList<Runnable>();
-    private final RectF yesB = new RectF(), noB = new RectF();
+    private final RectF bumpB = new RectF(), holeB = new RectF();
     private RoadWatch.Pothole asked;
     private boolean alertsOn, demoAnswered;
 
     @Override boolean showsAlerts() { return !(mapOn() && mapFull); }
 
-    /** Up to three rows, the most important first; a felt jolt takes the bottom with "Was that a pothole?". */
+    /** Up to three rows, the most important first; a felt jolt takes the bottom with "What was that?": speed bump or pothole. */
     private void alerts(Canvas c, Draw d, float x, float y, float w, float h) {
         long now = System.currentTimeMillis();
         java.util.List<Alerts.Item> l = Alerts.now(car, now);
@@ -559,12 +559,13 @@ final class HomePage extends Page {
         for (int i = 0; i < l.size() && i < fit; i++) alertRow(c, d, x + 16, y + 54 + i * 68, w - 32, 62, l.get(i), now);
         if (!ask) return;
         float qy = y + h - 134;
+        long left = asked == null ? 16000 : asked.at + RoadWatch.ASK_MS - now;   // then it goes away
         d.rect(c, x + 16, qy, w - 32, 122, 14, Pal.WARN_ROW);
-        d.text(c, x + 32, qy + 36, "Was that a pothole?", 26, Pal.TEXT, Draw.BOLD, Draw.L);
-        d.text(c, x + w - 32, qy + 34, Alerts.left(asked == null ? 4000 : now - asked.at) + " ago", 18, Pal.SILVER, Draw.MED, Draw.R);
+        d.text(c, x + 32, qy + 36, "What was that?", 26, Pal.TEXT, Draw.BOLD, Draw.L);
+        d.text(c, x + w - 32, qy + 34, Alerts.left(left), 24, Pal.WARN2, Draw.COND, Draw.R);
         float bw = (w - 64 - 12) / 2;
-        TrailPage.flatButton(c, d, x + 32, qy + 50, bw, 62, "Yes, save it", true, yesB);
-        TrailPage.flatButton(c, d, x + 44 + bw, qy + 50, bw, 62, "No", false, noB);
+        TrailPage.flatButton(c, d, x + 32, qy + 50, bw, 62, "Speed bump", true, bumpB);
+        TrailPage.flatButton(c, d, x + 44 + bw, qy + 50, bw, 62, "Pothole", true, holeB);
     }
 
     private void alertRow(Canvas c, Draw d, float x, float y, float w, float h, Alerts.Item i, long now) {
@@ -583,9 +584,9 @@ final class HomePage extends Page {
     }
 
     private boolean alertTap(float x, float y) {
-        boolean yes = yesB.contains(x, y);
-        if (yes || noB.contains(x, y)) {
-            if (car.demo) demoAnswered = true; else if (asked != null) RoadWatch.get(car.context()).answer(asked, yes);
+        boolean bump = bumpB.contains(x, y);
+        if (bump || holeB.contains(x, y)) {
+            if (car.demo) demoAnswered = true; else if (asked != null) RoadWatch.get(car.context()).answer(asked, bump);
             return true;
         }
         for (int i = 0; i < alertR.size(); i++) if (alertR.get(i).contains(x, y)) { alertGo.get(i).run(); return true; }

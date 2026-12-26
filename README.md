@@ -11,7 +11,7 @@ running natively on the car's own 1920 × 720 screen.
 
 [![Buy me a coffee](https://img.shields.io/badge/%E2%98%95%20Buy%20me%20a%20coffee-support%20development-ffdd00?logo=buymeacoffee&logoColor=black)](https://buymeacoffee.com/Myburgh.codes)
 
-![Version](https://img.shields.io/badge/version-1.33-b3122e)
+![Version](https://img.shields.io/badge/version-1.34-b3122e)
 ![Android](https://img.shields.io/badge/Android-9%20(API%2028)-3ddc84)
 ![Head unit](https://img.shields.io/badge/head%20unit-Aptiv%20gwmv3-555)
 ![Tests](https://img.shields.io/badge/off--car%20tests-153-2e7d32)
@@ -114,8 +114,9 @@ fuel economy; a G-meter; peaks since the last reset; and **acceleration timers**
 **Seat belts:** the header says so when you drive off with one not fastened.
 
 **Road watch:** a **pothole memory**. A sharp jolt on an otherwise smooth road makes Home ask
-"Was that a pothole?". Yes saves its place and direction, and the next time you drive towards it H6 Dash warns
-"Pothole ahead", about 250 m before. No, and that spot isn't asked about again. The Road watch
+what it was: **Speed bump** or **Pothole**. The answer saves its place and direction, and the next time you drive
+towards it H6 Dash warns you about 250 m before; speed bumps only above 30 km/h. No answer in 20 seconds and
+nothing is saved. The Road watch
 page lists the saved ones, nearest first, each with its own **Remove** (and Undo); on the map, tap one to remove it. Hard brakes and big jolts are kept as snapshots: 30 seconds before and 10 after.
 
 ### Off-road

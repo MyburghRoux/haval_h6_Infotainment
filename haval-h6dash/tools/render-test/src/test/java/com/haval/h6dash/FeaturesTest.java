@@ -316,12 +316,12 @@ public class FeaturesTest {
         car.speedKmh = 0; m.invoke(a);
         assertEquals(-1, dash.flashSection); assertNull(f.get(a));
     }
-    /** A felt jolt is asked about on Home, never saved by itself; No isn't asked again (driver, 2026-12-26). */
+    /** A felt jolt is asked about on Home, speed bump or pothole, never saved by itself (driver, 2026-12-26). */
     @Test public void potholeAskedOnHome() throws Exception {
         java.lang.reflect.Field one = RoadWatch.class.getDeclaredField("instance"); one.setAccessible(true); one.set(null, null);   // not an earlier test's, whose folder is gone
         MainActivity a = start(Car.TAB_HOME);
         Car car = carOf(a);
-        car.stop(); pump(500);
+        car.stop(); pump(13000);   // the start card closes by itself
         car.prefs.edit().putBoolean(HomePage.K_MAP_ON, false).commit();
         RoadWatch rw = RoadWatch.get(a);
         rw.clearPotholes();
@@ -332,28 +332,26 @@ public class FeaturesTest {
         note.invoke(rw, car, now, 6.0);
         assertEquals("not saved by itself", 0, rw.potholes.size());
         assertNotNull(rw.asking(now));
-        pump(13000);   // the start card closes by itself
         shoot(a, "home-ask.png");
-        assertTrue(home.tap(612 + 32 + 100, 350 + 262 - 134 + 80));   // Yes
-        assertNull(rw.asking(now)); assertEquals(1, rw.potholes.size()); assertEquals(1, rw.potholes.get(0).hits);
+        assertTrue(home.tap(612 + 640 - 32 - 100, 350 + 262 - 134 + 80));   // Pothole
+        assertNull(rw.asking(now)); assertEquals(1, rw.potholes.size()); assertEquals(1, rw.potholes.get(0).hits); assertFalse(rw.potholes.get(0).bump);
         note.invoke(rw, car, now, 6.0);
         assertNull("a saved one only counts the hit", rw.asking(now)); assertEquals(2, rw.potholes.get(0).hits);
-        car.lon = 18.6;
+        car.lon = 18.6; now = System.currentTimeMillis();
         note.invoke(rw, car, now, 6.0);
         shoot(a, null);
-        assertTrue(home.tap(612 + 640 - 32 - 100, 350 + 262 - 134 + 80));   // No
-        assertEquals(1, rw.potholes.size());
-        note.invoke(rw, car, now, 6.0);
-        assertNull("answered No: not asked again", rw.asking(now));
+        assertTrue(home.tap(612 + 32 + 100, 350 + 262 - 134 + 80));   // Speed bump
+        assertEquals(2, rw.potholes.size()); assertTrue(rw.potholes.get(1).bump);
         car.lon = 18.7;
         note.invoke(rw, car, now, 6.0);
-        assertNotNull(rw.asking(now + 60000));
-        assertNull("no answer: dropped", rw.asking(now + RoadWatch.ASK_MS + 1000)); assertEquals(1, rw.potholes.size());
-        // both kept over a restart
+        assertNotNull(rw.asking(now + 19000));
+        assertNull("20 s without an answer: gone", rw.asking(now + 20000)); assertEquals(2, rw.potholes.size());
+        note.invoke(rw, car, now + 60000, 6.0);
+        assertNotNull("asked again the next time", rw.asking(now + 60000));
+        // both kept over a restart, with what they are
         java.lang.reflect.Constructor<RoadWatch> mk = RoadWatch.class.getDeclaredConstructor(android.content.Context.class); mk.setAccessible(true);
         RoadWatch again = mk.newInstance(RuntimeEnvironment.getApplication());
-        assertEquals(1, again.potholes.size());
-        car.lon = 18.6; note.invoke(again, car, now, 6.0); assertNull(again.asking(now));
+        assertEquals(2, again.potholes.size()); assertFalse(again.potholes.get(0).bump); assertTrue(again.potholes.get(1).bump);
         rw.clearPotholes();
         // the countdown to close the windows, with its time and a tap to stop it; an automation's result
         car.controls.autoCloseRoof("Hot day: sunroof closed");
@@ -365,6 +363,40 @@ public class FeaturesTest {
         assertEquals("stopped", 0, Auto.leaveAt);
         assertEquals("1:20", Alerts.left(80000)); assertEquals("42 s", Alerts.left(41500));
     }
+    /** A speed bump warns only above 30 km/h; a pothole at any speed it always did (driver, 2026-12-26). */
+    @Test public void speedBumpOnlyAbove30() throws Exception {
+        java.lang.reflect.Field one = RoadWatch.class.getDeclaredField("instance"); one.setAccessible(true); one.set(null, null);
+        MainActivity a = start(Car.TAB_HOME);
+        Car car = carOf(a);
+        car.stop(); pump(500);
+        RoadWatch rw = RoadWatch.get(a);
+        rw.clearPotholes();
+        car.beltsOff = 0; car.brakeC = Double.NaN;
+        java.lang.reflect.Method up = RoadWatch.class.getDeclaredMethod("updateAlert", Car.class, long.class, boolean.class); up.setAccessible(true);
+        car.lat = -33.9; car.lon = 18.5; car.headingDeg = 90;
+        RoadWatch.Pothole q = new RoadWatch.Pothole(); q.lat = -33.9; q.lon = 18.502; q.heading = 90; q.hits = 1; q.bump = true; rw.restore(q);
+        long now = System.currentTimeMillis();
+        car.speedKmh = 30; up.invoke(rw, car, now, true);
+        assertNull(rw.alert); assertNull(rw.ahead);
+        car.speedKmh = 31; up.invoke(rw, car, now, true);
+        assertTrue(rw.alert, rw.alert.startsWith("Speed bump ahead")); assertSame(q, rw.ahead);
+        assertEquals("Speed bump ahead", Alerts.now(car, now).get(0).text);
+        car.speedKmh = 28; up.invoke(rw, car, now, true);
+        assertNull("slowed down: gone", rw.alert);
+        q.bump = false; up.invoke(rw, car, now, true);
+        assertTrue(rw.alert, rw.alert.startsWith("Pothole ahead"));
+        // speed bumps taken slowly, without a jolt, stay saved
+        q.bump = true;
+        for (int i = 0; i < 5; i++) {
+            car.lon = 18.5; car.speedKmh = 40; up.invoke(rw, car, now, true);
+            car.speedKmh = 20; rw.lastPeak = 0.1;
+            car.lon = 18.502; up.invoke(rw, car, now, true);
+            car.lon = 18.5025; up.invoke(rw, car, now, true);
+        }
+        assertEquals(1, rw.potholes.size()); assertEquals(0, q.misses);
+        rw.clearPotholes();
+    }
+
     /** The pothole list: remove one, undo it, and tap one on the map to remove it (driver, 2026-12-26). */
     @Test public void potholeListRemovesOne() throws Exception {
         java.lang.reflect.Field one = RoadWatch.class.getDeclaredField("instance"); one.setAccessible(true); one.set(null, null);
@@ -385,7 +417,7 @@ public class FeaturesTest {
         assertEquals(6, rw.potholes.size());
         for (RoadWatch.Pothole q : rw.potholes) assertTrue(q.hits > 1);
         shoot(a, "road-undo.png");
-        assertTrue(page.tap(656 + 200 + 75, 80 + 532 - 72 + 29));   // Undo
+        assertTrue(page.tap(656 + 270 + 75, 80 + 532 - 72 + 29));   // Undo
         assertEquals(7, rw.potholes.size());
         shoot(a, null);
         assertTrue(page.tap(bx, 80 + 532 - 72 + 29));   // Next

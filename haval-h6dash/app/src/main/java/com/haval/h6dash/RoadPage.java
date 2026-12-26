@@ -77,10 +77,10 @@ final class RoadPage extends Page {
     // ---------------------------------------------------------------- potholes
     private void potholes(Canvas c, Draw d, float x, float y, float w, float h) {
         RoadWatch rw = RoadWatch.get(ctx);
-        int n, most = 0; synchronized (rw.potholes) { n = rw.potholes.size(); for (RoadWatch.Pothole q : rw.potholes) most = Math.max(most, q.hits); }
-        d.card(c, x, y, w, h, "POTHOLE MEMORY", null, 0);
+        int n, most = 0, bumps = 0; synchronized (rw.potholes) { n = rw.potholes.size(); for (RoadWatch.Pothole q : rw.potholes) if (q.bump) bumps++; else most = Math.max(most, q.hits); }
+        d.card(c, x, y, w, h, "POTHOLES & SPEED BUMPS", null, 0);
         float bw = d.text(c, x + 24, y + 124, String.valueOf(n), 64, Pal.TEXT, Draw.COND, Draw.L);
-        d.text(c, x + 24 + bw + 12, y + 124, n == 1 ? "pothole saved" : "potholes saved" + (most > 1 ? " · worst hit " + most + " times" : ""), 19, Pal.SILVER, Draw.MED, Draw.L);
+        d.text(c, x + 24 + bw + 12, y + 124, "saved" + (bumps > 0 ? " · " + bumps + (bumps == 1 ? " speed bump" : " speed bumps") : "") + (most > 1 ? " · worst hit " + most + " times" : ""), 19, Pal.SILVER, Draw.MED, Draw.L);
         double ah = rw.aheadM;
         if (!Double.isNaN(ah)) d.text(c, x + 24, y + 168, "One ahead: " + Math.round(ah) + " m", 22, Pal.AMB2, Draw.MED, Draw.L);
         d.text(c, x + 24, y + 216, "Warn me ahead", 22, Pal.TEXT, Draw.MED, Draw.L);
@@ -88,9 +88,9 @@ final class RoadPage extends Page {
         d.text(c, x + 24, y + 280, "Beep", 22, Pal.TEXT, Draw.MED, Draw.L);
         SettingsPage.toggle(c, d, x + w - 24, y + 272, rw.soundOn(), soundSw);
         // one line of explanation (docs/UX.md)
-        d.textFit(c, x + 24, y + 330, "Warns " + Math.round(RoadWatch.WARN_AHEAD_M) + " m before a pothole you said yes to on Home.", 18, w - 48, Pal.SILVER, Draw.MED, Draw.L);
+        d.textFit(c, x + 24, y + 330, "Warns " + Math.round(RoadWatch.WARN_AHEAD_M) + " m before one you saved. Speed bumps only over " + Math.round(RoadWatch.BUMP_KMH) + " km/h.", 18, w - 48, Pal.SILVER, Draw.MED, Draw.L);
         boolean armed = System.currentTimeMillis() - clearArmed < 4000;
-        TrailPage.flatButton(c, d, x + 24, y + h - 78, w - 48, 62, armed ? "Tap again to forget them all" : "Forget all potholes", armed, clearBtn);
+        TrailPage.flatButton(c, d, x + 24, y + h - 78, w - 48, 62, armed ? "Tap again to forget them all" : "Forget them all", armed, clearBtn);
     }
 
     // ---------------------------------------------------------------- the list
@@ -116,16 +116,16 @@ final class RoadPage extends Page {
     }
 
     private void saved(Canvas c, Draw d, float x, float y, float w, float h) {
-        d.card(c, x, y, w, h, "SAVED POTHOLES", null, 0);
+        d.card(c, x, y, w, h, "SAVED", null, 0);
         double lat = car.demo ? TrailLogPage.DEMO_LAT : car.lat, lon = car.demo ? TrailLogPage.DEMO_LON : car.lon;
         boolean here = !Double.isNaN(lat);
         refresh(RoadWatch.get(ctx), lat, lon);
         if (gone != null && System.currentTimeMillis() - goneTime > UNDO_MS) gone = null;
         while (first > 0 && first >= list.size()) first -= ROWS;
         int n = list.size();
-        if (n == 0) d.wrap(c, x + 24, y + 124, w - 48, "None saved. When you feel one, answer Yes on Home and it shows here.", 20, Pal.SILVER, Draw.MED, 28);
-        float[] col = {x + 24, x + 260, x + 520, x + 720};
-        String[] head = {here ? "FROM HERE" : "WHERE", "DRIVING", "HIT", "LAST HIT"};
+        if (n == 0) d.wrap(c, x + 24, y + 124, w - 48, "None saved. When you feel one, say what it was on Home and it shows here.", 20, Pal.SILVER, Draw.MED, 28);
+        float[] col = {x + 24, x + 210, x + 390, x + 570, x + 700};
+        String[] head = {here ? "FROM HERE" : "WHERE", "WHAT", "DRIVING", "HIT", "LAST HIT"};
         if (n > 0) for (int i = 0; i < head.length; i++) d.text(c, col[i], y + 88, head[i], 13, Pal.DIM, Draw.MED, Draw.L, 2);
         SimpleDateFormat f = new SimpleDateFormat("EEE d MMM  HH:mm", Locale.US);
         for (int i = 0; i < ROWS && first + i < n; i++) {
@@ -135,15 +135,16 @@ final class RoadPage extends Page {
             String where = here ? away(TrackRecorder.metres(lat, lon, q.lat, q.lon)) + " " + OffRoadPage.compass(TrackRecorder.bearing(lat, lon, q.lat, q.lon))
                     : String.format(Locale.US, "%.4f, %.4f", q.lat, q.lon);
             d.textFit(c, col[0], ry + 44, where, 24, col[1] - col[0] - 16, Pal.TEXT, Draw.MED, Draw.L);
-            d.text(c, col[1], ry + 44, "towards " + OffRoadPage.compass(q.heading), 20, Pal.SILVER, Draw.MED, Draw.L);
-            d.text(c, col[2], ry + 44, q.hits > 1 ? q.hits + " times" : "once", 20, Pal.TEXT, Draw.MED, Draw.L);
-            d.text(c, col[3], ry + 44, f.format(new Date(q.at)), 20, Pal.SILVER, Draw.MED, Draw.L);
+            d.text(c, col[1], ry + 44, q.name(), 20, Pal.TEXT, Draw.MED, Draw.L);
+            d.text(c, col[2], ry + 44, "towards " + OffRoadPage.compass(q.heading), 20, Pal.SILVER, Draw.MED, Draw.L);
+            d.text(c, col[3], ry + 44, q.hits > 1 ? q.hits + " times" : "once", 20, Pal.TEXT, Draw.MED, Draw.L);
+            d.text(c, col[4], ry + 44, f.format(new Date(q.at)), 20, Pal.SILVER, Draw.MED, Draw.L);
             TrailPage.flatButton(c, d, x + w - 24 - 170, ry + 6, 170, 58, "Remove", false, removeBtn[i]);
         }
         float by = y + h - 72;
         if (gone != null) {
-            d.text(c, x + 24, by + 38, "Pothole removed", 20, Pal.SILVER, Draw.MED, Draw.L);
-            TrailPage.flatButton(c, d, x + 200, by, 150, 58, "Undo", true, undoBtn);
+            d.text(c, x + 24, by + 38, gone.name() + " removed", 20, Pal.SILVER, Draw.MED, Draw.L);
+            TrailPage.flatButton(c, d, x + 270, by, 150, 58, "Undo", true, undoBtn);
         }
         if (n > ROWS) {
             d.text(c, x + w - 24 - 150 * 2 - 36, by + 38, (first + 1) + " to " + Math.min(n, first + ROWS) + " of " + n, 20, Pal.SILVER, Draw.MED, Draw.R);
@@ -160,7 +161,7 @@ final class RoadPage extends Page {
         for (int i = 0; i < 7; i++) {
             RoadWatch.Pothole q = new RoadWatch.Pothole();
             q.lat = TrailLogPage.DEMO_LAT + 0.004 * (i + 1); q.lon = TrailLogPage.DEMO_LON + 0.003 * i * (i % 2 == 0 ? 1 : -1);
-            q.heading = i * 50; q.hits = 1 + i * 2 % 5; q.at = System.currentTimeMillis() - (i + 1) * 31 * 3600000L;
+            q.heading = i * 50; q.hits = 1 + i * 2 % 5; q.bump = i % 3 == 1; q.at = System.currentTimeMillis() - (i + 1) * 31 * 3600000L;
             l.add(q);
         }
         return l;

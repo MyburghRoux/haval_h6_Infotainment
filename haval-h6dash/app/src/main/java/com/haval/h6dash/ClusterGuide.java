@@ -41,7 +41,8 @@ final class ClusterGuide {
             }
             // by themselves, with the switch on: a saved pothole or place coming up. Whichever comes first is shown.
             if (arrowsOn(c.prefs)) {
-                if (rw.ahead != null && !Double.isNaN(rw.aheadM)) near = new Route.Cue(ClusterBridge.NONE, rw.aheadM, "Pothole", false);   // words only: an arrow looked like a direction
+                RoadWatch.Pothole ph = rw.ahead;
+                if (ph != null && !Double.isNaN(rw.aheadM)) near = new Route.Cue(ClusterBridge.NONE, rw.aheadM, ph.name(), false);   // words only: an arrow looked like a direction
                 Spots.Spot s = fix ? Spots.get(c.context()).ahead(c.lat, c.lon, c.headingDeg, c.speedKmh) : null;
                 if (s != null) {
                     double m = TrackRecorder.metres(c.lat, c.lon, s.lat, s.lon);
