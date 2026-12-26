@@ -96,7 +96,7 @@ final class HomePage extends Page {
     @Override boolean dragStart(float x, float y) {
         // a finger on the map (not on its buttons) pans it; Re-centre follows the car again
         if (holeOn && hole.contains(x, y) && !zinB.contains(x, y) && !zoutB.contains(x, y) && !upB.contains(x, y)
-                && !fullB.contains(x, y) && !recB.contains(x, y) && !navBtn.contains(x, y) && MapHost.CURRENT[0] != null) {
+                && !fullB.contains(x, y) && !recB.contains(x, y) && !navBtn.contains(x, y) && !dropB.contains(x, y) && !keepB.contains(x, y) && MapHost.CURRENT[0] != null) {
             mapDrag = true; follow = false; dragX = x; dragY = y;
             return true;
         }
@@ -213,7 +213,7 @@ final class HomePage extends Page {
     /** The map's see-through part (page units) while it shows, for DashView to put the map there. */
     private final RectF hole = new RectF();
     private boolean holeOn, mapFull, follow = true, camDirty = true, mapDrag;
-    private final RectF zinB = new RectF(), zoutB = new RectF(), upB = new RectF(), fullB = new RectF(), recB = new RectF();
+    private final RectF zinB = new RectF(), dropB = new RectF(), keepB = new RectF(), zoutB = new RectF(), upB = new RectF(), fullB = new RectF(), recB = new RectF();
     /** The Directions button: CarPlay's navigation screen (CarPlay does turn-by-turn). */
     private final RectF navBtn = new RectF();
     private long lastFixAt, roadAt;
@@ -255,7 +255,7 @@ final class HomePage extends Page {
         float mx = x + 16, my = y + 58, mw = w - 32, mH = h - 74;
         hole.set(mx, my, mx + mw, my + mH);
         holeOn = mh != null;
-        zinB.setEmpty(); zoutB.setEmpty(); upB.setEmpty(); fullB.setEmpty(); recB.setEmpty(); navBtn.setEmpty();
+        zinB.setEmpty(); zoutB.setEmpty(); upB.setEmpty(); fullB.setEmpty(); recB.setEmpty(); navBtn.setEmpty(); dropB.setEmpty(); keepB.setEmpty();
         if (mh == null || !mh.ready()) {
             d.rect(c, mx, my, mw, mH, 14, Pal.CARD2);
             String why = mh == null ? "The map isn't in this build" : mh.problem();
@@ -307,6 +307,24 @@ final class HomePage extends Page {
             c.restore();
             long now = System.currentTimeMillis();
             if (now - roadAt > 2000) { roadAt = now; road = mh.roadAt((cx - mx) * s, (cy - my) * s); }
+        }
+
+        // a tapped pothole: ringed, with Remove and Keep above the bar (driver, 2026-12-26)
+        if (picked != null && (System.currentTimeMillis() - pickedAt > 10000 || !rw.potholes.contains(picked))) picked = null;
+        if (picked != null) {
+            float[] v = mh.toView(picked.lat, picked.lon);
+            if (v != null) {
+                c.save(); c.clipRect(hole);
+                d.ring(c, mx + v[0] / s, my + v[1] / s, 24, Pal.RED, 4);
+                c.restore();
+            }
+            float px = mx + 88, py = my + mH - 84 - 84, pw = Math.min(520, mw - 100);
+            d.rect(c, px, py, pw, 74, 14, Pal.CARD);
+            d.rectS(c, px, py, pw, 74, 14, 0, Pal.RED, 2);
+            d.text(c, px + 16, py + 33, "Pothole", 20, Pal.TEXT, Draw.BOLD, Draw.L);
+            d.text(c, px + 16, py + 57, picked.hits > 1 ? "Hit " + picked.hits + " times" : "Hit once", 16, Pal.SILVER, Draw.MED, Draw.L);
+            TrailPage.flatButton(c, d, px + pw - 8 - 110 - 12 - 140, py + 7, 140, 60, "Remove", true, dropB);
+            TrailPage.flatButton(c, d, px + pw - 8 - 110, py + 7, 110, 60, "Keep", false, keepB);
         }
 
         // left: zoom in, the set distance, zoom out, north / heading up, full map
@@ -467,9 +485,31 @@ final class HomePage extends Page {
         c.restore();
     }
 
+    private RoadWatch.Pothole picked;
+    private long pickedAt;
+
+    /** The saved pothole under a tap on the map (within 40 px), or null. */
+    private RoadWatch.Pothole potholeAt(MapHost mh, float x, float y) {
+        if (mh == null || !mh.ready() || mh.heightPx() <= 0) return null;
+        float s = mh.heightPx() / hole.height();
+        RoadWatch rw = RoadWatch.get(car.context());
+        RoadWatch.Pothole best = null; double bd = 40;
+        synchronized (rw.potholes) {
+            for (RoadWatch.Pothole q : rw.potholes) {
+                float[] v = mh.toView(q.lat, q.lon);
+                if (v == null) continue;
+                double dd = Math.hypot(hole.left + v[0] / s - x, hole.top + v[1] / s - y);
+                if (dd < bd) { bd = dd; best = q; }
+            }
+        }
+        return best;
+    }
+
     private boolean mapTap(float x, float y) {
         if (!holeOn) return false;
         MapHost mh = MapHost.CURRENT[0];
+        if (dropB.contains(x, y)) { if (picked != null) RoadWatch.get(car.context()).forget(picked); picked = null; return true; }
+        if (keepB.contains(x, y)) { picked = null; return true; }
         if (zinB.contains(x, y) || zoutB.contains(x, y)) {
             int z = Math.max(0, Math.min(STEPS.length - 1, zstep() + (zinB.contains(x, y) ? -1 : 1)));
             car.prefs.edit().putInt(K_ZSTEP, z).apply();
@@ -481,7 +521,9 @@ final class HomePage extends Page {
         if (fullB.contains(x, y)) { mapFull = !mapFull; camDirty = true; return true; }
         if (recB.contains(x, y)) { follow = true; camDirty = true; return true; }
         if (navBtn.contains(x, y)) { go.to(TO_CARPLAY_MAPS); return true; }
-        return hole.contains(x, y);   // the rest of the map: nothing (a drag pans it)
+        if (!hole.contains(x, y)) return false;
+        picked = potholeAt(mh, x, y); pickedAt = System.currentTimeMillis();   // the rest of the map: nothing (a drag pans it)
+        return true;
     }
 
     private static String compass(double deg) {

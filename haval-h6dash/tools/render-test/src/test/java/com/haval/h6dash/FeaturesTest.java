@@ -365,6 +365,64 @@ public class FeaturesTest {
         assertEquals("stopped", 0, Auto.leaveAt);
         assertEquals("1:20", Alerts.left(80000)); assertEquals("42 s", Alerts.left(41500));
     }
+    /** The pothole list: remove one, undo it, and tap one on the map to remove it (driver, 2026-12-26). */
+    @Test public void potholeListRemovesOne() throws Exception {
+        java.lang.reflect.Field one = RoadWatch.class.getDeclaredField("instance"); one.setAccessible(true); one.set(null, null);
+        MainActivity a = start(15);
+        Car car = carOf(a);
+        car.stop(); pump(13000);
+        RoadWatch rw = RoadWatch.get(a);
+        rw.clearPotholes();
+        car.lat = -33.9; car.lon = 18.5;
+        for (int i = 0; i < 7; i++) {   // the nearest is the last one saved
+            RoadWatch.Pothole q = new RoadWatch.Pothole(); q.lat = -33.9; q.lon = 18.5 + 0.01 * (7 - i); q.hits = 7 - i; q.at = 1000L * i; rw.restore(q);
+        }
+        RoadPage page = (RoadPage) ((List<?>) get(a, "pages")).get(15);
+        page.onShow();
+        shoot(a, "road-list.png");
+        float bx = 656 + 1224 - 24 - 80, by = 80 + 98 + 6 + 29;
+        assertTrue(page.tap(bx, by));   // the first row: the nearest, hit once
+        assertEquals(6, rw.potholes.size());
+        for (RoadWatch.Pothole q : rw.potholes) assertTrue(q.hits > 1);
+        shoot(a, "road-undo.png");
+        assertTrue(page.tap(656 + 200 + 75, 80 + 532 - 72 + 29));   // Undo
+        assertEquals(7, rw.potholes.size());
+        shoot(a, null);
+        assertTrue(page.tap(bx, 80 + 532 - 72 + 29));   // Next
+        shoot(a, null);
+        assertTrue(page.tap(bx, by));   // the sixth
+        assertEquals(6, rw.potholes.size());
+        for (RoadWatch.Pothole q : rw.potholes) assertTrue(q.hits != 6);
+
+        // on the map: a pretend map, 1000 px to a hundredth of a degree
+        HomePage home = (HomePage) ((List<?>) get(a, "pages")).get(Car.TAB_HOME);
+        MapHost map = (MapHost) java.lang.reflect.Proxy.newProxyInstance(MapHost.class.getClassLoader(), new Class<?>[]{MapHost.class}, (p, m, v) -> {
+            switch (m.getName()) {
+                case "ready": return true;
+                case "problem": case "roadAt": return "";
+                case "heightPx": case "widthPx": return 458;
+                case "bearing": return 0.0;
+                case "toView": return new float[]{(float) (((Double) v[1] - 18.5) * 20000), 230};
+                default: return null;
+            }
+        });
+        MapHost.CURRENT[0] = map;
+        try {
+            car.prefs.edit().putBoolean(HomePage.K_MAP_ON, true).commit();
+            android.graphics.Canvas cv = new android.graphics.Canvas(Bitmap.createBitmap(1920, 720, Bitmap.Config.ARGB_8888));
+            Draw dr = (Draw) get(get(a, "dash"), "d");
+            home.draw(cv, dr, car);
+            float mx = 32 + 16, my = 80 + 58;
+            assertTrue(home.tap(mx + 200 + 10, my + 230));   // the one at 18.51
+            assertEquals("a tap only picks it", 6, rw.potholes.size());
+            home.draw(cv, dr, car);
+            float px = mx + 88, pw = Math.min(520, 528 - 100), py = my + 458 - 168;
+            assertTrue(home.tap(px + pw - 8 - 110 - 12 - 70, py + 37));   // Remove
+            assertEquals(5, rw.potholes.size());
+            for (RoadWatch.Pothole q : rw.potholes) assertTrue(q.hits != 1);
+        } finally { MapHost.CURRENT[0] = null; rw.clearPotholes(); }
+    }
+
     private static void shoot(MainActivity a, String name) throws Exception {
         View root = a.getWindow().getDecorView();
         root.measure(View.MeasureSpec.makeMeasureSpec(CarScreen.W, View.MeasureSpec.EXACTLY), View.MeasureSpec.makeMeasureSpec(720, View.MeasureSpec.EXACTLY));

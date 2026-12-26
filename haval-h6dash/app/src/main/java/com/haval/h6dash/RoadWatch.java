@@ -362,6 +362,18 @@ final class RoadWatch {
         if (yes) savePotholes(); else write("notpotholes.txt", nots);
     }
 
+    /** One pothole off the list (Road page, or tapped on the map), and back again (Undo). */
+    void forget(Pothole q) {
+        synchronized (potholes) { if (!potholes.remove(q)) return; }
+        if (ahead == q) { ahead = null; aheadM = Double.NaN; }
+        L.i("road: pothole removed by the driver");
+        savePotholes();
+    }
+    void restore(Pothole q) {
+        synchronized (potholes) { if (potholes.contains(q)) return; potholes.add(q); }
+        savePotholes();
+    }
+
     void clearPotholes() { synchronized (potholes) { potholes.clear(); asks.clear(); nots.clear(); } savePotholes(); write("notpotholes.txt", nots); }
 
     private File file(String name) { return new File(ctx.getFilesDir(), name); }

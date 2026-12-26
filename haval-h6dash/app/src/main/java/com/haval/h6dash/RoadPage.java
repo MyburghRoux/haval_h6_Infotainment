@@ -5,16 +5,34 @@ import android.graphics.Canvas;
 import android.graphics.RectF;
 
 import java.text.SimpleDateFormat;
+import java.util.ArrayList;
+import java.util.Collections;
+import java.util.Comparator;
 import java.util.Date;
+import java.util.HashSet;
 import java.util.List;
 import java.util.Locale;
 
-/** Drive › "Road watch" (driver's asks, 2026-12-18): pothole memory and the hard-brake / jolt snapshots. */
+/**
+ * Drive › "Road watch" (driver's asks, 2026-12-18): pothole memory and the hard-brake / jolt snapshots. On the right
+ * the saved potholes, each with its own Remove (driver, 2026-12-26), or the snapshots.
+ */
 final class RoadPage extends Page {
     private final Context ctx;
     private final Car car;
     private final RectF warnSw = new RectF(), soundSw = new RectF(), clearBtn = new RectF();
     private long clearArmed;
+    // the pothole list: nearest first when the page opens; it keeps its order after that, so a row never moves under a finger
+    static final int ROWS = 5;
+    static final long UNDO_MS = 10000;
+    private final RectF swapBtn = new RectF(), prevBtn = new RectF(), nextBtn = new RectF(), undoBtn = new RectF();
+    private final RectF[] removeBtn = {new RectF(), new RectF(), new RectF(), new RectF(), new RectF()};
+    private final List<RoadWatch.Pothole> list = new ArrayList<RoadWatch.Pothole>();
+    private int listSeen = -1, first;
+    private boolean snaps, sorted;
+    private RoadWatch.Pothole gone;
+    private int goneAt;
+    private long goneTime;
 
     RoadPage(Context ctx, Car car) { super("Road"); this.ctx = ctx; this.car = car; }
 
@@ -28,12 +46,32 @@ final class RoadPage extends Page {
             if (now - clearArmed < 4000) { rw.clearPotholes(); clearArmed = 0; } else clearArmed = now;
             return true;
         }
+        if (swapBtn.contains(x, y)) { snaps = !snaps; return true; }
+        if (prevBtn.contains(x, y)) { first = Math.max(0, first - ROWS); return true; }
+        if (nextBtn.contains(x, y)) { first += ROWS; return true; }
+        if (undoBtn.contains(x, y) && gone != null) {
+            list.add(Math.min(goneAt, list.size()), gone);
+            if (!car.demo) rw.restore(gone);
+            gone = null;
+            return true;
+        }
+        for (int i = 0; i < ROWS; i++) if (removeBtn[i].contains(x, y) && first + i < list.size()) {
+            goneAt = first + i; gone = list.remove(goneAt); goneTime = System.currentTimeMillis();
+            if (!car.demo) rw.forget(gone);
+            return true;
+        }
         return false;
     }
 
+    @Override void onShow() { sorted = false; first = 0; gone = null; }
+    @Override boolean animating() { return gone != null; }
+
     @Override void draw(Canvas c, Draw d, Car car) {
         potholes(c, d, 40, 80, 600, 532);
-        snapshots(c, d, 656, 80, 1224, 532);
+        for (RectF r : new RectF[]{prevBtn, nextBtn, undoBtn}) r.setEmpty();
+        for (RectF r : removeBtn) r.setEmpty();
+        if (snaps) snapshots(c, d, 656, 80, 1224, 532); else saved(c, d, 656, 80, 1224, 532);
+        TrailPage.flatButton(c, d, 656 + 1224 - 24 - 220, 80 + 12, 220, 58, snaps ? "Potholes" : "Snapshots", false, swapBtn);
     }
 
     // ---------------------------------------------------------------- potholes
@@ -53,6 +91,79 @@ final class RoadPage extends Page {
         d.textFit(c, x + 24, y + 330, "Warns " + Math.round(RoadWatch.WARN_AHEAD_M) + " m before a pothole you said yes to on Home.", 18, w - 48, Pal.SILVER, Draw.MED, Draw.L);
         boolean armed = System.currentTimeMillis() - clearArmed < 4000;
         TrailPage.flatButton(c, d, x + 24, y + h - 78, w - 48, 62, armed ? "Tap again to forget them all" : "Forget all potholes", armed, clearBtn);
+    }
+
+    // ---------------------------------------------------------------- the list
+    private void refresh(RoadWatch rw, final double lat, final double lon) {
+        if (car.demo) { if (!sorted) { list.clear(); list.addAll(demoPotholes()); sorted = true; } return; }
+        if (sorted && rw.changes == listSeen) return;
+        listSeen = rw.changes;
+        List<RoadWatch.Pothole> all; synchronized (rw.potholes) { all = new ArrayList<RoadWatch.Pothole>(rw.potholes); }
+        if (sorted) {   // keep the order: drop the removed, new ones at the end
+            list.retainAll(new HashSet<RoadWatch.Pothole>(all));
+            all.removeAll(new HashSet<RoadWatch.Pothole>(list));
+            list.addAll(all);
+            return;
+        }
+        final boolean here = !Double.isNaN(lat);
+        final java.util.Map<RoadWatch.Pothole, Double> key = new java.util.IdentityHashMap<RoadWatch.Pothole, Double>();
+        for (RoadWatch.Pothole q : all) key.put(q, here ? TrackRecorder.metres(lat, lon, q.lat, q.lon) : -(double) q.at);
+        Collections.sort(all, new Comparator<RoadWatch.Pothole>() {
+            public int compare(RoadWatch.Pothole a, RoadWatch.Pothole b) { return Double.compare(key.get(a), key.get(b)); }
+        });
+        list.clear(); list.addAll(all);
+        sorted = true;
+    }
+
+    private void saved(Canvas c, Draw d, float x, float y, float w, float h) {
+        d.card(c, x, y, w, h, "SAVED POTHOLES", null, 0);
+        double lat = car.demo ? TrailLogPage.DEMO_LAT : car.lat, lon = car.demo ? TrailLogPage.DEMO_LON : car.lon;
+        boolean here = !Double.isNaN(lat);
+        refresh(RoadWatch.get(ctx), lat, lon);
+        if (gone != null && System.currentTimeMillis() - goneTime > UNDO_MS) gone = null;
+        while (first > 0 && first >= list.size()) first -= ROWS;
+        int n = list.size();
+        if (n == 0) d.wrap(c, x + 24, y + 124, w - 48, "None saved. When you feel one, answer Yes on Home and it shows here.", 20, Pal.SILVER, Draw.MED, 28);
+        float[] col = {x + 24, x + 260, x + 520, x + 720};
+        String[] head = {here ? "FROM HERE" : "WHERE", "DRIVING", "HIT", "LAST HIT"};
+        if (n > 0) for (int i = 0; i < head.length; i++) d.text(c, col[i], y + 88, head[i], 13, Pal.DIM, Draw.MED, Draw.L, 2);
+        SimpleDateFormat f = new SimpleDateFormat("EEE d MMM  HH:mm", Locale.US);
+        for (int i = 0; i < ROWS && first + i < n; i++) {
+            RoadWatch.Pothole q = list.get(first + i);
+            float ry = y + 98 + i * 70;
+            if (i > 0) d.line(c, x + 24, ry, x + w - 24, ry, Pal.EDGE, 1);
+            String where = here ? away(TrackRecorder.metres(lat, lon, q.lat, q.lon)) + " " + OffRoadPage.compass(TrackRecorder.bearing(lat, lon, q.lat, q.lon))
+                    : String.format(Locale.US, "%.4f, %.4f", q.lat, q.lon);
+            d.textFit(c, col[0], ry + 44, where, 24, col[1] - col[0] - 16, Pal.TEXT, Draw.MED, Draw.L);
+            d.text(c, col[1], ry + 44, "towards " + OffRoadPage.compass(q.heading), 20, Pal.SILVER, Draw.MED, Draw.L);
+            d.text(c, col[2], ry + 44, q.hits > 1 ? q.hits + " times" : "once", 20, Pal.TEXT, Draw.MED, Draw.L);
+            d.text(c, col[3], ry + 44, f.format(new Date(q.at)), 20, Pal.SILVER, Draw.MED, Draw.L);
+            TrailPage.flatButton(c, d, x + w - 24 - 170, ry + 6, 170, 58, "Remove", false, removeBtn[i]);
+        }
+        float by = y + h - 72;
+        if (gone != null) {
+            d.text(c, x + 24, by + 38, "Pothole removed", 20, Pal.SILVER, Draw.MED, Draw.L);
+            TrailPage.flatButton(c, d, x + 200, by, 150, 58, "Undo", true, undoBtn);
+        }
+        if (n > ROWS) {
+            d.text(c, x + w - 24 - 150 * 2 - 36, by + 38, (first + 1) + " to " + Math.min(n, first + ROWS) + " of " + n, 20, Pal.SILVER, Draw.MED, Draw.R);
+            if (first > 0) TrailPage.flatButton(c, d, x + w - 24 - 150 * 2 - 12, by, 150, 58, "Previous", false, prevBtn);
+            if (first + ROWS < n) TrailPage.flatButton(c, d, x + w - 24 - 150, by, 150, 58, "Next", false, nextBtn);
+        }
+    }
+
+    private static String away(double m) { return m < 1000 ? Math.round(m / 10) * 10 + " m" : String.format(Locale.US, m < 100000 ? "%.1f km" : "%.0f km", m / 1000); }
+
+    // demo mode: a filled list
+    private static List<RoadWatch.Pothole> demoPotholes() {
+        List<RoadWatch.Pothole> l = new ArrayList<RoadWatch.Pothole>();
+        for (int i = 0; i < 7; i++) {
+            RoadWatch.Pothole q = new RoadWatch.Pothole();
+            q.lat = TrailLogPage.DEMO_LAT + 0.004 * (i + 1); q.lon = TrailLogPage.DEMO_LON + 0.003 * i * (i % 2 == 0 ? 1 : -1);
+            q.heading = i * 50; q.hits = 1 + i * 2 % 5; q.at = System.currentTimeMillis() - (i + 1) * 31 * 3600000L;
+            l.add(q);
+        }
+        return l;
     }
 
     private void snapshots(Canvas c, Draw d, float x, float y, float w, float h) {
