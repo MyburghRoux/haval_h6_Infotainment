@@ -49,8 +49,10 @@ final class RoadWatch {
         double lat, lon, heading; int hits, misses; long at;
         /** A speed bump: only warned about above BUMP_KMH, and never forgotten by itself (taken slowly it gives no jolt). */
         boolean bump;
+        /** Added by hand on Home (perhaps dodged every time), so never forgotten by itself either. */
+        boolean own;
         String name() { return bump ? "Speed bump" : "Pothole"; }
-        String line() { return String.format(Locale.US, "%.6f,%.6f,%.0f,%d,%d,%d,%d", lat, lon, heading, hits, misses, at, bump ? 1 : 0); }
+        String line() { return String.format(Locale.US, "%.6f,%.6f,%.0f,%d,%d,%d,%d,%d", lat, lon, heading, hits, misses, at, bump ? 1 : 0, own ? 1 : 0); }
     }
     static final class Event { long t; String kind, file; double kmh, peak, lat = Double.NaN, lon = Double.NaN; }
 
@@ -275,7 +277,7 @@ final class RoadWatch {
                 if (warnedNear && !Double.isNaN(lastPeak)) warnedPeak = Math.max(warnedPeak, lastPeak);
                 boolean behind = !Double.isNaN(hd) && Math.abs(wrap(TrackRecorder.bearing(c.lat, c.lon, warned.lat, warned.lon) - hd)) > 100;
                 if (warnedNear && behind && wd > PASSED_M) {
-                    if (!warned.bump && !(warnedPeak > POTHOLE / 2)) {
+                    if (!warned.bump && !warned.own && !(warnedPeak > POTHOLE / 2)) {
                         warned.misses++;
                         if (warned.misses >= 3 && warned.misses > warned.hits) { synchronized (potholes) { potholes.remove(warned); } L.i("road: pothole forgotten (passed without a jolt)"); }
                         savePotholes();
@@ -348,10 +350,33 @@ final class RoadWatch {
     static final long ASK_MS = 20000;
     private final List<Pothole> asks = new ArrayList<Pothole>();
     private void dropOld(long now) { while (!asks.isEmpty() && now - asks.get(0).at >= ASK_MS) asks.remove(0); }
-    private static boolean near(List<Pothole> l, Car c) {
-        for (Pothole q : l) if (TrackRecorder.metres(c.lat, c.lon, q.lat, q.lon) < MERGE_M && (Double.isNaN(c.headingDeg) || Math.abs(wrap(q.heading - c.headingDeg)) < 50)) return true;
+    private static boolean near(List<Pothole> l, Car c) { return near(l, c.lat, c.lon, c.headingDeg); }
+    private static boolean near(List<Pothole> l, double lat, double lon, double hd) {
+        for (Pothole q : l) if (TrackRecorder.metres(lat, lon, q.lat, q.lon) < MERGE_M && (Double.isNaN(hd) || Math.abs(wrap(q.heading - hd)) < 50)) return true;
         return false;
     }
+    /** How long ago the pothole was when the driver's finger gets to the card. */
+    static final double REACT_S = 3;
+    /**
+     * The alerts card was tapped to add one by hand, dodged or not felt (driver, 2026-12-26): asked about like a jolt,
+     * where the car was REACT_S ago. Returns why not, or null.
+     */
+    String addHere(Car c, long now) {
+        if (Double.isNaN(c.lat) || !c.gpsFresh()) return "No GPS fix right now";
+        if (Double.isNaN(c.headingDeg)) return "No direction yet: drive a little first";
+        double v = c.speedOrGps(), back = Double.isNaN(v) ? 0 : v / 3.6 * REACT_S, h = Math.toRadians(c.headingDeg);
+        Pothole q = new Pothole();
+        q.lat = c.lat - back * Math.cos(h) / 111195; q.lon = c.lon - back * Math.sin(h) / (111195 * Math.cos(Math.toRadians(c.lat)));
+        q.heading = c.headingDeg; q.at = now; q.own = true;
+        synchronized (potholes) {
+            if (near(potholes, q.lat, q.lon, q.heading)) return "This one is already saved";
+            asks.add(q);
+            while (asks.size() > MAX_ASKS) asks.remove(0);
+        }
+        return null;
+    }
+    /** Tapped away: nothing saved. */
+    void dismiss(Pothole q) { synchronized (potholes) { asks.remove(q); } }
     /** The newest jolt to ask about, or null. Not answered in 20 s: dropped, nothing saved (driver, 2026-12-26). */
     Pothole asking(long now) {
         synchronized (potholes) { dropOld(now); return asks.isEmpty() ? null : asks.get(asks.size() - 1); }
@@ -408,6 +433,7 @@ final class RoadWatch {
                 q.lat = Double.parseDouble(a[0]); q.lon = Double.parseDouble(a[1]); q.heading = Double.parseDouble(a[2]);
                 q.hits = Integer.parseInt(a[3]); q.misses = Integer.parseInt(a[4]); q.at = Long.parseLong(a[5]);
                 q.bump = a.length > 6 && a[6].trim().equals("1");   // saved before 1.34: potholes
+                q.own = a.length > 7 && a[7].trim().equals("1");
                 potholes.add(q);
             }
         } catch (Throwable t) { L.w("road: load " + t); }

@@ -43,7 +43,7 @@ final class HomePage extends Page {
 
     @Override void draw(Canvas c, Draw d, Car car) {
         // only what's drawn this time can be tapped
-        for (RectF r : new RectF[]{speedR, fuelR, openR, climR, musicR, bumpB, holeB, prevBtn, playBtn, nextBtn, closeAllBtn, tempZone, fanZone}) r.setEmpty();
+        for (RectF r : new RectF[]{speedR, fuelR, openR, climR, musicR, alertsR, bumpB, holeB, prevBtn, playBtn, nextBtn, closeAllBtn, tempZone, fanZone}) r.setEmpty();
         for (RectF r : acBtn) r.setEmpty();
         alertR.clear(); alertGo.clear(); alertsOn = false;
         holeOn = false;
@@ -322,7 +322,7 @@ final class HomePage extends Page {
             d.rect(c, px, py, pw, 74, 14, Pal.CARD);
             d.rectS(c, px, py, pw, 74, 14, 0, Pal.RED, 2);
             d.text(c, px + 16, py + 33, picked.name(), 20, Pal.TEXT, Draw.BOLD, Draw.L);
-            d.text(c, px + 16, py + 57, picked.hits > 1 ? "Hit " + picked.hits + " times" : "Hit once", 16, Pal.SILVER, Draw.MED, Draw.L);
+            d.text(c, px + 16, py + 57, picked.hits > 1 ? "Hit " + picked.hits + " times" : picked.hits == 1 ? "Hit once" : "You added it", 16, Pal.SILVER, Draw.MED, Draw.L);
             TrailPage.flatButton(c, d, px + pw - 8 - 110 - 12 - 140, py + 7, 140, 60, "Remove", true, dropB);
             TrailPage.flatButton(c, d, px + pw - 8 - 110, py + 7, 110, 60, "Keep", false, keepB);
         }
@@ -537,6 +537,10 @@ final class HomePage extends Page {
     private final RectF bumpB = new RectF(), holeB = new RectF();
     private RoadWatch.Pothole asked;
     private boolean alertsOn, demoAnswered;
+    private final RectF alertsR = new RectF();
+    /** Why the last tap on the card couldn't add anything, for 5 s. */
+    private String cantAdd;
+    private long cantAt;
 
     @Override boolean showsAlerts() { return !(mapOn() && mapFull); }
 
@@ -544,6 +548,8 @@ final class HomePage extends Page {
     private void alerts(Canvas c, Draw d, float x, float y, float w, float h) {
         long now = System.currentTimeMillis();
         java.util.List<Alerts.Item> l = Alerts.now(car, now);
+        if (cantAdd != null) { if (now - cantAt < 5000) l.add(0, new Alerts.Item(Alerts.WARN, "Can't add one here", cantAdd)); else cantAdd = null; }
+        alertsR.set(x, y, x + w, y + h);
         asked = car.demo ? null : RoadWatch.get(car.context()).asking(now);
         boolean ask = asked != null || (car.demo && !demoAnswered);
         int fit = ask ? 1 : 3, more = l.size() - fit;
@@ -552,7 +558,7 @@ final class HomePage extends Page {
         if (more > 0) DrivePage.caps(c, d, x + w - 24, y + 38, "+" + more + " MORE", Pal.DIM);
         if (!alertsOn) {
             d.text(c, x + 24, y + 116, "All quiet", 34, Pal.FAINT, Draw.COND, Draw.L);
-            d.textWrap(c, x + 24, y + 156, w - 48, "Potholes, warnings and automations show here.", 19, Pal.SILVER, Draw.MED);
+            d.textWrap(c, x + 24, y + 156, w - 48, "Tap to add a pothole or speed bump you just passed.", 19, Pal.SILVER, Draw.MED);
             if (!Auto.last.isEmpty()) d.textFit(c, x + 24, y + h - 22, "Last: " + Auto.last, 18, w - 48, Pal.DIM, Draw.MED, Draw.L);
             return;
         }
@@ -561,7 +567,7 @@ final class HomePage extends Page {
         float qy = y + h - 134;
         long left = asked == null ? 16000 : asked.at + RoadWatch.ASK_MS - now;   // then it goes away
         d.rect(c, x + 16, qy, w - 32, 122, 14, Pal.WARN_ROW);
-        d.text(c, x + 32, qy + 36, "What was that?", 26, Pal.TEXT, Draw.BOLD, Draw.L);
+        d.text(c, x + 32, qy + 36, asked != null && asked.own ? "Add one here?" : "What was that?", 26, Pal.TEXT, Draw.BOLD, Draw.L);
         d.text(c, x + w - 32, qy + 34, Alerts.left(left), 24, Pal.WARN2, Draw.COND, Draw.R);
         float bw = (w - 64 - 12) / 2;
         TrailPage.flatButton(c, d, x + 32, qy + 50, bw, 62, "Speed bump", true, bumpB);
@@ -590,7 +596,12 @@ final class HomePage extends Page {
             return true;
         }
         for (int i = 0; i < alertR.size(); i++) if (alertR.get(i).contains(x, y)) { alertGo.get(i).run(); return true; }
-        return false;
+        if (!alertsR.contains(x, y)) return false;
+        // the rest of the card: add one by hand; tapped again, never mind
+        if (car.demo) demoAnswered = !demoAnswered;
+        else if (asked == null) { cantAdd = RoadWatch.get(car.context()).addHere(car, System.currentTimeMillis()); cantAt = System.currentTimeMillis(); }
+        else if (asked.own) RoadWatch.get(car.context()).dismiss(asked);
+        return true;
     }
 
     /**

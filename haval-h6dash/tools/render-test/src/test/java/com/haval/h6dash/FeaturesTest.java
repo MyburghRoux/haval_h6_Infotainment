@@ -363,6 +363,49 @@ public class FeaturesTest {
         assertEquals("stopped", 0, Auto.leaveAt);
         assertEquals("1:20", Alerts.left(80000)); assertEquals("42 s", Alerts.left(41500));
     }
+    /** A tap on the alerts card adds one by hand, a little back along the road, and it stays saved (driver, 2026-12-26). */
+    @Test public void addPotholeByHand() throws Exception {
+        java.lang.reflect.Field one = RoadWatch.class.getDeclaredField("instance"); one.setAccessible(true); one.set(null, null);
+        MainActivity a = start(Car.TAB_HOME);
+        Car car = carOf(a);
+        car.stop(); pump(13000);
+        car.prefs.edit().putBoolean(HomePage.K_MAP_ON, false).commit();
+        RoadWatch rw = RoadWatch.get(a);
+        rw.clearPotholes();
+        HomePage home = (HomePage) ((List<?>) get(a, "pages")).get(Car.TAB_HOME);
+        float cx = 612 + 320, top = 350 + 25;
+        car.lat = car.lon = Double.NaN;
+        shoot(a, "home-quiet.png");
+        assertTrue(home.tap(cx, top));
+        assertNull("no GPS: nothing to add", rw.asking(System.currentTimeMillis()));
+        shoot(a, "home-cant.png");
+        car.lat = -33.9; car.lon = 18.5; car.headingDeg = 90; car.speedKmh = 60; car.gpsFix = true; car.fixAt = car.lastFixMs = System.currentTimeMillis();
+        assertTrue(home.tap(cx, top));
+        RoadWatch.Pothole q = rw.asking(System.currentTimeMillis());
+        assertNotNull(q);
+        assertEquals("3 s back at 60 km/h", 50, TrackRecorder.metres(car.lat, car.lon, q.lat, q.lon), 1); assertTrue(q.lon < car.lon);
+        shoot(a, "home-add.png");
+        assertTrue(home.tap(cx, top));   // never mind
+        assertNull(rw.asking(System.currentTimeMillis())); assertEquals(0, rw.potholes.size());
+        shoot(a, null);
+        car.fixAt = car.lastFixMs = System.currentTimeMillis();
+        assertTrue(home.tap(cx, top));
+        shoot(a, null);
+        assertTrue(home.tap(612 + 640 - 32 - 100, 350 + 262 - 134 + 80));   // Pothole
+        assertEquals(1, rw.potholes.size()); q = rw.potholes.get(0); assertTrue(q.own); assertFalse(q.bump); assertEquals(0, q.hits);
+        car.fixAt = car.lastFixMs = System.currentTimeMillis();
+        assertEquals("This one is already saved", rw.addHere(car, System.currentTimeMillis()));
+        // dodged every time: still saved
+        java.lang.reflect.Method up = RoadWatch.class.getDeclaredMethod("updateAlert", Car.class, long.class, boolean.class); up.setAccessible(true);
+        car.beltsOff = 0; car.brakeC = Double.NaN; rw.lastPeak = 0.1;
+        double at = q.lon;
+        for (int i = 0; i < 5; i++) for (double off : new double[]{-0.002, 0, 0.0005}) { car.lon = at + off; up.invoke(rw, car, System.currentTimeMillis(), true); }
+        assertEquals(1, rw.potholes.size()); assertEquals(0, q.misses);
+        java.lang.reflect.Constructor<RoadWatch> mk = RoadWatch.class.getDeclaredConstructor(android.content.Context.class); mk.setAccessible(true);
+        assertTrue("kept over a restart", mk.newInstance(RuntimeEnvironment.getApplication()).potholes.get(0).own);
+        rw.clearPotholes();
+    }
+
     /** A speed bump warns only above 30 km/h; a pothole at any speed it always did (driver, 2026-12-26). */
     @Test public void speedBumpOnlyAbove30() throws Exception {
         java.lang.reflect.Field one = RoadWatch.class.getDeclaredField("instance"); one.setAccessible(true); one.set(null, null);

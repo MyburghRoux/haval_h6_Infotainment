@@ -54,7 +54,7 @@ final class Alerts {
         }
         RoadWatch.Pothole q = rw.ahead; double m = rw.aheadM;
         if (q != null && !Double.isNaN(m)) {
-            Item i = new Item(WARN, q.name() + " ahead", q.bump ? "Slow down" : q.hits > 1 ? "Hit " + q.hits + " times" : "Hit once");
+            Item i = new Item(WARN, q.name() + " ahead", q.bump ? "Slow down" : q.hits > 1 ? "Hit " + q.hits + " times" : q.hits == 1 ? "Hit once" : "You added it");
             i.right = Math.round(m / 10) * 10 + " m"; l.add(i);
         }
         if (a != null && rw.alertTapSwitches) {

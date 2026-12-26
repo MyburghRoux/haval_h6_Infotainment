@@ -137,8 +137,8 @@ final class RoadPage extends Page {
             d.textFit(c, col[0], ry + 44, where, 24, col[1] - col[0] - 16, Pal.TEXT, Draw.MED, Draw.L);
             d.text(c, col[1], ry + 44, q.name(), 20, Pal.TEXT, Draw.MED, Draw.L);
             d.text(c, col[2], ry + 44, "towards " + OffRoadPage.compass(q.heading), 20, Pal.SILVER, Draw.MED, Draw.L);
-            d.text(c, col[3], ry + 44, q.hits > 1 ? q.hits + " times" : "once", 20, Pal.TEXT, Draw.MED, Draw.L);
-            d.text(c, col[4], ry + 44, f.format(new Date(q.at)), 20, Pal.SILVER, Draw.MED, Draw.L);
+            d.text(c, col[3], ry + 44, q.hits > 1 ? q.hits + " times" : q.hits == 1 ? "once" : "not yet", 20, Pal.TEXT, Draw.MED, Draw.L);
+            d.text(c, col[4], ry + 44, (q.hits == 0 ? "added " : "") + f.format(new Date(q.at)), 20, Pal.SILVER, Draw.MED, Draw.L);
             TrailPage.flatButton(c, d, x + w - 24 - 170, ry + 6, 170, 58, "Remove", false, removeBtn[i]);
         }
         float by = y + h - 72;
