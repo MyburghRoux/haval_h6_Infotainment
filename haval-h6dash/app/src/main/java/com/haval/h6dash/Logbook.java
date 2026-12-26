@@ -176,7 +176,8 @@ final class Logbook {
                 if (r == null) {
                     r = new Refuel(); r.at = now; r.price = price();
                     standRefuel = r;
-                    seen = r;
+                    if (loggedAround(now)) L.i("logbook: that fill-up is in the log already, not asking");
+                    else seen = r;
                 }
                 r.litres += fuel - standFuelL;
                 r.grewAt = now;
@@ -218,12 +219,22 @@ final class Logbook {
         if (refuels.remove(r)) save();
     }
 
+    /** A fill-up this close to what the gauge saw is the same one. */
+    static final long SAME_FILL_MS = 60 * 60000L;
+    /** The driver put this fill-up in already, before or after the gauge saw it (driver, 2026-12-26: Trips still flashed). */
+    synchronized boolean loggedAround(long at) {
+        for (Refuel r : refuels) if (Math.abs(r.at - at) < SAME_FILL_MS) return true;
+        return false;
+    }
+
     /** Add a fill-up by hand (the car didn't see it, e.g. the screen was off). */
     synchronized Refuel addRefuel(long at, double litres, double price) {
         Refuel r = new Refuel(); r.at = at; r.litres = litres; r.price = price;
         int i = refuels.size();
         while (i > 0 && refuels.get(i - 1).at > at) i--;
         refuels.add(i, r);
+        Refuel s = seen;
+        if (s != null && loggedAround(s.at)) seen = null;   // nothing left to ask
         save();
         return r;
     }

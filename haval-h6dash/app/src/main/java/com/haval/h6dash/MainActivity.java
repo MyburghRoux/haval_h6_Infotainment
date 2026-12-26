@@ -476,6 +476,11 @@ public class MainActivity extends Activity implements DashView.Host {
 
     /** After the gauge sees a fill-up: flash Trips once it has settled, parked (never added by itself). */
     private void checkNewRefuel() {
+        if (pendingRefuel != null && Logbook.get(this).loggedAround(pendingRefuel.at)) {   // added by hand meanwhile: stop flashing
+            pendingRefuel = null;
+            dash.flashSection = -1;
+            dash.invalidate();
+        }
         if (car.demo || car.moving() || isFinishing() || !resumed) return;
         Logbook book = Logbook.get(this);
         Logbook.Refuel last = book.seen;

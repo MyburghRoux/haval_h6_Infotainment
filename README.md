@@ -11,7 +11,7 @@ running natively on the car's own 1920 × 720 screen.
 
 [![Buy me a coffee](https://img.shields.io/badge/%E2%98%95%20Buy%20me%20a%20coffee-support%20development-ffdd00?logo=buymeacoffee&logoColor=black)](https://buymeacoffee.com/Myburgh.codes)
 
-![Version](https://img.shields.io/badge/version-1.30-b3122e)
+![Version](https://img.shields.io/badge/version-1.31-b3122e)
 ![Android](https://img.shields.io/badge/Android-9%20(API%2028)-3ddc84)
 ![Head unit](https://img.shields.io/badge/head%20unit-Aptiv%20gwmv3-555)
 ![Tests](https://img.shields.io/badge/off--car%20tests-153-2e7d32)
