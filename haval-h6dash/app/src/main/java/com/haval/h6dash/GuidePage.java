@@ -37,7 +37,7 @@ final class GuidePage extends Page {
     @Override boolean tap(float x, float y) {
         TrackRecorder tr = TrackRecorder.get(ctx);
         if (stopBtn.contains(x, y)) { Guide.stop(); return true; }
-        if (autoSw.contains(x, y)) { car.prefs.edit().putBoolean(ClusterGuide.K_ARROWS, !ClusterGuide.arrowsOn(car.prefs)).apply(); return true; }
+        if (autoSw.contains(x, y)) { ClusterGuide.setArrows(car.prefs, !ClusterGuide.arrowsOn(car.prefs)); return true; }
         if (testBtn.contains(x, y)) { car.controls.clusterTest(testNo++ % (Controls.CLUSTER_TESTS.length - 1)); return true; }
         if (car.demo) return false;
         if (outBtn.contains(x, y)) { Guide.wayOut(tr); return true; }
@@ -91,7 +91,7 @@ final class GuidePage extends Page {
         stopBtn.setEmpty();
         if (on) TrailPage.flatButton(c, d, x + 24, y + 278, w - 48, 60, "Stop guiding", false, car.demo ? null : stopBtn);
         d.line(c, x + 24, y + 358, x + w - 24, y + 358, Pal.EDGE, 1);
-        d.text(c, x + 24, y + 398, "Potholes and places ahead", 20, Pal.TEXT, Draw.MED, Draw.L);
+        d.text(c, x + 24, y + 398, "Saved places ahead", 20, Pal.TEXT, Draw.MED, Draw.L);
         d.textFit(c, x + 24, y + 426, "Off while CarPlay gives directions.", 16, w - 144, Pal.DIM, Draw.MED, Draw.L);
         SettingsPage.toggle(c, d, x + w - 24, y + 398, ClusterGuide.arrowsOn(car.prefs), autoSw);
         Controls k = car.controls;

@@ -20,7 +20,7 @@ import java.util.Locale;
 final class RoadPage extends Page {
     private final Context ctx;
     private final Car car;
-    private final RectF warnSw = new RectF(), soundSw = new RectF(), clearBtn = new RectF();
+    private final RectF warnSw = new RectF(), soundSw = new RectF(), dashOnly = new RectF(), hudToo = new RectF(), clearBtn = new RectF();
     private long clearArmed;
     // the pothole list: nearest first when the page opens; it keeps its order after that, so a row never moves under a finger
     static final int ROWS = 5;
@@ -41,6 +41,7 @@ final class RoadPage extends Page {
         android.content.SharedPreferences p = rw.prefs();
         if (warnSw.contains(x, y)) { p.edit().putBoolean(RoadWatch.K_WARN, !rw.warnOn()).apply(); return true; }
         if (soundSw.contains(x, y)) { p.edit().putBoolean(RoadWatch.K_SOUND, !rw.soundOn()).apply(); return true; }
+        if (dashOnly.contains(x, y) || hudToo.contains(x, y)) { ClusterGuide.setHoles(car.prefs, hudToo.contains(x, y)); return true; }
         if (clearBtn.contains(x, y)) {
             long now = System.currentTimeMillis();
             if (now - clearArmed < 4000) { rw.clearPotholes(); clearArmed = 0; } else clearArmed = now;
@@ -87,8 +88,14 @@ final class RoadPage extends Page {
         SettingsPage.toggle(c, d, x + w - 24, y + 208, rw.warnOn(), warnSw);
         d.text(c, x + 24, y + 280, "Beep", 22, Pal.TEXT, Draw.MED, Draw.L);
         SettingsPage.toggle(c, d, x + w - 24, y + 272, rw.soundOn(), soundSw);
+        // where the warning shows: the H6 Dash screen always, the HUD and cluster if wanted (driver, 2026-12-27)
+        boolean hud = ClusterGuide.holesOn(car.prefs);
+        float hw = (w - 48 - 12) / 2;
+        TrailPage.flatButton(c, d, x + 24, y + 306, hw, 58, "H6 Dash only", !hud, dashOnly);
+        TrailPage.flatButton(c, d, x + 36 + hw, y + 306, hw, 58, "HUD & cluster too", hud, hudToo);
+        d.textFit(c, x + 24, y + 424, "Using CarPlay directions? Pick H6 Dash only.", 18, w - 48, Pal.SILVER, Draw.MED, Draw.L);
         // one line of explanation (docs/UX.md)
-        d.textFit(c, x + 24, y + 330, "Warns " + Math.round(RoadWatch.WARN_AHEAD_M) + " m before one you saved. Speed bumps only over " + Math.round(RoadWatch.BUMP_KMH) + " km/h.", 18, w - 48, Pal.SILVER, Draw.MED, Draw.L);
+        d.textFit(c, x + 24, y + 394, "Warns " + Math.round(RoadWatch.WARN_AHEAD_M) + " m before one you saved. Speed bumps only over " + Math.round(RoadWatch.BUMP_KMH) + " km/h.", 18, w - 48, Pal.SILVER, Draw.MED, Draw.L);
         boolean armed = System.currentTimeMillis() - clearArmed < 4000;
         TrailPage.flatButton(c, d, x + 24, y + h - 78, w - 48, 62, armed ? "Tap again to forget them all" : "Forget them all", armed, clearBtn);
     }

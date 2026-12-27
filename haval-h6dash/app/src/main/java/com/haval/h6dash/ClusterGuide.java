@@ -4,7 +4,7 @@ import android.content.SharedPreferences;
 
 /**
  * What H6 Dash shows on the instrument cluster and HUD (driver's picks, 2026-12-22): what Guide is following, the way
- * back to the tar, and with the switch on a saved pothole or place coming up. Sends when something changed, and again
+ * back to the tar, and, each with its own switch, a saved pothole or place coming up. Sends when something changed, and again
  * every 2 s.
  */
 final class ClusterGuide {
@@ -20,7 +20,13 @@ final class ClusterGuide {
     private String nameWas = "";
     private boolean navigating;
 
+    /** Saved places coming up (Guide). */
     static boolean arrowsOn(SharedPreferences p) { return p.getBoolean(K_ARROWS, false); }
+    /** Potholes and speed bumps coming up (Road watch). One switch did both until 1.36: until this one is touched it's as that was. */
+    static final String K_HOLES = "cluster.potholes";
+    static boolean holesOn(SharedPreferences p) { return p.getBoolean(K_HOLES, arrowsOn(p)); }
+    static void setHoles(SharedPreferences p, boolean on) { p.edit().putBoolean(K_HOLES, on).apply(); }
+    static void setArrows(SharedPreferences p, boolean on) { p.edit().putBoolean(K_HOLES, holesOn(p)).putBoolean(K_ARROWS, on).apply(); }
 
     /** Once a second from the car's loop. */
     void step(Car c, long now) {
@@ -39,11 +45,12 @@ final class ClusterGuide {
                 if (m < THERE_M) { back = false; q = new Route.Cue(ClusterBridge.ARRIVE, m, "Tar", true); }
                 else if (!Double.isNaN(c.headingDeg)) q = new Route.Cue(ClusterBridge.arrowFor(TrackRecorder.bearing(c.lat, c.lon, rw.tarLat, rw.tarLon) - c.headingDeg), m, "Tar", false);
             }
-            // by themselves, with the switch on: a saved pothole or place coming up. Whichever comes first is shown.
-            if (arrowsOn(c.prefs)) {
+            // by themselves, each with its switch on: a saved pothole or place coming up. Whichever comes first is shown.
+            boolean holes = holesOn(c.prefs), places = arrowsOn(c.prefs);
+            if (holes || places) {
                 RoadWatch.Pothole ph = rw.ahead;
-                if (ph != null && !Double.isNaN(rw.aheadM)) near = new Route.Cue(ClusterBridge.NONE, rw.aheadM, ph.name(), false);   // words only: an arrow looked like a direction
-                Spots.Spot s = fix ? Spots.get(c.context()).ahead(c.lat, c.lon, c.headingDeg, c.speedKmh) : null;
+                if (holes && ph != null && !Double.isNaN(rw.aheadM)) near = new Route.Cue(ClusterBridge.NONE, rw.aheadM, ph.name(), false);   // words only: an arrow looked like a direction
+                Spots.Spot s = places && fix ? Spots.get(c.context()).ahead(c.lat, c.lon, c.headingDeg, c.speedKmh) : null;
                 if (s != null) {
                     double m = TrackRecorder.metres(c.lat, c.lon, s.lat, s.lon);
                     if (near == null || m < near.metres) near = new Route.Cue(s.arrow(c.headingDeg), m, s.hud(), false);

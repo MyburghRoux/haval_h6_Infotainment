@@ -11,7 +11,7 @@ running natively on the car's own 1920 × 720 screen.
 
 [![Buy me a coffee](https://img.shields.io/badge/%E2%98%95%20Buy%20me%20a%20coffee-support%20development-ffdd00?logo=buymeacoffee&logoColor=black)](https://buymeacoffee.com/Myburgh.codes)
 
-![Version](https://img.shields.io/badge/version-1.35-b3122e)
+![Version](https://img.shields.io/badge/version-1.36-b3122e)
 ![Android](https://img.shields.io/badge/Android-9%20(API%2028)-3ddc84)
 ![Head unit](https://img.shields.io/badge/head%20unit-Aptiv%20gwmv3-555)
 ![Tests](https://img.shields.io/badge/off--car%20tests-153-2e7d32)
@@ -144,7 +144,8 @@ Sport, it suggests switching to Off-road.
 **Guide:** turn arrows on the instrument cluster and the head-up display, with no phone or signal needed.
 **Follow** a track you recorded, or drive it **backwards**; **Way out** leads back along the track you're
 recording now; and **saved places** (gate, camp, bump, turn-off) count down as you come up to them again.
-Leave the switch for potholes and places off while CarPlay gives directions: both use the same spot. *The
+Saved places have a switch here; potholes choose on Road watch: **H6 Dash only** or **HUD & cluster too**. Leave both off the HUD while CarPlay gives
+directions: both use the same spot. *The
 arrows are confirmed on the 2021 H6 2.0T; following a track is new in 1.16 and not driven yet.*
 
 ### Comfort

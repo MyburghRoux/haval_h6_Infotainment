@@ -216,6 +216,32 @@ public class ClusterTest {
         waitFor(() -> sent.contains("64 status 1,0"));
     }
 
+    /** Potholes on the HUD have their own choice on Road watch, H6 Dash only or the HUD and cluster too; it starts as the old shared one was (driver, 2026-12-27). */
+    @Test public void potholeHudSwitch() throws Exception {
+        java.util.List<String> sent = AptivMultiDisplayManager.SENT;
+        Car c = start(ClusterGuide.K_ARROWS);
+        assertTrue("on before the update: still on", ClusterGuide.holesOn(c.prefs));
+        RoadPage page = new RoadPage(c.context(), c);
+        page.draw(new android.graphics.Canvas(android.graphics.Bitmap.createBitmap(1920, 720, android.graphics.Bitmap.Config.ARGB_8888)), new Draw(), c);
+        float only = 40 + 24 + 100, too = 40 + 600 - 24 - 100, sy = 80 + 335;
+        assertTrue(page.tap(only, sy));
+        assertFalse(ClusterGuide.holesOn(c.prefs)); assertTrue("places stay on", ClusterGuide.arrowsOn(c.prefs));
+        RoadWatch rw = RoadWatch.get(c.context());
+        ClusterGuide g = new ClusterGuide();
+        int before = sent.size();
+        rw.ahead = new RoadWatch.Pothole(); rw.aheadM = 170;
+        g.step(c, System.currentTimeMillis()); pump(1000);
+        for (String s : new java.util.ArrayList<String>(sent.subList(before, sent.size()))) assertFalse(s, s.contains("Pothole"));
+        assertTrue(page.tap(too, sy));
+        g.step(c, System.currentTimeMillis());
+        waitFor(() -> sent.contains("65 arrow 1,0,Pothole,170 unit 2"));
+        ClusterGuide.setArrows(c.prefs, false);
+        assertTrue("places off, potholes stay on", ClusterGuide.holesOn(c.prefs));
+        rw.ahead = null; rw.aheadM = Double.NaN;
+        g.step(c, System.currentTimeMillis());
+        waitFor(() -> sent.get(sent.size() - 1).equals("64 status 1,0"));
+    }
+
     /** Left while the car is on, H6 Dash stays away until the next start (driver, 2026-12-22). */
     @Test public void staysAwayOnceLeft() throws Exception {
         android.content.SharedPreferences p = start().prefs;
